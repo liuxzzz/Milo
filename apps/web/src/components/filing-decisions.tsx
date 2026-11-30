@@ -9,9 +9,10 @@ import {
   type ReviewContext,
   type StoredFilingEvidence,
 } from "@milo/contracts";
-import type { ChangeEvent, FormEvent } from "react";
+import type { FormEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FilingSummary } from "@/components/filing-summary";
+import { FollowUpQuestion } from "@/components/follow-up-question";
 import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
 
@@ -164,7 +165,7 @@ async function writeDecision(
 }
 
 interface FilingProps {
-  filing: StoredFilingEvidence & { latestDecision: FilingDecision | null };
+  filing: Mandate["findings"][number];
   mandateId: string;
   onSaved: (context: ReviewContext) => void;
   reviewContext: ReviewContext | null;
@@ -212,11 +213,6 @@ export function FilingDecisions({
     setError("");
     setNotice("");
   }, [reviewContext]);
-  const changeQuestion = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>) =>
-      setQuestion(event.target.value),
-    []
-  );
   const refreshConflict = useCallback(
     async (signal: AbortSignal) => {
       const context = await latestReviewContext(mandateId, signal);
@@ -375,19 +371,13 @@ export function FilingDecisions({
                 />
               </div>
               <div>
-                <label className="text-sm" htmlFor={`${id}-follow-up`}>
-                  以后有新披露时，还想核对什么？（可选）
-                </label>
-                <textarea
-                  aria-describedby={`${id}-scope`}
+                <FollowUpQuestion
                   className={fields}
-                  id={`${id}-follow-up`}
-                  maxLength={1000}
-                  name="followUpQuestion"
-                  onChange={changeQuestion}
-                  placeholder="例如：产能利用率是否继续上升？"
-                  rows={2}
-                  value={question}
+                  filing={filing}
+                  id={id}
+                  onChange={setQuestion}
+                  question={question}
+                  savedQuestion={original}
                 />
                 <p
                   className="text-muted-foreground mt-1 text-sm leading-6"
@@ -397,7 +387,7 @@ export function FilingDecisions({
                   {status === "stopped" &&
                     "这项委托已结束，本次判断会保留在记录中。"}
                   {base && base.accession !== filing.accession
-                    ? `当前判断来自 ${base.filedOn} 的披露。保存后，将以这份披露上的新判断为准。`
+                    ? `上一次判断记录在 ${base.filedOn} 的披露下。`
                     : null}
                 </p>
               </div>

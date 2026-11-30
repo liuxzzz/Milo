@@ -26,7 +26,9 @@ import {
 import {
   decisionContext,
   decisionContextSelection,
+  readDecision,
   readDecisionContext,
+  readFollowUpEvidence,
 } from "./decision-context.js";
 import type { createDatabase } from "./index.js";
 import { readInvestmentProfile } from "./investment-profile.js";
@@ -270,7 +272,8 @@ export function createMandateRepository(database: Database) {
         if (!claim) {
           return null;
         }
-        const reviewContext = await readDecisionContext(tx, claim.id);
+        const decision = await readDecision(tx, claim.id);
+        const reviewContext = decisionContext(decision);
         const lease = randomUUID();
         await tx
           .update(mandates)
@@ -284,6 +287,11 @@ export function createMandateRepository(database: Database) {
         return {
           ...claim,
           reviewContext,
+          priorFilingEvidence: await readFollowUpEvidence(
+            tx,
+            claim.id,
+            decision
+          ),
           cik: claim.source === "sec" ? claim.issuerId : null,
           lease,
           investmentProfile,

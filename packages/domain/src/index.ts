@@ -15,6 +15,12 @@ export {
   readComparisonBasis,
 } from "./disclosure-comparison.js";
 export {
+  type FollowUpGrounding,
+  type FollowUpMetricCandidate,
+  groundFilingFollowUp,
+  resolveFollowUpMetric,
+} from "./filing-follow-up.js";
+export {
   issuerName,
   matchHoldingIssuer,
   type SupportedIssuer,

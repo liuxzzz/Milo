@@ -332,6 +332,79 @@ test("requested SEC comparisons identify missing evidence instead of substitutin
   );
 });
 
+test("a later SEC filing resolves an indirect follow-up from the earlier finding, or asks for its metric", async () => {
+  const oldFiling = { ...filing, reportDate: "2023-12-31" };
+  const earlier = explainFiling(
+    ["inventory"],
+    oldFiling,
+    {
+      "ifrs-full": {
+        Inventories: {
+          units: { USD: [row("2023-12-31", 501), row("2022-12-31", 481)] },
+        },
+      },
+    },
+    "库存同比？"
+  );
+  let factsReads = 0;
+  const wf = createFilingReview({
+    listFilings: () => Promise.resolve([filing]),
+    companyFacts: () => {
+      factsReads += 1;
+      return Promise.resolve(facts);
+    },
+  });
+  const mastra = new Mastra({ workflows: { wf }, logger: false });
+  try {
+    const inspect = async (evidence?: {
+      summary: string;
+      followUpSummary?: string;
+    }) => {
+      const result = await (await wf.createRun()).start({
+        inputData: {
+          cik,
+          question: "董事会有哪些人？",
+          latestAccession: null,
+          followUp: {
+            question: "这个指标现在怎样？",
+            afterFiledOn: "2024-03-15",
+            evidence,
+          },
+        },
+      });
+      assert.ok(result.status === "success");
+      const answer = result.result.followUps?.[0]?.summary;
+      assert.ok(answer);
+      return answer;
+    };
+    const resolved = await inspect({
+      summary: "请查阅披露原文。",
+      followUpSummary: earlier,
+    });
+    assert.ok(
+      resolved.includes("存货") &&
+        resolved.includes("同比：") &&
+        resolved.includes("120 USD")
+    );
+    assert.ok(!resolved.includes("501 USD"));
+    const ambiguous = await inspect({
+      summary: earlier,
+      followUpSummary: explainFiling(["grossMargin"], filing, facts),
+    });
+    assert.ok(ambiguous.includes("存货") && ambiguous.includes("毛利率"));
+    assert.ok(!(ambiguous.includes("120 USD") || ambiguous.includes("百分点")));
+    const legacy = await inspect();
+    assert.ok(!(legacy.includes("120 USD") || legacy.includes("XBRL：")));
+    assert.equal(
+      factsReads,
+      1,
+      "Only the unambiguous follow-up should read current facts"
+    );
+  } finally {
+    await mastra.shutdown();
+  }
+});
+
 test("a foreign issuer's latest notice starts alongside its periodic financial baseline", () => {
   const notice = { ...filing, form: "6-K", accession: "0000000123-25-000002" };
   const directory = [notice, filing];

@@ -3,7 +3,7 @@ import type {
   ReviewContext,
   StoredFilingEvidence,
 } from "@milo/contracts";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, lte, ne, sql } from "drizzle-orm";
 import type { createDatabase } from "./index.js";
 import { filingDecisions } from "./schema.js";
 
@@ -43,19 +43,69 @@ export function decisionContext(
   };
 }
 
-export async function readDecisionContext(
-  db: Pick<ReturnType<typeof createDatabase>["db"], "query">,
+type DecisionDatabase = ReturnType<typeof createDatabase>["db"];
+
+export function readDecision(
+  db: Pick<DecisionDatabase, "query">,
   mandateId: string,
   decisionId?: string
 ) {
-  return decisionContext(
-    await db.query.filingDecisions.findFirst({
-      ...decisionContextSelection,
-      where: and(
-        eq(filingDecisions.mandateId, mandateId),
-        decisionId ? eq(filingDecisions.id, decisionId) : undefined
-      ),
-      orderBy: desc(filingDecisions.sequence),
-    })
-  );
+  return db.query.filingDecisions.findFirst({
+    ...decisionContextSelection,
+    columns: { ...decisionContextSelection.columns, sequence: true },
+    where: and(
+      eq(filingDecisions.mandateId, mandateId),
+      decisionId ? eq(filingDecisions.id, decisionId) : undefined
+    ),
+    orderBy: desc(filingDecisions.sequence),
+  });
+}
+
+export async function readFollowUpEvidence(
+  db: Pick<DecisionDatabase, "query" | "select">,
+  mandateId: string,
+  decision: { sequence: bigint; followUpQuestion: string } | undefined
+) {
+  if (!decision?.followUpQuestion) {
+    return null;
+  }
+  // Notes can carry a question across filings. Its reference stays with the first
+  // decision in this uninterrupted run of identical questions on the mandate.
+  const withinMandate = eq(filingDecisions.mandateId, mandateId);
+  const lastDifferent = db
+    .select({ sequence: filingDecisions.sequence })
+    .from(filingDecisions)
+    .where(
+      and(
+        withinMandate,
+        lt(filingDecisions.sequence, decision.sequence),
+        ne(filingDecisions.followUpQuestion, decision.followUpQuestion)
+      )
+    )
+    .orderBy(desc(filingDecisions.sequence))
+    .limit(1);
+  const origin = await db.query.filingDecisions.findFirst({
+    columns: { id: true },
+    with: { filing: { columns: { evidence: true, followUpSummary: true } } },
+    where: and(
+      withinMandate,
+      lte(filingDecisions.sequence, decision.sequence),
+      gt(filingDecisions.sequence, sql`coalesce((${lastDifferent}), 0)`)
+    ),
+    orderBy: asc(filingDecisions.sequence),
+  });
+  return origin
+    ? {
+        summary: origin.filing.evidence.summary,
+        followUpSummary: origin.filing.followUpSummary,
+      }
+    : null;
+}
+
+export async function readDecisionContext(
+  db: Pick<DecisionDatabase, "query">,
+  mandateId: string,
+  decisionId?: string
+) {
+  return decisionContext(await readDecision(db, mandateId, decisionId));
 }

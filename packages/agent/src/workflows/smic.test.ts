@@ -219,6 +219,14 @@ test("a model-only metric choice cannot present a director appointment as a fina
         issuerId: "688981",
         question: "董事会任命了哪位独立董事？",
         latestAccession: null,
+        followUp: {
+          question: "这个指标现在怎样？",
+          afterFiledOn: firstQuarter.filedOn,
+          evidence: {
+            summary: smicStatement(firstQuarter, "grossMargin"),
+            followUpSummary: smicStatement(firstQuarter, "utilization"),
+          },
+        },
       },
     });
     assert.ok(result.status === "success");
@@ -229,6 +237,13 @@ test("a model-only metric choice cannot present a director appointment as a fina
         evidence.summary.includes("尚不足以直接回答")
     );
     assert.ok(evidence.summary.includes("29.9%"));
+    const clarification = result.result.followUps?.[0]?.summary ?? "";
+    assert.ok(
+      clarification.includes("毛利率") && clarification.includes("产能利用率")
+    );
+    assert.ok(
+      !(clarification.includes("29.9%") || clarification.includes("97.3%"))
+    );
   } finally {
     await m.shutdown();
   }
@@ -417,6 +432,44 @@ test("the published Q1 figures follow the requested basis, even when the two com
       "同比增加 258.3 百万美元（11.49%）"
     )
   );
+});
+
+test("a SMIC follow-up carries the prior metric but honors the investor's new comparison", async () => {
+  const wf = createSmicReview({
+    review: () => Promise.resolve({ reports: [report], hasMore: false }),
+  });
+  const runtime = new Mastra({ workflows: { wf }, logger: false });
+  try {
+    const previous = smicStatement(
+      firstQuarter,
+      "utilization",
+      "产能利用率同比如何？"
+    );
+    const outcome = await (await wf.createRun()).start({
+      inputData: {
+        source: "smic",
+        issuerId: "688981",
+        latestAccession: firstQuarter.accession,
+        question: "毛利率怎么样？",
+        followUp: {
+          question: "这个指标环比呢？",
+          afterFiledOn: firstQuarter.filedOn,
+          evidence: { summary: previous },
+        },
+      },
+    });
+    assert.ok(outcome.status === "success");
+    const summary = outcome.result.followUps?.[0]?.summary;
+    assert.ok(summary);
+    assert.ok(
+      summary.includes("产能利用率") &&
+        summary.includes("97.3%") &&
+        summary.includes("环比增加 3.6")
+    );
+    assert.ok(!(summary.includes("同比") || summary.includes("93.1%")));
+  } finally {
+    await runtime.shutdown();
+  }
 });
 
 test("withheld, shifted or incompatible periods cannot supply a requested year-over-year figure", () => {

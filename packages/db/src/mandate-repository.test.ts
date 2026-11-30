@@ -427,6 +427,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       const firstJob = await repo.claimDue();
       assert.ok(firstJob?.id === ownerId);
       assert.equal(firstJob.reviewContext, null);
+      assert.equal(firstJob.priorFilingEvidence, null);
       await repo.completeCheck(ownerId, firstJob.lease, [evidence], true);
       const obsoleteJob = await repo.claimDue();
       assert.ok(obsoleteJob);
@@ -457,6 +458,10 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       );
       const claimed = await repo.claimDue();
       assert.ok(claimed?.reviewContext);
+      assert.deepEqual(claimed.priorFilingEvidence, {
+        summary: evidence.summary,
+        followUpSummary: null,
+      });
       assert.deepEqual(claimed.reviewContext, {
         decisionId: saved.id,
         createdAt: saved.createdAt,
@@ -590,13 +595,31 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         columns: { evidence: true },
       });
       assert.deepEqual(raw?.evidence, after);
+      // The most recent filing in the batch is not the one the investor marked.
+      const onSpecificFiling = await post(
+        {
+          requestId: randomUUID(),
+          assessment: "keep",
+          note: "Private investment judgment",
+          followUpQuestion: "下次继续看这个指标",
+          expectedPriorDecisionId: current.id,
+        },
+        after
+      );
+      assert.ok(onSpecificFiling);
+      const grounded = await repo.claimDue();
+      assert.equal(grounded?.reviewContext?.decisionId, onSpecificFiling.id);
+      assert.deepEqual(grounded?.priorFilingEvidence, {
+        summary: after.summary,
+        followUpSummary: followUp.summary,
+      });
       await repo.change(ownerId, "pause");
       const clearedQuestion = await post(
         {
           requestId: randomUUID(),
           assessment: "insufficient",
           followUpQuestion: "  ",
-          expectedPriorDecisionId: current.id,
+          expectedPriorDecisionId: onSpecificFiling.id,
         },
         after
       );
@@ -610,6 +633,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       const last = await repo.claimDue();
       assert.ok(last);
       assert.equal(last.reviewContext?.decisionId, clearedQuestion.id);
+      assert.equal(last.priorFilingEvidence, null);
       const newest = {
         ...secFixture("0000320193-26-000020"),
         filedOn: "2026-09-01",
@@ -645,6 +669,86 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         filing: publication,
       });
       assert.equal((await read()).nextCheckAt, null);
+    }
+  );
+
+  await t.test(
+    "a carried follow-up stays bound to the finding that introduced its current run",
+    async (ctx) => {
+      const filings = ["A", "B", "C"].map((summary, i) => ({
+        ...secFixture(`0000320193-26-00003${i}`),
+        filedOn: `2026-0${i + 1}-15`,
+        summary,
+      }));
+      const [january, february, march] = filings;
+      assert.ok(january && february && march);
+      const setup = async () => {
+        const mandateId = randomUUID();
+        await repo.create({ ...input, requestId: mandateId });
+        ctx.after(() =>
+          database.db.delete(mandates).where(eq(mandates.id, mandateId))
+        );
+        const job = await repo.claimDue();
+        assert.ok(job?.id === mandateId);
+        await repo.completeCheck(mandateId, job.lease, filings);
+        await repo.change(mandateId, "pause");
+        return mandateId;
+      };
+      const mandateId = await setup();
+      const otherMandate = await setup();
+      const decide = async (
+        owner: string,
+        accession: string,
+        followUpQuestion?: string
+      ) => {
+        const decision = await recordFilingDecision(
+          database.db,
+          owner,
+          accession,
+          {
+            requestId: randomUUID(),
+            assessment: "revisit",
+            note: "Private note",
+            ...(followUpQuestion !== undefined && { followUpQuestion }),
+          }
+        );
+        assert.ok(decision);
+        return decision.id;
+      };
+      const check = async (
+        decisionId: string,
+        originSummary: string | null
+      ) => {
+        await repo.change(mandateId, "resume");
+        const job = await repo.claimDue();
+        assert.equal(job?.reviewContext?.decisionId, decisionId);
+        assert.deepEqual(
+          job?.priorFilingEvidence,
+          originSummary === null
+            ? null
+            : {
+                summary: originSummary,
+                followUpSummary: null,
+              }
+        );
+        await repo.change(mandateId, "pause");
+      };
+      const question = "这个指标下一期怎样？";
+      await decide(mandateId, february.accession, question);
+      await decide(otherMandate, march.accession, "other run");
+      // The investor can review a newer filing and then revisit an older one.
+      await decide(mandateId, march.accession);
+      await check(await decide(mandateId, january.accession), february.summary);
+      await check(await decide(mandateId, february.accession, ""), null);
+      await check(
+        await decide(mandateId, march.accession, question),
+        march.summary
+      );
+      await decide(mandateId, january.accession, "现金余额环比呢？");
+      await check(
+        await decide(mandateId, january.accession, question),
+        january.summary
+      );
     }
   );
 

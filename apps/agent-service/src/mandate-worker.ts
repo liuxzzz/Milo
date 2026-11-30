@@ -41,6 +41,7 @@ export async function checkNextMandate(
           followUp: {
             question: prior.followUpQuestion,
             afterFiledOn: prior.filedOn,
+            evidence: claim.priorFilingEvidence,
           },
         }),
       },

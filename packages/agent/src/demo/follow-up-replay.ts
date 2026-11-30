@@ -40,7 +40,11 @@ try {
   const later = await review({
     ...mandate,
     latestAccession: earlier.filing.accession,
-    followUp: { question, afterFiledOn: earlier.filing.filedOn },
+    followUp: {
+      question,
+      afterFiledOn: earlier.filing.filedOn,
+      evidence: { summary: earlier.filing.summary },
+    },
   });
   const followUp = later.followUps.find(
     (item) => item.accession === later.filing.accession

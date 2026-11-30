@@ -1,4 +1,8 @@
-import type { InvestmentPreferences } from "@milo/contracts";
+import {
+  filingEvidenceSchema,
+  type InvestmentPreferences,
+} from "@milo/contracts";
+import { groundFilingFollowUp, readComparisonBasis } from "@milo/domain";
 import { z } from "zod";
 import { type createResearchAgent, researchEvidence } from "../agents/index.js";
 import { usesOwnerCriteria } from "./metric-selector.js";
@@ -7,6 +11,12 @@ export const followUpInput = z
   .strictObject({
     question: z.string().trim().min(1).max(1000),
     afterFiledOn: z.iso.date(),
+    evidence: z
+      .strictObject({
+        summary: filingEvidenceSchema.shape.summary,
+        followUpSummary: filingEvidenceSchema.shape.summary.nullish(),
+      })
+      .nullish(),
   })
   .nullish();
 
@@ -104,11 +114,35 @@ export async function inspectFollowUp<
   const later = reports.filter(
     ({ filedOn }) => filedOn > followUp.afterFiledOn
   );
-  const inspected = later.length ? await inspect(later, followUp.question) : [];
+  if (!later.length) {
+    return { followUps: [] };
+  }
+  const grounding = groundFilingFollowUp(followUp.question, followUp.evidence);
+  if (grounding.kind === "clarify") {
+    return {
+      followUps: later.map(({ accession }) => ({
+        accession,
+        summary: grounding.message,
+      })),
+    };
+  }
+  const resolved = grounding.kind === "resolved";
+  const inspected = await inspect(
+    later,
+    resolved ? grounding.resolvedQuestion : followUp.question
+  );
+  let context = "";
+  if (resolved) {
+    const { bases } = readComparisonBasis(grounding.resolvedQuestion);
+    const comparison = bases
+      .map((basis) => (basis === "year" ? "同比" : "环比"))
+      .join("、");
+    context = `沿用上次披露的${grounding.candidate.label}。${comparison ? `本次按${comparison}核对。` : ""}\n`;
+  }
   return {
     followUps: inspected.map(({ report, summary }) => ({
       accession: report.accession,
-      summary,
+      summary: context + summary,
     })),
   };
 }
