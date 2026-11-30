@@ -74,6 +74,7 @@ export const mandates = miloSchema.table(
       withTimezone: true,
     }).defaultNow(),
     lastCheckFailed: boolean("last_check_failed").default(false).notNull(),
+    lastCheckNewCount: integer("last_check_new_count"),
     latestAccession: text("latest_accession"),
     lease: uuid("lease"),
     leasedDecisionId: uuid("leased_decision_id"),

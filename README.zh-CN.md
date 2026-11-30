@@ -28,6 +28,8 @@ docker compose up --build -d --wait
 
 用当前源码版打开首页的「披露收件箱」，可以一起查收各项委托的结果。展开一条披露，核对当时的问题和原文，再决定是否标为已阅。手机与电脑共用阅读状态。升级前的报告可在「全部」里找到，也可以手动放回待阅。
 
+如果检查失败，Milo 会安排在 15 分钟后再试。主机运行时，后台会处理到期的检查。也可以在委托卡片上点「立即重试」，提前检查。检查成功后，卡片会显示这次新收录了几份披露。换台设备打开，同样能看到结果。
+
 **v0.1.0 试用包（Apple Silicon Mac）**。启动 Docker Desktop，下载并完整解压试用包，在解压目录执行 `./Start-Milo.command` 加载随包镜像。用 `./Stop-Milo.command` 可以停止试用并保留数据。[下载 v0.1.0 试用包](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [发行说明与校验值](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [在这台电脑上打开试用版](http://localhost:3330)
 
 v0.1.0 试用包可能用环比数字回答同比问题。要从首页的问题创建委托、逐项核对利润和经营现金流、确认比较期间或使用披露收件箱，请使用上面的当前源码版。

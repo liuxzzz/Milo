@@ -8,11 +8,14 @@ import { MandateDecisionHistory } from "@/components/filing-decisions";
 import { FilingEvidence } from "@/components/filing-evidence";
 import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import {
+  MandateCheckStatus,
+  type RetryCheck,
+} from "@/components/mandate-check-status";
+import {
   MandateQuestionEditor,
   type ReviseQuestion,
 } from "@/components/mandate-question-editor";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 
 const stateLabels = { active: "已启用", paused: "已暂停", stopped: "已结束" };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -28,29 +31,11 @@ interface CardProps {
   error: string | null;
   mandate: Mandate;
   onAction: (id: string, action: MandateAction) => Promise<void>;
+  onRetry: RetryCheck;
   onRevise: ReviseQuestion;
   onThesis: OpenIssuerThesis;
   secConfigured: boolean | null;
-}
-
-function filingStatus(mandate: Mandate, secConfigured: boolean | null) {
-  if (
-    mandate.status === "active" &&
-    mandate.source === "sec" &&
-    secConfigured === false
-  ) {
-    return "请先在主机配置 SEC_USER_AGENT，再按原启动方式启动 Milo，以便检查美国 SEC 的披露。";
-  }
-  if (mandate.lastCheckFailed) {
-    return "上次检查失败。";
-  }
-  if (mandate.findings.length > 0) {
-    return null;
-  }
-  if (mandate.status === "active" && mandate.checkedAt === null) {
-    return "尚未收到首次检查结果。请保持主机运行，稍后可以点「刷新委托」查看。";
-  }
-  return "还没有收录的披露。";
+  submittingRetry: boolean;
 }
 
 export function MandateCard({
@@ -58,6 +43,8 @@ export function MandateCard({
   error,
   mandate,
   onAction,
+  onRetry,
+  submittingRetry,
   onThesis,
   onRevise,
   secConfigured,
@@ -91,7 +78,6 @@ export function MandateCard({
   );
   const followUpLabel =
     mandate.status === "active" ? "下次披露还会核对" : "已确认的复查问题";
-  const status = filingStatus(mandate, secConfigured);
   return (
     <article className="border-border min-w-0 border-t pt-5">
       <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
@@ -118,7 +104,7 @@ export function MandateCard({
       <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {mandate.checkedAt !== null && (
           <p>
-            上次检查　
+            上次成功检查　
             <time dateTime={mandate.checkedAt}>
               {dateFormat.format(new Date(mandate.checkedAt))}
             </time>
@@ -134,16 +120,13 @@ export function MandateCard({
         )}
       </div>
       <div className="bg-secondary/60 mt-3 rounded-lg px-4 py-3">
-        {status !== null && (
-          <p
-            className={cn(
-              "text-muted-foreground text-sm",
-              mandate.lastCheckFailed && "text-destructive"
-            )}
-          >
-            {status}
-          </p>
-        )}
+        <MandateCheckStatus
+          busy={busy}
+          mandate={mandate}
+          onRetry={onRetry}
+          secConfigured={secConfigured}
+          submitting={submittingRetry}
+        />
         {mandate.findings.length > 0 ? (
           <div className="divide-border divide-y">
             {mandate.findings.map((item, index) => (

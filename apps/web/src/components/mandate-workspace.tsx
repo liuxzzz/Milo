@@ -156,9 +156,73 @@ async function reviseMandate(
   }
 }
 
+function openDecisionDrafts() {
+  return new Set(
+    Array.from(
+      document.querySelectorAll<HTMLFormElement>(
+        "form[data-milo-decision-draft]"
+      ),
+      (form) => form.dataset.miloDecisionDraft
+    )
+  );
+}
+
+// A fresh ten-filing window can omit an older filing whose decision form is still being edited.
+function keepEditedFindings(
+  updated: Mandate,
+  before: Mandate | undefined,
+  drafts: ReadonlySet<string | undefined>
+) {
+  if (!before || drafts.size === 0) {
+    return updated;
+  }
+  const held = before.findings.filter(
+    (item) =>
+      drafts.has(`${updated.id}/${item.accession}`) &&
+      !updated.findings.some((next) => next.accession === item.accession)
+  );
+  return held.length
+    ? { ...updated, findings: [...updated.findings, ...held] }
+    : updated;
+}
+
+async function retryMandate(
+  id: string,
+  expectedNextCheckAt: string,
+  signal: AbortSignal
+) {
+  try {
+    const mandate = await patchMandate(
+      id,
+      { action: "retry-check", expectedNextCheckAt },
+      AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+    );
+    return { mandate, enabledSources: null, error: null };
+  } catch (cause) {
+    signal.throwIfAborted();
+    // A lost response may follow a successful queue write. Check the current state before offering another retry.
+    const list = await readMandates(
+      AbortSignal.any([signal, AbortSignal.timeout(12_000)])
+    ).catch(() => null);
+    const mandate = list?.mandates.find((item) => item.id === id);
+    const recoveryVisible =
+      mandate &&
+      (mandate.retryState === "checking" ||
+        mandate.retryState === "queued" ||
+        !mandate.lastCheckFailed);
+    let error =
+      recoveryVisible && !(cause instanceof MandateRequestError) ? null : cause;
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      error = new Error("重试请求超时，请刷新委托查看最新状态。", { cause });
+    }
+    return { mandate, enabledSources: list?.enabledSources, error };
+  }
+}
+
 function useDueChecks(
   dueAt: number | null,
   count: number,
+  retryInProgress: boolean,
   refreshQuietly: (signal: AbortSignal) => Promise<void>
 ) {
   useEffect(() => {
@@ -174,7 +238,7 @@ function useDueChecks(
       clearTimeout(timeout);
       if (
         !disposed &&
-        remaining > 0 &&
+        (remaining > 0 || retryInProgress) &&
         document.visibilityState === "visible"
       ) {
         timeout = setTimeout(check, delay);
@@ -185,7 +249,7 @@ function useDueChecks(
         schedule(8000);
         return;
       }
-      remaining -= 1;
+      remaining = Math.max(0, remaining - 1);
       const request = new AbortController();
       active = request;
       const deadline = setTimeout(() => request.abort(), 12_000);
@@ -196,7 +260,8 @@ function useDueChecks(
       } finally {
         clearTimeout(deadline);
         active = null;
-        schedule(remaining > 12 ? 4000 : 10_000);
+        const normalDelay = remaining > 12 ? 4000 : 10_000;
+        schedule(remaining === 0 ? 30_000 : normalDelay);
       }
     }
     function onVisibility() {
@@ -205,7 +270,9 @@ function useDueChecks(
         active?.abort();
       } else if (!active) {
         remaining = 18;
-        schedule(Math.max(1500, (dueAt ?? 0) - Date.now()));
+        schedule(
+          retryInProgress ? 1500 : Math.max(1500, (dueAt ?? 0) - Date.now())
+        );
       }
     }
     onVisibility();
@@ -216,7 +283,7 @@ function useDueChecks(
       active?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [count, dueAt, refreshQuietly]);
+  }, [count, dueAt, refreshQuietly, retryInProgress]);
 }
 
 interface Feedback {
@@ -294,7 +361,18 @@ export function MandateWorkspace({
       perform("list", async (signal) => {
         const list = await readMandates(signal);
         if (!signal.aborted) {
-          setMandates(list.mandates);
+          const drafts = openDecisionDrafts();
+          setMandates((current) =>
+            drafts.size
+              ? list.mandates.map((item) =>
+                  keepEditedFindings(
+                    item,
+                    current?.find((before) => before.id === item.id),
+                    drafts
+                  )
+                )
+              : list.mandates
+          );
           setEnabledSources(list.enabledSources);
         }
       }),
@@ -329,6 +407,9 @@ export function MandateWorkspace({
   useDueChecks(
     Number.isFinite(dueAt) ? (dueAt ?? null) : null,
     scheduled?.length ?? 0,
+    scheduled?.some(
+      (item) => item.retryState === "queued" || item.retryState === "checking"
+    ) ?? false,
     quietRefresh
   );
 
@@ -447,10 +528,36 @@ export function MandateWorkspace({
   );
 
   const replaceMandate = useCallback((updated: Mandate) => {
+    const openDrafts = openDecisionDrafts();
     setMandates((current) =>
-      (current ?? []).map((item) => (item.id === updated.id ? updated : item))
+      (current ?? []).map((item) =>
+        item.id === updated.id
+          ? keepEditedFindings(updated, item, openDrafts)
+          : item
+      )
     );
   }, []);
+
+  const retry = useCallback(
+    async (id: string, expectedNextCheckAt: string) => {
+      await perform(`retry-${id}`, async (signal) => {
+        const result = await retryMandate(id, expectedNextCheckAt, signal);
+        if (signal.aborted) {
+          return;
+        }
+        if (result.enabledSources) {
+          setEnabledSources(result.enabledSources);
+        }
+        if (result.mandate) {
+          replaceMandate(result.mandate);
+        }
+        if (result.error) {
+          throw result.error;
+        }
+      });
+    },
+    [perform, replaceMandate]
+  );
 
   const revise = useCallback(
     async (
@@ -546,13 +653,20 @@ export function MandateWorkspace({
           {mandates?.map((mandate) => (
             <MandateCard
               busy={busy !== null}
-              error={error?.key === mandate.id ? error.message : null}
+              error={
+                error?.key === mandate.id ||
+                error?.key === `retry-${mandate.id}`
+                  ? error.message
+                  : null
+              }
               key={mandate.id}
               mandate={mandate}
               onAction={change}
+              onRetry={retry}
               onRevise={revise}
               onThesis={onThesis}
               secConfigured={secConfigured}
+              submittingRetry={busy === `retry-${mandate.id}`}
             />
           ))}
         </div>

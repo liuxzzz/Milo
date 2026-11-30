@@ -1,0 +1,815 @@
+{
+  "id": "4f3de361-ce34-4e15-b414-7d65cfe580f7",
+  "prevId": "80fbe245-b34a-4f8b-9cb6-8352491b08c1",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "milo.filing_decisions": {
+      "name": "filing_decisions",
+      "schema": "milo",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mandate_id": {
+          "name": "mandate_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accession": {
+          "name": "accession",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assessment": {
+          "name": "assessment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "follow_up_question": {
+          "name": "follow_up_question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "decision_timeline": {
+          "name": "decision_timeline",
+          "columns": [
+            {
+              "expression": "mandate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "filing_latest_decision": {
+          "name": "filing_latest_decision",
+          "columns": [
+            {
+              "expression": "mandate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "accession",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "filing_decisions_mandate_id_accession_mandate_findings_mandate_id_accession_fk": {
+          "name": "filing_decisions_mandate_id_accession_mandate_findings_mandate_id_accession_fk",
+          "tableFrom": "filing_decisions",
+          "tableTo": "mandate_findings",
+          "schemaTo": "milo",
+          "columnsFrom": [
+            "mandate_id",
+            "accession"
+          ],
+          "columnsTo": [
+            "mandate_id",
+            "accession"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "filing_decision_assessment": {
+          "name": "filing_decision_assessment",
+          "value": "\"milo\".\"filing_decisions\".\"assessment\" in ('keep', 'revisit', 'insufficient')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "milo.investment_profiles": {
+      "name": "investment_profiles",
+      "schema": "milo",
+      "columns": {
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "profile": {
+          "name": "profile",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "milo.issuer_thesis_revisions": {
+      "name": "issuer_thesis_revisions",
+      "schema": "milo",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issuer_id": {
+          "name": "issuer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rationale": {
+          "name": "rationale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "review_question": {
+          "name": "review_question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "issuer_thesis_version": {
+          "name": "issuer_thesis_version",
+          "nullsNotDistinct": false,
+          "columns": [
+            "source",
+            "issuer_id",
+            "revision"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "issuer_thesis_key": {
+          "name": "issuer_thesis_key",
+          "value": "(\"milo\".\"issuer_thesis_revisions\".\"source\" = 'sec' and \"milo\".\"issuer_thesis_revisions\".\"issuer_id\" ~ '^[0-9]{10}$' and \"milo\".\"issuer_thesis_revisions\".\"issuer_id\" <> '0000000000') or (\"milo\".\"issuer_thesis_revisions\".\"source\" = 'smic' and \"milo\".\"issuer_thesis_revisions\".\"issuer_id\" = '688981')"
+        },
+        "issuer_thesis_positive_revision": {
+          "name": "issuer_thesis_positive_revision",
+          "value": "\"milo\".\"issuer_thesis_revisions\".\"revision\" > 0"
+        },
+        "issuer_thesis_rationale_length": {
+          "name": "issuer_thesis_rationale_length",
+          "value": "char_length(\"milo\".\"issuer_thesis_revisions\".\"rationale\") between 1 and 2000"
+        },
+        "issuer_thesis_question_length": {
+          "name": "issuer_thesis_question_length",
+          "value": "char_length(\"milo\".\"issuer_thesis_revisions\".\"review_question\") <= 1000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "milo.ledger_accounts": {
+      "name": "ledger_accounts",
+      "schema": "milo",
+      "columns": {
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_as_of": {
+          "name": "source_as_of",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "holdings": {
+          "name": "holdings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ledger_accounts_owner_id_ledger_account_imports_owner_id_fk": {
+          "name": "ledger_accounts_owner_id_ledger_account_imports_owner_id_fk",
+          "tableFrom": "ledger_accounts",
+          "tableTo": "ledger_account_imports",
+          "schemaTo": "milo",
+          "columnsFrom": [
+            "owner_id"
+          ],
+          "columnsTo": [
+            "owner_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "ledger_accounts_owner_id_external_id_pk": {
+          "name": "ledger_accounts_owner_id_external_id_pk",
+          "columns": [
+            "owner_id",
+            "external_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ledger_holdings_array": {
+          "name": "ledger_holdings_array",
+          "value": "jsonb_typeof(\"milo\".\"ledger_accounts\".\"holdings\") = 'array'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "milo.ledger_account_imports": {
+      "name": "ledger_account_imports",
+      "schema": "milo",
+      "columns": {
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "imported_at": {
+          "name": "imported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "milo.mandate_findings": {
+      "name": "mandate_findings",
+      "schema": "milo",
+      "columns": {
+        "mandate_id": {
+          "name": "mandate_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accession": {
+          "name": "accession",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "filed_on": {
+          "name": "filed_on",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collected_at": {
+          "name": "collected_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "is_read": {
+          "name": "is_read",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false,
+          "default": false
+        },
+        "question_at_review": {
+          "name": "question_at_review",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prior_decision_id": {
+          "name": "prior_decision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "follow_up_summary": {
+          "name": "follow_up_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thesis_revision_id": {
+          "name": "thesis_revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "mandate_recent_findings": {
+          "name": "mandate_recent_findings",
+          "columns": [
+            {
+              "expression": "mandate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "filed_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "accession",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "filing_inbox_order": {
+          "name": "filing_inbox_order",
+          "columns": [
+            {
+              "expression": "collected_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "filed_on",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "mandate_id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "accession",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "filing_inbox_unread": {
+          "name": "filing_inbox_unread",
+          "columns": [
+            {
+              "expression": "collected_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "filed_on",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "mandate_id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "accession",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"milo\".\"mandate_findings\".\"is_read\" = false",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mandate_findings_mandate_id_investment_mandates_id_fk": {
+          "name": "mandate_findings_mandate_id_investment_mandates_id_fk",
+          "tableFrom": "mandate_findings",
+          "tableTo": "investment_mandates",
+          "schemaTo": "milo",
+          "columnsFrom": [
+            "mandate_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mandate_findings_prior_decision_id_filing_decisions_id_fk": {
+          "name": "mandate_findings_prior_decision_id_filing_decisions_id_fk",
+          "tableFrom": "mandate_findings",
+          "tableTo": "filing_decisions",
+          "schemaTo": "milo",
+          "columnsFrom": [
+            "prior_decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "mandate_findings_thesis_revision_id_issuer_thesis_revisions_id_fk": {
+          "name": "mandate_findings_thesis_revision_id_issuer_thesis_revisions_id_fk",
+          "tableFrom": "mandate_findings",
+          "tableTo": "issuer_thesis_revisions",
+          "schemaTo": "milo",
+          "columnsFrom": [
+            "thesis_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "mandate_findings_mandate_id_accession_pk": {
+          "name": "mandate_findings_mandate_id_accession_pk",
+          "columns": [
+            "mandate_id",
+            "accession"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "milo.mandate_question_revisions": {
+      "name": "mandate_question_revisions",
+      "schema": "milo",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mandate_id": {
+          "name": "mandate_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mandate_question_revisions_mandate_id_investment_mandates_id_fk": {
+          "name": "mandate_question_revisions_mandate_id_investment_mandates_id_fk",
+          "tableFrom": "mandate_question_revisions",
+          "tableTo": "investment_mandates",
+          "schemaTo": "milo",
+          "columnsFrom": [
+            "mandate_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "mandate_question_revisions_mandate_id_revision_pk": {
+          "name": "mandate_question_revisions_mandate_id_revision_pk",
+          "columns": [
+            "mandate_id",
+            "revision"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "mandate_question_revisions_request_id_unique": {
+          "name": "mandate_question_revisions_request_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "request_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "mandate_question_positive_revision": {
+          "name": "mandate_question_positive_revision",
+          "value": "\"milo\".\"mandate_question_revisions\".\"revision\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "milo.investment_mandates": {
+      "name": "investment_mandates",
+      "schema": "milo",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "issuer_id": {
+          "name": "issuer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'sec'"
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_revision": {
+          "name": "question_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "cadence": {
+          "name": "cadence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_check_at": {
+          "name": "next_check_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "last_check_failed": {
+          "name": "last_check_failed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "last_check_new_count": {
+          "name": "last_check_new_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "latest_accession": {
+          "name": "latest_accession",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease": {
+          "name": "lease",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "leased_decision_id": {
+          "name": "leased_decision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "mandate_due": {
+          "name": "mandate_due",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "next_check_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mandate_issuer": {
+          "name": "mandate_issuer",
+          "value": "(\"milo\".\"investment_mandates\".\"source\" = 'sec' and \"milo\".\"investment_mandates\".\"issuer_id\" ~ '^[0-9]{10}$') or (\"milo\".\"investment_mandates\".\"source\" = 'smic' and \"milo\".\"investment_mandates\".\"issuer_id\" = '688981')"
+        },
+        "mandate_status": {
+          "name": "mandate_status",
+          "value": "\"milo\".\"investment_mandates\".\"status\" in ('active', 'paused', 'stopped')"
+        },
+        "mandate_cadence": {
+          "name": "mandate_cadence",
+          "value": "\"milo\".\"investment_mandates\".\"cadence\" in ('daily', 'weekly')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "milo": "milo"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

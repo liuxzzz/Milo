@@ -2,6 +2,7 @@ import "server-only";
 import {
   createMandateSchema,
   enabledMandateSources,
+  type Mandate,
   mandateIdSchema,
   patchMandateSchema,
 } from "@milo/contracts";
@@ -40,14 +41,26 @@ export async function changeMandate(id: string, body: unknown) {
     throw new LedgerHttpError(400, "invalid_mandate", "委托编号或操作无效。");
   }
   const repo = repository();
-  const mandate =
-    input.data.action === "revise-question"
-      ? await repo.reviseQuestion(id, input.data)
-      : await repo.change(id, input.data.action);
+  const patch = input.data;
+  let mandate: Mandate | null;
+  switch (patch.action) {
+    case "retry-check":
+      mandate = await repo.retryCheck(
+        id,
+        patch.expectedNextCheckAt,
+        enabledMandateSources(process.env.SEC_USER_AGENT)
+      );
+      break;
+    case "revise-question":
+      mandate = await repo.reviseQuestion(id, patch);
+      break;
+    default:
+      mandate = await repo.change(id, patch.action);
+  }
   if (!mandate) {
     throw new LedgerHttpError(404, "mandate_missing", "找不到这项委托。");
   }
-  return { action: input.data.action, mandate };
+  return { action: patch.action, mandate };
 }
 
 export async function readMandateBody(request: Request): Promise<unknown> {

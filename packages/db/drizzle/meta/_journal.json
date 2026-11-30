@@ -71,6 +71,13 @@
       "when": 1796040783019,
       "tag": "0009_filing_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796044703697,
+      "tag": "0010_last_check_new_count",
+      "breakpoints": true
     }
   ]
 }

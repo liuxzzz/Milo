@@ -28,6 +28,8 @@ docker compose up --build -d --wait
 
 In the current source build, open **披露收件箱** (filing inbox) to see results from all your mandates. Expand an entry to review the question and its source, then mark it as read when you are done. Your phone and computer share this reading state. Reports collected before the upgrade appear under **全部** (all) and can be added to the reading queue.
 
+If a filing check fails, Milo schedules another attempt in 15 minutes. The host must be running for the check to take place. Select **立即重试** (retry now) on the mandate to bring that check forward. After a successful check, the card shows how many new filings Milo collected. You can return on another device to see that result.
+
 **v0.1.0 trial for Apple Silicon Macs.** Start Docker Desktop, download and extract the trial archive, then run `./Start-Milo.command` in the extracted folder. It loads the bundled images. Use `./Stop-Milo.command` to stop the trial and keep your data. [Download the v0.1.0 trial](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [Release notes and checksum](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [Open the trial on the host](http://localhost:3330)
 
 The v0.1.0 archive can answer a year-over-year question with a quarter-over-quarter figure. Use the current source build above to start from a question, track earnings and operating cash flow, verify comparison periods, and use the filing inbox.

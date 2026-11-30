@@ -9,6 +9,7 @@ import {
   type MandateAction,
   type ReviewContext,
   type ReviseMandateQuestion,
+  retryMandateCheckSchema,
   reviseMandateQuestionSchema,
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
@@ -66,6 +67,21 @@ async function readMandates(
       leaseExpiresAt: false,
       latestAccession: false,
     },
+    extras: {
+      retryState: sql<NonNullable<Mandate["retryState"]> | null>`case
+        when ${mandates.status} <> 'active' or not ${mandates.lastCheckFailed} then null
+        when ${mandates.lease} is not null and ${mandates.leaseExpiresAt} > statement_timestamp() then 'checking'
+        when ${mandates.nextCheckAt} > statement_timestamp() then 'scheduled'
+        when ${mandates.nextCheckAt} is not null then 'queued'
+      end`.as("retry_state"),
+      // JS Date drops PostgreSQL microseconds. Keep the exact failed schedule
+      // for the compare-and-set request, even on an existing installation.
+      failedSchedule: sql<
+        string | null
+      >`case when ${mandates.lastCheckFailed} then
+        to_char(${mandates.nextCheckAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      end`.as("failed_schedule"),
+    },
     with: {
       decisions: {
         ...decisionContextSelection,
@@ -82,12 +98,12 @@ async function readMandates(
       },
     },
   });
-  return rows.map(({ decisions, ...row }) => ({
+  return rows.map(({ decisions, failedSchedule, ...row }) => ({
     ...row,
     reviewContext: decisionContext(decisions[0]),
     cik: row.source === "sec" ? row.issuerId : null,
     checkedAt: row.checkedAt?.toISOString() ?? null,
-    nextCheckAt: row.nextCheckAt?.toISOString() ?? null,
+    nextCheckAt: failedSchedule ?? row.nextCheckAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     findings: row.findings.map(publishedFinding),
   }));
@@ -302,6 +318,54 @@ export function createMandateRepository(database: Database) {
         return readOne(tx, id);
       });
     },
+    retryCheck(
+      id: string,
+      expectedNextCheckAt: string,
+      enabledSources: readonly FilingSource[]
+    ) {
+      const expected =
+        retryMandateCheckSchema.shape.expectedNextCheckAt.parse(
+          expectedNextCheckAt
+        );
+      return database.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ status: mandates.status, source: mandates.source })
+          .from(mandates)
+          .where(eq(mandates.id, id))
+          .for("update");
+        if (!row) {
+          return null;
+        }
+        if (row.status !== "active") {
+          throw new MandateConflictError(
+            "只有已启用的委托可以重试。",
+            "mandate_inactive"
+          );
+        }
+        if (!enabledSources.includes(row.source)) {
+          throw new MandateConflictError(
+            "请先在主机上配置这项委托的披露来源。",
+            "source_unavailable"
+          );
+        }
+        await tx
+          .update(mandates)
+          .set({ nextCheckAt: sql`statement_timestamp()` })
+          .where(
+            and(
+              eq(mandates.id, id),
+              eq(mandates.lastCheckFailed, true),
+              sql`${mandates.nextCheckAt} = ${expected}::timestamptz`,
+              gt(mandates.nextCheckAt, sql`statement_timestamp()`),
+              or(
+                isNull(mandates.lease),
+                lte(mandates.leaseExpiresAt, sql`statement_timestamp()`)
+              )
+            )
+          );
+        return readOne(tx, id);
+      });
+    },
     claimDue(enabledSources: readonly FilingSource[] = ["sec", "smic"]) {
       return database.transaction(async (tx) => {
         const [claim] = await tx
@@ -399,6 +463,7 @@ export function createMandateRepository(database: Database) {
         if (!evidence.every((item) => belongsToMandate(item, mandate))) {
           throw new Error("Filing does not belong to this mandate.");
         }
+        let newCount = 0;
         if (evidence.length) {
           const review = mandate.leasedDecisionId
             ? await readDecisionContext(tx, id, mandate.leasedDecisionId)
@@ -407,7 +472,7 @@ export function createMandateRepository(database: Database) {
             source: mandate.source,
             issuerId: mandate.issuerId,
           });
-          await tx
+          const inserted = await tx
             .insert(mandateFindings)
             .values(
               evidence.map((item) => ({
@@ -420,8 +485,14 @@ export function createMandateRepository(database: Database) {
                 evidence: item,
               }))
             )
-            .onConflictDoNothing();
+            .onConflictDoNothing()
+            .returning({ accession: mandateFindings.accession });
+          newCount = inserted.length;
         }
+        await tx
+          .update(mandates)
+          .set({ lastCheckNewCount: newCount })
+          .where(eq(mandates.id, id));
         return true;
       });
     },

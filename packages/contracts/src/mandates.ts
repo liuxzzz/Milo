@@ -46,6 +46,16 @@ export const createMandateSchema = z.union([
 export const mandateActionSchema = z.strictObject({
   action: z.enum(["pause", "resume", "stop"]),
 });
+const expectedNextCheckAt = z.iso
+  .datetime()
+  // PostgreSQL stores at most six fractional digits. A finer token would be rounded.
+  .max(27)
+  .refine((time) => !time.startsWith("0000"));
+export const retryMandateCheckSchema = z.strictObject({
+  action: z.literal("retry-check"),
+  expectedNextCheckAt,
+});
+export type RetryMandateCheck = z.infer<typeof retryMandateCheckSchema>;
 const questionRevision = z.int().positive();
 export const reviseMandateQuestionSchema = z.strictObject({
   action: z.literal("revise-question"),
@@ -56,6 +66,7 @@ export const reviseMandateQuestionSchema = z.strictObject({
 export type ReviseMandateQuestion = z.infer<typeof reviseMandateQuestionSchema>;
 export const patchMandateSchema = z.discriminatedUnion("action", [
   mandateActionSchema,
+  retryMandateCheckSchema,
   reviseMandateQuestionSchema,
 ]);
 export type PatchMandate = z.infer<typeof patchMandateSchema>;
@@ -190,6 +201,8 @@ export const mandateSchema = z.object({
   checkedAt: z.iso.datetime().nullable(),
   nextCheckAt: z.iso.datetime().nullable(),
   lastCheckFailed: z.boolean(),
+  lastCheckNewCount: z.int().nonnegative().nullish(),
+  retryState: z.enum(["scheduled", "queued", "checking"]).nullish(),
   reviewContext: reviewContextSchema.nullable().default(null),
   findings: z.array(mandateFindingSchema),
 });

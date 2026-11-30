@@ -9,11 +9,13 @@ import {
   type FilingInboxCursor,
   type FilingInboxEntry,
   type FilingInboxScope,
+  mandateActionSchema,
   mandateSchema,
+  patchMandateSchema,
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
 } from "@milo/contracts";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
   createDatabase,
   createMandateRepository,
@@ -87,6 +89,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
     repo.create(input),
   ]);
   assert.deepEqual(replayed, created);
+  assert.equal(created.lastCheckNewCount, null);
   assert.equal(created.cik, "0000320193");
   await assert.rejects(
     repo.create({ ...input, question: "Different instruction" }),
@@ -281,6 +284,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   );
   const [checked] = await repo.list();
   assert.ok(checked?.checkedAt && checked.nextCheckAt);
+  assert.equal(checked.lastCheckNewCount, 1);
   assert.equal(
     new Date(checked.nextCheckAt).getTime() -
       new Date(checked.checkedAt).getTime(),
@@ -308,7 +312,10 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
     };
   }
   const newer = secFixture("0000320193-26-000002");
-  assert.equal(await repo.completeCheck(id, next.lease, [newer], true), true);
+  assert.equal(
+    await repo.completeCheck(id, next.lease, [evidence, newer], true),
+    true
+  );
   const catchup = await repo.claimDue();
   assert.ok(catchup);
   assert.equal(catchup.latestAccession, newer.accession);
@@ -318,6 +325,8 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   const [failed] = await repo.list();
   assert.ok(failed?.nextCheckAt);
   assert.equal(failed.lastCheckFailed, true);
+  assert.equal(beforeFailure.lastCheckNewCount, 1);
+  assert.equal(failed.lastCheckNewCount, 1);
   assert.equal(failed.checkedAt, beforeFailure.checkedAt);
   assert.deepEqual(
     failed.findings,
@@ -1080,6 +1089,18 @@ test("filing inbox pages all mandates by collection time and persists owner read
   assert.ok(claim);
   assert.equal(claim.id, id);
   assert.equal(await repo.completeCheck(id, claim.lease, known), true);
+  const count = async () =>
+    (await repo.list()).find((mandate) => mandate.id === id)?.lastCheckNewCount;
+  assert.equal(await count(), 12);
+  assert.equal(await repo.completeCheck(id, claim.lease, []), false);
+  assert.equal(await count(), 12);
+  // An older worker can complete a check on the same upgraded volume without
+  // writing a count. Its result cannot inherit the preceding worker's number.
+  await database.pool.query(
+    "update milo.investment_mandates set checked_at = statement_timestamp() where id = $1",
+    [id]
+  );
+  assert.equal(await count(), null);
   await repo.create({
     ...draft,
     requestId: otherId,
@@ -1146,6 +1167,7 @@ test("filing inbox pages all mandates by collection time and persists owner read
   const replay = await repo.claimDue();
   assert.ok(replay);
   assert.equal(await repo.completeCheck(id, replay.lease, [shared]), true);
+  assert.equal(await count(), 0);
   const judgment = await recordFilingDecision(db, otherId, shared.accession, {
     requestId: randomUUID(),
     assessment: "keep",
@@ -1215,4 +1237,187 @@ test("filing inbox pages all mandates by collection time and persists owner read
   assert.equal(latest[0]?.mandateId, otherId);
   assert.equal(latest[0]?.filing.filedOn, "2026-01-01");
   assert.equal(latest[1]?.filing.filedOn, "2026-02-01");
+});
+
+test("retrying a failed check changes only its backoff and honors the current lease and schedule", {
+  skip: connectionString
+    ? false
+    : "Set MILO_TEST_DATABASE_URL to an isolated database.",
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const repo = createMandateRepository(db);
+  const id = randomUUID();
+  const sources = ["sec"] as const;
+  t.after(async () => {
+    try {
+      await db.delete(mandates).where(eq(mandates.id, id));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  assert.deepEqual(
+    await repo.list(),
+    [],
+    "Use a test database with no investor mandates."
+  );
+  const read = async () => {
+    const [mandate] = await repo.list();
+    assert.ok(mandate);
+    return mandate;
+  };
+  // Include internal columns and PostgreSQL precision in the no-mutation checks.
+  const raw = async () => {
+    const { rows } = await database.pool.query<{
+      record: Record<string, unknown>;
+    }>(
+      "select to_jsonb(m) as record from milo.investment_mandates m where id = $1",
+      [id]
+    );
+    assert.ok(rows[0]);
+    return rows[0].record;
+  };
+  const created = await repo.create({
+    requestId: id,
+    source: "sec",
+    issuerId: "320193",
+    question: "Check cash flows.",
+    cadence: "weekly",
+  });
+  assert.equal(created.retryState, null);
+  assert.ok(created.nextCheckAt);
+  assert.equal(
+    await repo.retryCheck(randomUUID(), created.nextCheckAt, sources),
+    null
+  );
+  assert.deepEqual(
+    await repo.retryCheck(id, created.nextCheckAt, sources),
+    created
+  );
+  assert.equal(
+    patchMandateSchema.safeParse({ action: "retry-check" }).success,
+    false
+  );
+  assert.equal(
+    patchMandateSchema.safeParse({
+      action: "retry-check",
+      expectedNextCheckAt: "yesterday",
+    }).success,
+    false
+  );
+  assert.equal(
+    mandateActionSchema.safeParse({ action: "retry-check" }).success,
+    false
+  );
+  const initial = await repo.claimDue(sources);
+  assert.ok(initial);
+  assert.equal(await repo.failCheck(id, initial.lease), true);
+  await db
+    .update(mandates)
+    .set({
+      nextCheckAt: sql`date_trunc('milliseconds', ${mandates.nextCheckAt}) + interval '789 microseconds'`,
+    })
+    .where(eq(mandates.id, id));
+  const scheduled = await read();
+  assert.equal(scheduled.retryState, "scheduled");
+  const token = scheduled.nextCheckAt;
+  assert.ok(token);
+  assert.ok(token.endsWith("789Z"));
+  assert.deepEqual(
+    patchMandateSchema.parse({
+      action: "retry-check",
+      expectedNextCheckAt: token,
+    }),
+    { action: "retry-check", expectedNextCheckAt: token }
+  );
+  assert.equal(
+    patchMandateSchema.safeParse({
+      action: "retry-check",
+      expectedNextCheckAt: token.replace("Z", "1Z"),
+    }).success,
+    false
+  );
+  const original = await raw();
+  const truncated = new Date(token).toISOString();
+  assert.deepEqual(await repo.retryCheck(id, truncated, sources), scheduled);
+  await assert.rejects(repo.retryCheck(id, token, ["smic"]), {
+    code: "source_unavailable",
+  });
+  assert.deepEqual(await raw(), original);
+  const [queued, replay] = await Promise.all([
+    repo.retryCheck(id, token, sources),
+    repo.retryCheck(id, token, sources),
+  ]);
+  assert.ok(queued?.nextCheckAt);
+  assert.equal(queued.retryState, "queued");
+  assert.equal(queued.lastCheckFailed, true);
+  assert.deepEqual(queued, replay);
+  const queuedRow = await raw();
+  assert.notEqual(original.next_check_at, queuedRow.next_check_at);
+  assert.deepEqual(queuedRow, {
+    ...original,
+    next_check_at: queuedRow.next_check_at,
+  });
+  const claim = await repo.claimDue(sources);
+  assert.ok(claim);
+  assert.equal((await read()).retryState, "checking");
+  // Even if this lease has a future schedule, its worker must retain ownership.
+  await db
+    .update(mandates)
+    .set({
+      nextCheckAt: sql`statement_timestamp() + interval '1 minute'`,
+    })
+    .where(eq(mandates.id, id));
+  const inFlight = await read();
+  assert.ok(inFlight.nextCheckAt);
+  assert.equal(inFlight.retryState, "checking");
+  assert.equal("lease" in inFlight || "leaseExpiresAt" in inFlight, false);
+  const leasedRow = await raw();
+  assert.deepEqual(
+    await repo.retryCheck(id, inFlight.nextCheckAt, sources),
+    inFlight
+  );
+  assert.deepEqual(await raw(), leasedRow);
+  assert.equal(await repo.claimDue(sources), null);
+
+  assert.equal(await repo.failCheck(id, claim.lease), true);
+  const failedAgain = await read();
+  assert.ok(failedAgain.nextCheckAt);
+  assert.equal(failedAgain.retryState, "scheduled");
+  assert.notEqual(failedAgain.nextCheckAt, token);
+  assert.deepEqual(await repo.retryCheck(id, token, sources), failedAgain);
+  assert.equal(
+    (await repo.retryCheck(id, failedAgain.nextCheckAt, sources))?.retryState,
+    "queued"
+  );
+  const second = await repo.claimDue(sources);
+  assert.ok(second);
+  await db
+    .update(mandates)
+    .set({ leaseExpiresAt: new Date(0) })
+    .where(eq(mandates.id, id));
+  assert.equal((await read()).retryState, "queued");
+  const recovered = await repo.claimDue(sources);
+  assert.ok(recovered);
+  assert.equal(await repo.completeCheck(id, second.lease, []), false);
+  assert.equal(await repo.completeCheck(id, recovered.lease, []), true);
+  const completed = await read();
+  assert.equal(completed.retryState, null);
+  assert.equal(completed.lastCheckFailed, false);
+  assert.equal(completed.lastCheckNewCount, 0);
+  assert.deepEqual(
+    await repo.retryCheck(id, failedAgain.nextCheckAt, sources),
+    completed
+  );
+  assert.equal((await repo.change(id, "pause"))?.retryState, null);
+  await assert.rejects(repo.retryCheck(id, token, sources), {
+    code: "mandate_inactive",
+  });
+  assert.equal((await repo.change(id, "stop"))?.retryState, null);
+  await assert.rejects(repo.retryCheck(id, token, sources), {
+    code: "mandate_inactive",
+  });
+  assert.equal((await read()).status, "stopped");
 });
