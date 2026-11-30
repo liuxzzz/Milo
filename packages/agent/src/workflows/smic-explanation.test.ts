@@ -71,6 +71,7 @@ test("quarter-specific management attribution distinguishes reported drivers fro
     "和上季度相比，毛利率为什么上升？",
     "相比上季度，产能利用率提高是否带动本季毛利率改善？",
     "公司有没有解释这季毛利率变化的原因？",
+    "最新一季毛利率为什么变化？",
     "Did higher utilization drive the improvement in gross margin?",
     "Why did gross margin rise compared with the previous quarter?",
     "本季毛利率改善的原因是什么？",
@@ -99,6 +100,7 @@ test("a quarterly margin statement cannot explain another outcome, direction or 
     "毛利率同比变化的原因是什么？",
     "为什么2025年三季度毛利率提高了？",
     "二季度毛利率为何提高？",
+    "最新一季披露里，第一季度毛利率为何提高？",
     "Why did gross margin change in 2Q26?",
     "Why did gross margin improve in the second quarter?",
   ]) {

@@ -28,14 +28,14 @@ test("the earnings review summarizes comparable measures and names what the mand
   });
   const runtime = new Mastra({ workflows: { review }, logger: false });
   try {
-    const read = async (question: string) => {
+    const read = async (question: string, criteria = "看营收") => {
       const result = await (await review.createRun()).start({
         inputData: {
           source: "smic",
           issuerId: "688981",
           latestAccession: null,
           question,
-          investmentProfile: { horizon: "多年", criteria: "看营收" },
+          investmentProfile: { horizon: "多年", criteria },
         },
       });
       assert.ok(result.status === "success");
@@ -47,6 +47,24 @@ test("the earnings review summarizes comparable measures and names what the mand
     const quarterly =
       "与上季相比，营收上升，合并净利润下降，经营活动现金流量净额下降。";
     assert.ok((await read(trio)).includes(quarterly));
+    const profit = await read("中芯国际最新一季合并净利润环比变了多少？");
+    assert.ok(
+      profit.includes("环比减少 82.294 百万美元（11.22%）。来源：公告第 4 页")
+    );
+    const cash = await read(
+      "中芯国际最新一季的经营活动现金流量净额同比有什么变化？"
+    );
+    assert.ok(
+      cash.includes("未提取到本期（3Q26）与去年同期（3Q25）可核对的同比数值")
+    );
+    const owner = await read(
+      "按我的投资原则核对最新一季度",
+      "核对合并净利润同比"
+    );
+    assert.ok(
+      owner.includes("去年同期（3Q25）为 315.466 百万美元") &&
+        !owner.includes("环比")
+    );
     const both = await read("营收、净利润与经营现金流同比和环比如何？");
     assert.ok(both.includes(quarterly));
     assert.ok(!both.includes("与去年同期相比，"));

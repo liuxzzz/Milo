@@ -13,6 +13,11 @@ const quarterRef =
   /(?<short>[1-4])Q(?<year>\d{2})\b|Q(?<digit>[1-4])\b|第?(?<cn>[一二三四1-4])季(?:度)?|(?<word>first|second|third|fourth)[- ]quarter/giu;
 const ordinals = ["first", "second", "third", "fourth"];
 
+// In “最新一季” the number counts quarters. A separate “第一季” still names Q1.
+export function normalizeSmicQuarter(text: string) {
+  return text.replace(/(?:最新的?|最近的?|这)一(?:个)?季(?:度)?/gu, "本季");
+}
+
 function namedPeriodsMatch(
   report: SmicReport,
   text: string,
@@ -23,7 +28,7 @@ function namedPeriodsMatch(
     Array.from(text.matchAll(yearRef), ([value]) => Number(value))
   );
   const quarters = new Set<number>();
-  for (const match of text.matchAll(quarterRef)) {
+  for (const match of normalizeSmicQuarter(text).matchAll(quarterRef)) {
     const g: Partial<Record<string, string>> = match.groups ?? {};
     const value = g.word
       ? ordinals.indexOf(g.word.toLowerCase()) + 1
@@ -60,7 +65,7 @@ export function hasSmicPeriod(text: string) {
     readComparisonBasis(text).bases.length > 0 ||
     outsideQuarter.test(text) ||
     unspecifiedComparison.test(text) ||
-    explicitDate.test(text)
+    explicitDate.test(normalizeSmicQuarter(text))
   );
 }
 

@@ -80,6 +80,37 @@ test("profits and operating cash come from the requested quarter, metric and lab
   assert.deepEqual(smicMovements(q3, "operatingCashFlow", "同比"), []);
 });
 
+test("current-quarter wording keeps separate named, historical and forecast periods", () => {
+  for (const period of ["这一季", "最新一个季度", "最近的一个季度"]) {
+    assert.ok(
+      smicStatement(
+        q3,
+        "netProfit",
+        `${period}合并净利润环比变了多少？`
+      ).includes("11.22%"),
+      period
+    );
+  }
+  for (const period of [
+    "第一季度",
+    "2024一季度",
+    "上一季",
+    "过去四季",
+    "预测下一季",
+    "最新一季与第一季度",
+    "这一季和2024一季度",
+  ]) {
+    assert.ok(
+      smicStatement(
+        q3,
+        "netProfit",
+        `${period}的合并净利润环比如何？`
+      ).includes("当前依据不足以核对所问期间"),
+      period
+    );
+  }
+});
+
 test("a reporting quarter and shared comparison apply to every named metric", () => {
   const tail = "中芯国际第二季度合并本期净利润和经营活动现金流量净额同比如何？";
   const front = "中芯国际第二季度同比，净利润和经营现金流如何？";

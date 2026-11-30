@@ -1,6 +1,6 @@
 import type { SmicReport } from "@milo/connectors/smic";
 import { asksForExplanation } from "./disclosure-question.js";
-import { smicComparisons } from "./smic-comparison.js";
+import { normalizeSmicQuarter, smicComparisons } from "./smic-comparison.js";
 import { smicMetricQuestion, smicPeriods } from "./smic-metrics.js";
 
 const quarters = ["First", "Second", "Third", "Fourth"];
@@ -47,7 +47,7 @@ function matchesPeriod(report: SmicReport, question: string) {
       return false;
     }
   }
-  for (const match of question.matchAll(namedQuarter)) {
+  for (const match of normalizeSmicQuarter(question).matchAll(namedQuarter)) {
     const { chinese, digit, word } = match.groups ?? {};
     const quarter = word
       ? quarters.findIndex((q) => q.toLowerCase() === word.toLowerCase()) + 1
