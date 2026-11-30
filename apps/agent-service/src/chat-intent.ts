@@ -55,13 +55,19 @@ export function permitsWrite(
   action: "preference" | "refresh" | "mandate",
   turn: ChatTurn
 ) {
+  return Boolean(turn.requestId) && requestsWrite(action, turn);
+}
+
+export function requestsWrite(
+  action: "preference" | "refresh" | "mandate",
+  turn: ChatTurn
+) {
   const original = turn.userText.trim();
   const text = original
     .replace(requestPrefix, "")
     .replace(cadencePrefix, "")
     .replace(requestPrefix, "");
   if (
-    !turn.requestId ||
     hypothetical.test(original) ||
     hypothetical.test(text) ||
     inquiry.test(text) ||

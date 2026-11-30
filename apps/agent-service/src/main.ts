@@ -1,3 +1,4 @@
+import type { ToolsInput } from "@mastra/core/agent";
 import { createAgentRuntime, createDeepSeekChat } from "@milo/agent";
 import { enabledMandateSources } from "@milo/contracts";
 import {
@@ -5,6 +6,8 @@ import {
   createDatabase,
   createMandateRepository,
 } from "@milo/db";
+import { replyToMandateCommand } from "./chat-mandate-reply.js";
+import { handleChatPreferenceCommand } from "./chat-preference-command.js";
 import { createChatTools } from "./chat-tools.js";
 import { parseServiceConfig } from "./config.js";
 import { createHealthServer } from "./http.js";
@@ -35,21 +38,30 @@ const main = async () => {
           if (last?.role !== "user") {
             throw new Error("Missing user message");
           }
+          const turn = {
+            userText: last.content,
+            recentUserTexts: messages
+              .slice(0, -1)
+              .filter((m) => m.role === "user")
+              .map((m) => m.content),
+            ...(requestId ? { requestId } : {}),
+          };
           const tools = createChatTools(
             database.db,
             runtime.review,
             !!config.filingReview.userAgent,
             signal,
-            {
-              userText: last.content,
-              recentUserTexts: messages
-                .slice(0, -1)
-                .filter((m) => m.role === "user")
-                .map((m) => m.content),
-              ...(requestId ? { requestId } : {}),
-            }
+            turn
           );
-          return conversation.reply(messages, tools, signal);
+          const answer = (selectedTools: ToolsInput = tools) =>
+            conversation.reply(messages, selectedTools, signal);
+          return replyToMandateCommand(
+            turn,
+            tools,
+            async () =>
+              (await handleChatPreferenceCommand(turn, tools, answer)) ??
+              answer()
+          );
         }
       : undefined,
   });
