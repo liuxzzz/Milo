@@ -8,7 +8,7 @@
 
 ## 创建第一条委托
 
-在装有 Docker Compose 的电脑上执行以下命令。Milo 会准备数据库并启动服务。
+先下载当前版本源码并解压。在 GitHub 页面可选择 **Code → Download ZIP**。在装有 Docker Compose 的电脑上，用终端进入含有 `compose.yaml` 的解压目录，启动 Milo。
 
 ```bash
 docker compose up --build -d --wait
@@ -18,9 +18,9 @@ docker compose up --build -d --wait
 2. 保持主机运行，等待首次检查。在结果里打开原始 PDF，对照页码和两期数字，再点「记录我的判断」写下结论。还可以补一句「以后也帮我核对产能利用率」。下一次收到发布日期更晚的披露时，Milo 会列出你当时的判断，用新资料单独核对这条问题。
 3. 需要按自己的习惯研究时，在「我的投资原则」保存投资期限和标准。创建委托时可直接点名指标，也可交代「按我的投资原则核对」。委托可随时暂停或结束。
 
-下面的手机视口截图来自一次历史演练。在二季报上记录「证据不足」并交代核对产能利用率，恢复跟踪后，后台读取到三季报。原委托查到毛利率从 25.3% 升至 29.9%（第 1 页），复查问题查到产能利用率从 93.7% 升至 97.3%（第 5 页）。两份原始公告均可回看。[二季报原文](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [三季报原文](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
+这段 29 秒的演示在手机尺寸页面上回放两期历史披露，并压缩了等待时间。在二季报上记录「证据不足」并交代核对产能利用率，恢复跟踪后，后台读取到三季报。原委托查到毛利率从 25.3% 升至 29.9%（第 1 页），复查问题查到产能利用率从 93.7% 升至 97.3%（第 5 页）。两份原始公告均可回看。[二季报原文](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [三季报原文](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
 
-<img src="docs/media/mobile-follow-up-live.png" width="320" alt="手机视口中的中芯国际委托。三季报毛利率、基于二季报确认的判断和本期产能利用率复查结果各自标出依据。" />
+<img src="docs/media/smic-follow-up-demo.gif" width="320" alt="手机视口中的中芯国际委托。三季报毛利率、基于二季报确认的判断和本期产能利用率复查结果各自标出依据。" />
 
 | 披露来源 | 支持范围 | 启用方式 |
 | --- | --- | --- |
@@ -88,6 +88,12 @@ pnpm smoke         # 已运行栈的健康与就绪检查
 ```
 
 详细目录、环境变量、迁移与验证边界见 [开发说明](docs/DEVELOPMENT.zh-CN.md)。
+
+试用反馈可以只写一家公开公司和一个实际核对的问题。如果结果遗漏证据，请附上公告页码；账户资料留在本机。[提交投资委托反馈](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
+
+想比较本机模型，可以运行 `pnpm eval:selection`。七个公开问题分别检查真实工具调用、选取的财报指标与引用，以及证据不足时的行为。[评测样本与实测记录](evals/README.md)
+
+如果这个跟踪流程对你有用，欢迎给 Milo 一个 Star，让更多人看到它。[Milo 的 GitHub 仓库](https://github.com/liuxzzz/Milo)
 
 ## 项目规划
 

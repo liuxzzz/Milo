@@ -1,0 +1,22 @@
+[
+  { "question": "中芯国际的毛利率如何变化？", "expected": ["grossMargin"] },
+  {
+    "question": "产能利用率与上一季相比如何变化？",
+    "expected": ["utilization"]
+  },
+  {
+    "question": "毛利率和营收分别比上季变化了多少？",
+    "expected": ["grossMargin", "revenue"]
+  },
+  {
+    "question": "这季工厂是不是比上季更忙了，产线开得更满了吗？",
+    "expected": ["utilization"]
+  },
+  {
+    "question": "按我的投资原则核对这份财报。",
+    "criteria": "我跟踪销售收入的变动。",
+    "expected": ["revenue"]
+  },
+  { "question": "How did sales change this quarter?", "expected": ["revenue"] },
+  { "question": "董事会任命了哪位独立董事？", "expected": [] }
+]

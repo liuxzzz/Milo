@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Mastra } from "@mastra/core/mastra";
 import type { SmicReport } from "@milo/connectors/smic";
-import { createResearchAgent } from "../agents/index.js";
+import { createResearchAgent, researchEvidence } from "../agents/index.js";
 import { createSmicReview } from "./smic.js";
-import { smicStatement } from "./smic-metrics.js";
+import { smicCatalog, smicStatement } from "./smic-metrics.js";
 
 const report: SmicReport = {
   year: 2026,
@@ -161,7 +161,7 @@ test("SMIC follow-ups skip same-day and older disclosures and report gaps in the
   }
 });
 
-test("a model-only metric choice cannot present a director appointment as a financial finding", async () => {
+function modelFixture(args: unknown, answer: string) {
   let completions = 0;
   const request: typeof fetch = (url) => {
     if (String(url).endsWith("/api/status")) {
@@ -173,7 +173,7 @@ test("a model-only metric choice cannot present a director appointment as a fina
       type: "function",
       function: {
         name: "read_evidence",
-        arguments: JSON.stringify({ metrics: ["grossMargin"] }),
+        arguments: JSON.stringify(args),
       },
     };
     const message =
@@ -181,7 +181,7 @@ test("a model-only metric choice cannot present a director appointment as a fina
         ? { role: "assistant", content: "", tool_calls: [toolCall] }
         : {
             role: "assistant",
-            content: JSON.stringify({ evidenceIds: ["F1-grossMargin"] }),
+            content: answer,
           };
     return Promise.resolve(
       Response.json({
@@ -199,7 +199,14 @@ test("a model-only metric choice cannot present a director appointment as a fina
       })
     );
   };
-  const agent = createResearchAgent("fixture", request);
+  return createResearchAgent("fixture", request);
+}
+
+test("a model-only metric choice cannot present a director appointment as a financial finding", async () => {
+  const agent = modelFixture(
+    { metrics: ["grossMargin"] },
+    JSON.stringify({ evidenceIds: ["F1-grossMargin"] })
+  );
   const wf = createSmicReview(
     { review: () => Promise.resolve({ reports: [report], hasMore: false }) },
     agent
@@ -215,7 +222,6 @@ test("a model-only metric choice cannot present a director appointment as a fina
       },
     });
     assert.ok(result.status === "success");
-    assert.equal(completions, 2);
     const [evidence] = result.result.findings;
     assert.ok(evidence);
     assert.ok(
@@ -225,5 +231,46 @@ test("a model-only metric choice cannot present a director appointment as a fina
     assert.ok(evidence.summary.includes("29.9%"));
   } finally {
     await m.shutdown();
+  }
+});
+
+test("the local evidence tool accepts catalog arrays and publishes only values returned by its reader", async () => {
+  const question = "产能利用率有变化吗？";
+  const answer = JSON.stringify({
+    evidenceIds: ["F1-grossMargin", "F1-utilization", "unseen: 999%"],
+    statement: "利用率为 999%",
+  });
+  const run = async (args: unknown) => {
+    const inspected: string[] = [];
+    const published = await researchEvidence(
+      modelFixture(args, answer),
+      { question },
+      (metrics) => {
+        inspected.push(...metrics);
+        return metrics.map((metric) => ({
+          id: `F1-${metric}`,
+          statement: smicStatement(report, metric),
+        }));
+      },
+      new AbortController().signal,
+      smicCatalog
+    );
+    return { inspected, published };
+  };
+  const valid = await run({ metrics: ["utilization"] });
+  assert.deepEqual(valid.inspected, ["utilization"]);
+  assert.deepEqual(valid.published, [
+    {
+      id: "F1-utilization",
+      statement: smicStatement(report, "utilization"),
+    },
+  ]);
+  const rejected = await Promise.all([
+    run({ metric: "utilization" }),
+    run({ metrics: ["utilization"], issuer: "another issuer" }),
+    run({ metrics: ["invented"] }),
+  ]);
+  for (const result of rejected) {
+    assert.deepEqual(result, { inspected: [], published: [] });
   }
 });

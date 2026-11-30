@@ -79,7 +79,7 @@ export async function researchEvidence<Metric extends string>(
   const readEvidence = createTool({
     id: "read_evidence",
     description: catalog.description,
-    inputSchema: z.object({ metrics: z.array(catalog.schema).max(5) }),
+    inputSchema: z.strictObject({ metrics: z.array(catalog.schema).max(5) }),
     outputSchema: z.object({ evidence: z.array(citation) }),
     execute: ({ metrics }) => {
       const evidence = lookup([...new Set(metrics)]);
@@ -89,29 +89,32 @@ export async function researchEvidence<Metric extends string>(
       return Promise.resolve({ evidence });
     },
   });
-  const result = await agent.generate(
-    JSON.stringify({
-      question: intent.question,
-      investmentProfile: intent.investmentProfile,
-    }),
-    {
-      abortSignal: AbortSignal.any([signal, AbortSignal.timeout(80_000)]),
-      toolsets: { filings: { read_evidence: readEvidence } },
-      prepareStep: ({ stepNumber }) =>
-        stepNumber === 0
-          ? { toolChoice: { type: "tool", toolName: "read_evidence" } }
-          : {
-              toolChoice: "none",
-              systemMessages: [
-                {
-                  role: "system",
-                  content:
-                    'Examine the tool result. Answer only with JSON {"evidenceIds":["<relevant ID returned by the tool>"]}. Never invent an ID. Use [] if none apply.',
-                },
-              ],
-            },
-    }
-  );
+  const { question, investmentProfile } = intent;
+  const prompt = investmentProfile
+    ? [
+        question,
+        `请按我的投资原则选择本次查阅的指标：${investmentProfile.criteria}`,
+        `我的投资期限：${investmentProfile.horizon}`,
+        "请调用 read_evidence。",
+      ].join("\n")
+    : JSON.stringify(intent);
+  const result = await agent.generate(prompt, {
+    abortSignal: AbortSignal.any([signal, AbortSignal.timeout(80_000)]),
+    toolsets: { filings: { read_evidence: readEvidence } },
+    prepareStep: ({ stepNumber }) =>
+      stepNumber === 0
+        ? { toolChoice: { type: "tool", toolName: "read_evidence" } }
+        : {
+            toolChoice: "none",
+            systemMessages: [
+              {
+                role: "system",
+                content:
+                  'Examine the tool result. Answer only with JSON {"evidenceIds":["<relevant ID returned by the tool>"]}. Never invent an ID. Use [] if none apply.',
+              },
+            ],
+          },
+  });
   // The model's prose never enters the investment record. It can only choose
   // IDs whose values and source were established by the deterministic reader.
   let ids: string[];

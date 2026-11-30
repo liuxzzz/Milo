@@ -6,6 +6,11 @@ export const smicMetricSchema = z.enum([
   "revenue",
   "utilization",
 ]);
+export const smicCatalog = {
+  schema: smicMetricSchema,
+  description:
+    '读取已选公告中的指标。参数只有 metrics，是指标名数组。毛利率（gross margin）用 grossMargin，产能利用率（capacity utilization）用 utilization，营收或销售收入（sales, revenue）用 revenue。例：{"metrics":["utilization"]}。未知问题用 {"metrics":[]}。',
+};
 export type SmicMetric = z.infer<typeof smicMetricSchema>;
 const names = {
   grossMargin: "毛利率",

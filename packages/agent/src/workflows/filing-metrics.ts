@@ -11,7 +11,7 @@ export const metricSchema = z.enum([
 export const secCatalog = {
   schema: metricSchema,
   description:
-    "Fetch verified XBRL evidence for inventory balances, cash balances, revenue (reported sales), operatingCashFlow (net cash from operations), or grossMargin (gross profit divided by revenue).",
+    'Read indicators from the selected filing. The only argument is metrics, an array of indicator names. Use inventory for inventories, cash for cash balances, revenue for reported sales, operatingCashFlow for operating cash flow and grossMargin for gross profit margin. Example: {"metrics":["inventory"]}. If no indicator applies, use {"metrics":[]}.',
 };
 export type FilingMetric = z.infer<typeof metricSchema>;
 type Facts = Record<string, Record<string, unknown>>;

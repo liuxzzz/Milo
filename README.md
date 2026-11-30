@@ -8,7 +8,7 @@ Give Milo a question to revisit when a company publishes new results. For exampl
 
 ## Try your first mandate
 
-Start Milo on a computer with Docker Compose. It will prepare the database and start the app.
+Download the source for the version you are reading (on GitHub, choose **Code → Download ZIP**), then extract it. On a computer with Docker Compose, open a terminal in the extracted folder containing `compose.yaml` and run:
 
 ```bash
 docker compose up --build -d --wait
@@ -18,9 +18,9 @@ docker compose up --build -d --wait
 2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. You can also leave a question for subsequent disclosures, such as whether utilization improved. When a later filing arrives, Milo shows your previous assessment and checks the follow-up against the new evidence.
 3. To personalize research, save your horizon and criteria under **我的投资原则**. Ask the mandate to apply your criteria, or name the indicators you want it to check. You can pause or end tracking at any time.
 
-In this mobile-viewport replay, the investor marked the second-quarter evidence as insufficient and asked Milo to check utilization in later filings. After tracking resumed, Milo fetched the third-quarter release. Gross margin rose from 25.3% to 29.9% (page 1). The separate follow-up found utilization rose from 93.7% to 97.3% (page 5). Both sources remain accessible. [Q2 release](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [Q3 release](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
+In this 29-second replay on a mobile viewport, the investor marked the second-quarter evidence as insufficient and asked Milo to check utilization in later filings. After tracking resumed, Milo fetched the third-quarter release. Gross margin rose from 25.3% to 29.9% (page 1). The separate follow-up found utilization rose from 93.7% to 97.3% (page 5). The waiting time is compressed. Both sources remain accessible. [Q2 release](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [Q3 release](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
 
-<img src="docs/media/mobile-follow-up-live.png" width="320" alt="The SMIC mandate on a mobile viewport shows the Q3 gross-margin finding, the prior Q2 assessment, and the separately sourced utilization follow-up." />
+<img src="docs/media/smic-follow-up-demo.gif" width="320" alt="The SMIC mandate on a mobile viewport shows the Q3 gross-margin finding, the prior Q2 assessment, and the separately sourced utilization follow-up." />
 
 | Source | Company and evidence | Setup |
 | --- | --- | --- |
@@ -88,6 +88,12 @@ pnpm smoke         # Probe an already running local stack
 ```
 
 See the [development guide (简体中文)](docs/DEVELOPMENT.zh-CN.md) for environment variables, package boundaries, database migrations, and validation limits.
+
+Tell us about a public company and one question you tried. Include the filing page if the result missed something. Please keep account details on your own device. [Share workflow feedback](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
+
+The optional local-model evaluation measures whether the model actually used the evidence tool for six financial questions and left an unsupported topic uncited. [Run the seven public examples](evals/README.md)
+
+If this workflow is useful to you, give Milo a star to help other investors find it. [Milo on GitHub](https://github.com/liuxzzz/Milo)
 
 ## Planning
 

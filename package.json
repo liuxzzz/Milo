@@ -17,6 +17,7 @@
     "dev": "pnpm build:packages && dotenv -e .env -- pnpm -r --parallel dev",
     "dev:agent": "pnpm build:packages && dotenv -e .env -- pnpm --filter '@milo/agent-service...' --parallel dev",
     "dev:web": "pnpm --filter '@milo/web^...' build && dotenv -e .env -- pnpm --filter @milo/web dev",
+    "eval:selection": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/evaluate-selection.ts",
     "fix": "ultracite fix",
     "infra:down": "docker compose down",
     "infra:up": "docker compose up -d --wait postgres",

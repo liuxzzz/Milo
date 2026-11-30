@@ -2,13 +2,13 @@
 
 > Your personal investment assistant.
 
-版本：规划草案 v1.1（Mastra 方案）
+本文保留 2026 年 11 月 16 日的规划草案 v1.1。当前委托能力、执行频率与验证情况见[个人投资委托](MILO-PERSONAL-AGENT.zh-CN.md)和[开发记录](DEVELOPMENT.zh-CN.md)。
 
 更新：2026-11-16
 
 周期：8 周开发量
 
-现状：仓库已建立基础工程，包括 Web 空态、常驻 Mastra 服务、PostgreSQL、共享包和 Ultracite；本文中的投资业务功能及业务验收仍待实现。基础工程使用方式见 [开发说明](DEVELOPMENT.zh-CN.md)。
+拟定此草案时，仓库已建立 Web 空态、常驻 Mastra 服务、PostgreSQL、共享包和 Ultracite。当时投资业务功能及业务验收仍待实现。
 
 ## 1. 版本目标
 

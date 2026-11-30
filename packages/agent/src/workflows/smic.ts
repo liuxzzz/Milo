@@ -15,7 +15,7 @@ import {
 import { usesOwnerCriteria } from "./metric-selector.js";
 import {
   matchSmicMetrics,
-  smicMetricSchema,
+  smicCatalog,
   smicStatement,
 } from "./smic-metrics.js";
 
@@ -33,11 +33,6 @@ const output = z.object({
   followUps: z.array(filingFollowUpSchema).optional(),
   hasMore: z.boolean(),
 });
-const catalog = {
-  schema: smicMetricSchema,
-  description:
-    "Read reported quarterly figures from SMIC's earnings PDF. grossMargin means gross profit margin, utilization means fab capacity utilization rate, and revenue means the company's quarterly sales.",
-};
 const chineseQuarter = ["一", "二", "三", "四"];
 
 export function createSmicReview(
@@ -73,7 +68,7 @@ export function createSmicReview(
           agent,
           profile: inputData.investmentProfile,
           signal: abortSignal,
-          catalog,
+          catalog: smicCatalog,
           metrics,
           statement: smicStatement,
           missing:
