@@ -232,8 +232,9 @@ function InboxList({
       return;
     }
     observed.current = filingKeys;
+    interruptBackground();
     load(null, true);
-  }, [busy, filingKeys, load]);
+  }, [busy, filingKeys, interruptBackground, load]);
   useEffect(() => {
     load(null);
     const refresh = () => {
