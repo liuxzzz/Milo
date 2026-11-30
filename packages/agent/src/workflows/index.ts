@@ -125,7 +125,8 @@ export function createFilingReview(
           signal: abortSignal,
           catalog: secCatalog,
           metrics,
-          statement: (filing, metric) => explainFiling([metric], filing, facts),
+          statement: (filing, metric) =>
+            explainFiling([metric], filing, facts, question),
           missing: noSecMetric,
         });
         if (!asksForExplanation(question)) {

@@ -68,23 +68,31 @@ export function MandateForm({
   );
   const isSmic = issuer.startsWith("smic:");
   const [questionDraft, setQuestionDraft] = useState(thesis?.question ?? "");
+  const usingExample = useRef<boolean>(false);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const updateQuestion = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>) =>
-      setQuestionDraft(event.target.value),
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      usingExample.current = false;
+      setQuestionDraft(event.target.value);
+    },
     []
   );
   const useExample = useCallback(() => {
+    usingExample.current = true;
     setQuestionDraft(smicQuestion);
     questionInput.current?.focus();
   }, []);
   const lastRequest = useRef<{ fields: string; id: string } | null>(null);
   const [validation, setValidation] = useState<string | null>(null);
 
-  const selectIssuer = useCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => setIssuer(event.target.value),
-    []
-  );
+  const selectIssuer = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    const nextIssuer = event.target.value;
+    if (usingExample.current && !nextIssuer.startsWith("smic:")) {
+      usingExample.current = false;
+      setQuestionDraft("");
+    }
+    setIssuer(nextIssuer);
+  }, []);
   const submit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();

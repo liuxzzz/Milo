@@ -1,6 +1,7 @@
 import type { SmicReport } from "@milo/connectors/smic";
 import { asksForExplanation } from "./disclosure-question.js";
-import { smicPeriods } from "./smic-metrics.js";
+import { smicComparisons } from "./smic-comparison.js";
+import { smicMetricQuestion, smicPeriods } from "./smic-metrics.js";
 
 const quarters = ["First", "Second", "Third", "Fourth"];
 const resultsHeading =
@@ -136,6 +137,10 @@ export function smicExplanation(report: SmicReport, question: string): string {
     .filter(asksForExplanation);
   if (
     !(
+      smicComparisons(
+        report,
+        smicMetricQuestion(question, "grossMargin")
+      ).includes("quarter") &&
       matchesPeriod(report, question) &&
       causalQuestions.length === 1 &&
       asksAboutMargin(causalQuestions[0] ?? "")

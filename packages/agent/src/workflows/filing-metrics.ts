@@ -1,4 +1,5 @@
 import type { SecFiling } from "@milo/connectors/sec";
+import { type ComparisonBasis, readComparisonBasis } from "@milo/domain";
 import { z } from "zod";
 
 export const metricSchema = z.enum([
@@ -136,6 +137,113 @@ function uniqueRows(entries: Observation[]) {
   return Array.from(byPeriod.values()).filter((row) => row !== null);
 }
 
+const quarterWording =
+  /本季|当季|单季|同(?:一)?季|这个季度|季度|第[一二三四1-4]季|\b(?:quarter|quarterly|q[1-4])\b/iu;
+const annualWording = /全年|全财年|年度|年报|\b(?:annual|full[- ]year)\b/iu;
+
+const nineMonths = /(?:前|首)[三3]季|[九9]个?月|\b(?:nine|9)[ -]months?\b/iu;
+const halfYear =
+  /半年|(?:前|首)[两二2]季|[六6]个?月|\b(?:(?:six|6)[ -]months?|half[- ]year)\b/iu;
+const cumulative = /年初至今|累计|\b(?:ytd|year[- ]to[- ]date)\b/iu;
+
+function isQuarter(row: Observation) {
+  const days = span(row) + 1;
+  return days >= 77 && days <= 100;
+}
+
+function alignedDate(current: string, prior: string, basis: ComparisonBasis) {
+  const end = new Date(current);
+  const start = new Date(prior);
+  const months =
+    (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+    end.getUTCMonth() -
+    start.getUTCMonth();
+  const atMonthEnd = (date: Date) =>
+    new Date(date.getTime() + dayMs).getUTCDate() === 1;
+  if (
+    months === (basis === "quarter" ? 3 : 12) &&
+    (end.getUTCDate() === start.getUTCDate() ||
+      (atMonthEnd(end) && atMonthEnd(start)))
+  ) {
+    return true;
+  }
+  // Fiscal calendars can close the same quarter on different calendar dates.
+  const days = (end.getTime() - start.getTime()) / dayMs;
+  return basis === "quarter"
+    ? days === 91 || days === 98
+    : days === 364 || days === 371;
+}
+
+function matchesDuration(
+  row: Observation,
+  filing: SecFiling,
+  basis: ComparisonBasis,
+  question: string
+) {
+  const days = span(row) + 1;
+  if (nineMonths.test(question)) {
+    return basis === "year" && days >= 258 && days <= 286;
+  }
+  if (halfYear.test(question)) {
+    return basis === "year" && days >= 168 && days <= 196;
+  }
+  if (annualWording.test(question)) {
+    return basis === "year" && days >= 341 && days <= 386;
+  }
+  if (cumulative.test(question)) {
+    // Elapsed time in the issuer's fiscal year cannot be inferred from an end date alone.
+    return false;
+  }
+  if (basis === "quarter" || quarterWording.test(question)) {
+    return isQuarter(row);
+  }
+  return days >= (annualForm.test(filing.form) ? 341 : 61) && days <= 386;
+}
+
+function requestedPeriods(
+  rows: Observation[],
+  filing: SecFiling,
+  duration: boolean,
+  basis: ComparisonBasis,
+  question: string
+) {
+  const eligible = uniqueRows(rows).filter(
+    (row) => Boolean(row.start) === duration
+  );
+  const [current] = eligible
+    .filter(
+      (row) =>
+        row.end === filing.reportDate &&
+        (!duration || matchesDuration(row, filing, basis, question))
+    )
+    .sort((a, b) => span(a) - span(b));
+  if (!current) {
+    return;
+  }
+  const candidates = eligible.filter((row) => {
+    if (!alignedDate(current.end, row.end, basis)) {
+      return false;
+    }
+    if (!(current.start && row.start)) {
+      return true;
+    }
+    if (basis === "quarter") {
+      return (
+        isQuarter(row) &&
+        Date.parse(row.end) + dayMs === Date.parse(current.start)
+      );
+    }
+    return (
+      alignedDate(current.start, row.start, "year") &&
+      Math.abs(span(current) - span(row)) <= 10
+    );
+  });
+  return {
+    current,
+    prior: candidates.length === 1 ? candidates[0] : undefined,
+  };
+}
+
 function selectPeriods(
   rows: Observation[],
   filing: SecFiling,
@@ -190,10 +298,25 @@ const formatValue = Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 const period = (row: Observation) =>
   row.start ? `${row.start} 至 ${row.end}` : row.end;
 
-function explainMetric(metric: FilingMetric, filing: SecFiling, facts: Facts) {
+const comparisonTerms = {
+  year: { label: "同比", prior: "上年同期" },
+  quarter: { label: "环比", prior: "上一季度" },
+} as const;
+
+function explainMetric(
+  metric: FilingMetric,
+  filing: SecFiling,
+  facts: Facts,
+  question: string,
+  basis?: ComparisonBasis
+) {
   const spec = indicators[metric];
   const source = observations(facts, spec.tags, filing.accession);
-  const missing = `${spec.name}：本次申报缺少可核对的结构化数值，请查阅披露原文。`;
+  const terms = basis && comparisonTerms[basis];
+  const prefix = terms ? `${terms.label}：` : "";
+  const missing = basis
+    ? `${prefix}${spec.name}在本次申报中缺少所需期间的可核对数值，请查阅披露原文。`
+    : `${spec.name}：本次申报缺少可核对的结构化数值，请查阅披露原文。`;
   if (!source) {
     return missing;
   }
@@ -217,14 +340,19 @@ function explainMetric(metric: FilingMetric, filing: SecFiling, facts: Facts) {
     unit = "%";
     reference = `${source.tag} / ${revenue.tag}`;
   }
-  const values = selectPeriods(rows, filing, spec.duration);
+  const values = basis
+    ? requestedPeriods(rows, filing, spec.duration, basis, question)
+    : selectPeriods(rows, filing, spec.duration);
   if (!values) {
     return missing;
   }
   const { current, prior } = values;
-  const description = `${spec.name}（${period(current)}）为 ${formatValue.format(current.val)} ${unit}`;
+  const description = `${prefix}${spec.name}（${period(current)}）为 ${formatValue.format(current.val)} ${unit}`;
   if (!prior) {
-    return `${description}。该申报缺少可比期数值。XBRL：${reference}。`;
+    const gap = terms
+      ? `该申报缺少可核对的${terms.prior}对照。`
+      : "该申报缺少可比期数值。";
+    return `${description}。${gap}XBRL：${reference}。`;
   }
   const delta = current.val - prior.val;
   const change =
@@ -240,12 +368,20 @@ export const noSecMetric =
 export function explainFiling(
   metrics: FilingMetric[],
   filing: SecFiling,
-  facts: Facts
+  facts: Facts,
+  question = ""
 ) {
   if (metrics.length === 0) {
     return noSecMetric;
   }
+  const { bases } = readComparisonBasis(question);
   return metrics
-    .map((metric) => explainMetric(metric, filing, facts))
+    .flatMap((metric) =>
+      bases.length
+        ? bases.map((basis) =>
+            explainMetric(metric, filing, facts, question, basis)
+          )
+        : [explainMetric(metric, filing, facts, question)]
+    )
     .join("\n");
 }

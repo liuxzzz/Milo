@@ -16,6 +16,8 @@ This 29-second replay shows an investor asking Milo to check utilization in the 
 
 **Apple Silicon Mac.** Start Docker Desktop, download and extract the trial archive, then run `./Start-Milo.command` in the extracted folder. It loads the bundled images. Use `./Stop-Milo.command` to stop the trial and keep your data. [Download the v0.1.0 trial](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [Release notes and checksum](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [Open the trial on the host](http://localhost:3330)
 
+The v0.1.0 archive can answer a year-over-year question with a quarter-over-quarter figure. For questions about comparison periods, use the current source build below. Its findings identify the periods used and report when the requested comparison is unavailable.
+
 Watched the demo, got stuck during setup, or tried your own question? Pick the step you reached. [Share trial feedback on GitHub](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
 
 **Building from source?** Download the source for the version you are reading (**Code → Download ZIP** on GitHub). In the extracted folder containing `compose.yaml`, run:

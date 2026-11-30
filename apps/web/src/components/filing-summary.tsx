@@ -1,7 +1,9 @@
 import type { StoredFilingEvidence } from "@milo/contracts";
+import { readComparisonBasis } from "@milo/domain";
 import type { ReactNode } from "react";
 
 const pageCitation = /公告[ \t]*第[ \t]*(?<page>[1-9]\d*)[ \t]*页/gu;
+const labeledComparison = /(?:同比|环比)：/u;
 
 function linkCitations(text: string, filing: StoredFilingEvidence) {
   if (!("source" in filing) || filing.source !== "smic") {
@@ -33,14 +35,42 @@ function linkCitations(text: string, filing: StoredFilingEvidence) {
 
 export function FilingSummary({
   filing,
+  question,
   text,
 }: {
   filing: StoredFilingEvidence;
+  question: string;
   text: string;
 }) {
+  const { bases } = readComparisonBasis(question);
+  let note: string | undefined;
+  if ("source" in filing && filing.source === "smic") {
+    if (
+      bases.includes("year") &&
+      text.includes("，上季（") &&
+      !text.includes("同比")
+    ) {
+      note =
+        "这份已保存的结果比较了上季度。核对同比时，请查阅原公告中去年同季度的数值。";
+    }
+  } else if (
+    bases.length &&
+    text.includes("与披露中的 ") &&
+    !labeledComparison.test(text)
+  ) {
+    note =
+      "这份已保存的结果按当时可取的两期数据计算。请根据原申报和下列日期核对是否符合你指定的比较期间。";
+  }
   return (
-    <p className="text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
-      {linkCitations(text, filing)}
-    </p>
+    <>
+      {note !== undefined && (
+        <p className="border-border my-2 border-l-2 pl-3 text-sm leading-6 font-medium">
+          {note}
+        </p>
+      )}
+      <p className="text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
+        {linkCitations(text, filing)}
+      </p>
+    </>
   );
 }

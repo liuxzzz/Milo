@@ -333,3 +333,222 @@ test("each question independently receives an issuer quotation even when a model
     await mastra.shutdown();
   }
 });
+
+// Excerpts from pages 1 and 5 of the Q1 release. Margin moved in opposite directions
+// against the prior quarter and the same quarter of the prior year.
+const firstQuarter: SmicReport = {
+  year: 2026,
+  quarter: 1,
+  filedOn: "2026-05-14",
+  accession: "smic-2026q1-64901d4c50f4dabb",
+  url: "https://smic.cdn.shwebspace.com/uploads/6a057e3f/ER_EN.pdf",
+  pages: [
+    "Amounts in US Dollars. Revenue was $2,505.5 million in 1Q26, compared to $2,488.7 million in 4Q25, and $2,247.2 million in 1Q25. Gross margin was 20.1% in 1Q26, compared to 19.2% in 4Q25 and 22.5% in 1Q25.",
+    "",
+    "",
+    "- 4 - Summary of First Quarter 2026 Operating Results ▪ Gross margin was 20.1% in 1Q26, compared to 19.2% in 4Q25, due to the product mix change and the increase of average selling price in 1Q26.",
+    "Shipment and Utilization 1Q26 4Q25 QoQ 1Q25 YoY Wafer shipments (1) 2,509,137 2,514,970 -0.2% 2,292,153 9.5% Utilization rate (2) 93.1% 95.7% 89.6% Notes:",
+  ],
+};
+
+test("the published Q1 figures follow the requested basis, even when the two comparisons reverse direction", () => {
+  for (const question of [
+    "中芯国际毛利率同比提高了吗？",
+    "和去年同期相比，毛利率如何？",
+    "How did gross margin change year-over-year?",
+    "Gross margin compared with the same quarter last year?",
+    "gross margin Y/Y?",
+  ]) {
+    const result = smicStatement(firstQuarter, "grossMargin", question);
+    assert.ok(
+      result.includes(
+        "去年同期（1Q25）为 22.5%，同比减少 2.4 个百分点。来源：公告第 1 页"
+      ) && !result.includes("环比"),
+      question
+    );
+  }
+  for (const question of [
+    "毛利率环比怎么样？",
+    "How did gross margin change from the previous quarter?",
+    "毛利率如何？",
+  ]) {
+    assert.ok(
+      smicStatement(firstQuarter, "grossMargin", question).includes(
+        "上季（4Q25）为 19.2%，环比增加 0.9 个百分点"
+      ),
+      question
+    );
+  }
+  const readmeQuestion = "和上季度相比，中芯国际的毛利率和产能利用率怎么变了？";
+  assert.ok(
+    smicStatement(report, "grossMargin", readmeQuestion).includes(
+      "环比增加 4.6"
+    )
+  );
+  assert.ok(
+    smicStatement(report, "utilization", readmeQuestion).includes(
+      "环比增加 3.6"
+    )
+  );
+  const dual = smicStatement(
+    firstQuarter,
+    "grossMargin",
+    "毛利率同比和环比分别怎样？"
+  );
+  assert.ok(dual.includes("环比增加 0.9") && dual.includes("同比减少 2.4"));
+  const split = "毛利率同比、产能利用率环比各怎样？";
+  assert.ok(
+    !smicStatement(firstQuarter, "grossMargin", split).includes("环比")
+  );
+  assert.ok(
+    !smicStatement(firstQuarter, "utilization", split).includes("同比")
+  );
+  assert.ok(
+    smicStatement(
+      firstQuarter,
+      "utilization",
+      "毛利率和产能利用率同比"
+    ).includes(
+      "去年同期（1Q25）为 89.6%，同比增加 3.5 个百分点。来源：公告第 5 页"
+    )
+  );
+  assert.ok(
+    smicStatement(firstQuarter, "revenue", "revenue growth YoY").includes(
+      "同比增加 258.3 百万美元（11.49%）"
+    )
+  );
+});
+
+test("withheld, shifted or incompatible periods cannot supply a requested year-over-year figure", () => {
+  for (const reportText of [
+    firstQuarter.pages[0]?.replace(" and 22.5% in 1Q25", "") ?? "",
+    firstQuarter.pages[0]?.replace("22.5% in 1Q25", "22.5% in 2Q25") ?? "",
+  ]) {
+    const text = smicStatement(
+      { ...firstQuarter, pages: [reportText] },
+      "grossMargin",
+      "毛利率同比如何？"
+    );
+    assert.ok(
+      text.includes("未提取到") &&
+        text.includes("去年同期（1Q25）") &&
+        !text.includes("环比")
+    );
+  }
+  const table =
+    "- 4 - Summary of First Quarter 2026 Operating Results Amounts in US$ thousands, except for earnings per share 1Q26 4Q25 QoQ 1Q25 YoY Revenue 2,505,487 2,488,710 0.7% 2,247,201 11.5% Cost of sales (2,001,884) (2,010,589) -0.4% (1,741,333) 15.0% Gross margin 20.1% 19.2% 22.5% Earnings per share";
+  const tableOnly = { ...firstQuarter, pages: ["", "", "", table] };
+  assert.ok(
+    smicStatement(tableOnly, "grossMargin", "同比").includes(
+      "同比减少 2.4 个百分点。来源：公告第 4 页"
+    )
+  );
+  assert.ok(
+    smicStatement(tableOnly, "revenue", "同比").includes(
+      "去年同期（1Q25）为 2,247.201 百万美元"
+    )
+  );
+  assert.ok(
+    smicStatement(
+      { ...tableOnly, pages: ["", table.replace("QoQ 1Q25", "QoQ 1Q24")] },
+      "grossMargin",
+      "同比"
+    ).includes("未提取到")
+  );
+  for (const row of [
+    firstQuarter.pages[4]?.replace(" 89.6% Notes:", " Notes:") ?? "",
+    firstQuarter.pages[4]?.replace("QoQ 1Q25", "QoQ 3Q25") ?? "",
+    firstQuarter.pages[4]?.replace(
+      " 89.6% Notes:",
+      " -2.6% 89.6% 3.5% Notes:"
+    ) ?? "",
+  ]) {
+    assert.ok(
+      smicStatement(
+        { ...firstQuarter, pages: [row] },
+        "utilization",
+        "利用率同比？"
+      ).includes("未提取到")
+    );
+  }
+  for (const q of [
+    "全年毛利率同比增长了吗？",
+    "How did FY2026 gross margin compare to FY2025?",
+    "毛利率与行业相比如何？",
+    "2024 年二季度毛利率提高多少？",
+    "去年全年营收和毛利率同比",
+    "Gross margin compared to budget?",
+    "今年毛利率变动多少？",
+    "How did gross margin change this year?",
+  ]) {
+    const text = smicStatement(firstQuarter, "grossMargin", q);
+    assert.ok(
+      text.includes("当前依据不足") &&
+        !text.includes("增加") &&
+        !text.includes("减少"),
+      q
+    );
+  }
+});
+
+test("model-selected evidence and deterministic follow-ups use their own comparison and cannot reattribute a YoY change", async () => {
+  await Promise.all(
+    [
+      undefined,
+      modelFixture(
+        { metrics: ["grossMargin"] },
+        JSON.stringify({
+          evidenceIds: ["F1-grossMargin"],
+          statement: "同比提高了99个百分点",
+        })
+      ),
+    ].map(async (agent) => {
+      const wf = createSmicReview(
+        {
+          review: () =>
+            Promise.resolve({ reports: [firstQuarter], hasMore: false }),
+        },
+        agent
+      );
+      const mastra = new Mastra({
+        workflows: { wf },
+        ...(agent && { agents: { agent } }),
+        logger: false,
+      });
+      try {
+        const outcome = await (await wf.createRun()).start({
+          inputData: {
+            source: "smic",
+            issuerId: "688981",
+            latestAccession: null,
+            question:
+              "Why did gross margin change vs the same quarter last year?",
+            followUp: {
+              question: "毛利率和产能利用率环比呢？",
+              afterFiledOn: "2026-02-01",
+            },
+          },
+        });
+        assert.ok(outcome.status === "success");
+        const finding = outcome.result.findings[0]?.summary ?? "";
+        const followUp = outcome.result.followUps?.[0]?.summary ?? "";
+        assert.ok(
+          finding.includes("同比减少 2.4") &&
+            !finding.includes("环比") &&
+            !finding.includes("99个百分点") &&
+            !finding.includes("产品组合变化")
+        );
+        assert.ok(
+          followUp.includes("环比增加 0.9") &&
+            followUp.includes("环比减少 2.6") &&
+            !followUp.includes("同比")
+        );
+        if (agent) {
+          assert.ok(finding.includes("本机 Agent 已查阅"));
+        }
+      } finally {
+        await mastra.shutdown();
+      }
+    })
+  );
+});

@@ -433,15 +433,6 @@ export function MandateWorkspace({
           />
         ) : null}
       </div>
-      {secConfigured === false &&
-        mandates?.some(
-          (mandate) => mandate.source === "sec" && mandate.status === "active"
-        ) === true && (
-          <p className="text-muted-foreground border-border my-4 border-l-2 pl-3 text-sm leading-6">
-            美国 SEC 委托等待主机配置
-            SEC_USER_AGENT。中芯国际官网的委托可独立检查。
-          </p>
-        )}
       {mandates?.length === 0 && (
         <p className="text-muted-foreground mt-4 text-base leading-7">
           还没有跟踪委托。选一家公司，交代 Milo 在后续披露里帮你核对什么。
@@ -457,6 +448,7 @@ export function MandateWorkspace({
             mandate={mandate}
             onAction={change}
             onThesis={onThesis}
+            secConfigured={secConfigured}
           />
         ))}
       </div>

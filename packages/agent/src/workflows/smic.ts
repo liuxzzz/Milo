@@ -14,6 +14,7 @@ import {
   inspectQuestion,
 } from "./disclosure-question.js";
 import { usesOwnerCriteria } from "./metric-selector.js";
+import { hasSmicPeriod } from "./smic-comparison.js";
 import { smicExplanation } from "./smic-explanation.js";
 import {
   matchSmicMetrics,
@@ -66,13 +67,19 @@ export function createSmicReview(
           explicit.length || !usesOwnerCriteria(question)
             ? explicit
             : matchSmicMetrics(inputData.investmentProfile?.criteria ?? "");
+        const scope =
+          !explicit.length &&
+          usesOwnerCriteria(question) &&
+          !hasSmicPeriod(question)
+            ? inputData.investmentProfile?.criteria || question
+            : question;
         const inspected = await inspectQuestion(selected, question, {
           agent,
           profile: inputData.investmentProfile,
           signal: abortSignal,
           catalog: smicCatalog,
           metrics,
-          statement: smicStatement,
+          statement: (report, metric) => smicStatement(report, metric, scope),
           missing:
             "本次公告可核对季度营收、毛利率和产能利用率。尚未找到能核对当前委托的指标，请阅读原文。",
         });

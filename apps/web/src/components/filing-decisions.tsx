@@ -92,7 +92,11 @@ export function FollowUpReview({
         <div className="py-2">
           <h3 className="text-sm font-medium">本期披露的复查结果</h3>
           <div className="mt-1">
-            <FilingSummary filing={filing} text={filing.followUpSummary} />
+            <FilingSummary
+              filing={filing}
+              question={prior.followUpQuestion}
+              text={filing.followUpSummary}
+            />
           </div>
         </div>
       ) : null}

@@ -188,6 +188,150 @@ test("SEC follow-ups open facts only for newer filings and identify missing evid
   }
 });
 
+test("SEC compares the requested periods independently for the mandate and follow-up", async () => {
+  const quarterly = { ...filing, form: "10-Q", reportDate: "2024-09-30" };
+  const quarterlyFacts = {
+    "ifrs-full": {
+      Inventories: {
+        units: {
+          USD: [
+            row("2024-09-30", 120),
+            row("2024-06-30", 150),
+            row("2023-12-31", 90),
+            row("2023-09-30", 100),
+          ],
+        },
+      },
+      Revenue: {
+        units: {
+          USD: [
+            row("2024-09-30", 120, "2024-07-01"),
+            row("2024-06-30", 150, "2024-04-01"),
+            row("2023-09-30", 100, "2023-07-01"),
+          ],
+        },
+      },
+    },
+  };
+  const wf = createFilingReview({
+    listFilings: () => Promise.resolve([quarterly]),
+    companyFacts: () => Promise.resolve(quarterlyFacts),
+  });
+  const mastra = new Mastra({ workflows: { wf }, logger: false });
+  try {
+    const result = await (await wf.createRun()).start({
+      inputData: {
+        cik,
+        question: "存货和营收同比变了吗？",
+        latestAccession: null,
+        followUp: {
+          question: "Compare inventories and revenue quarter-over-quarter.",
+          afterFiledOn: "2025-03-14",
+        },
+      },
+    });
+    assert.ok(result.status === "success");
+    const year = result.result.findings[0]?.summary ?? "";
+    const quarter = result.result.followUps?.[0]?.summary ?? "";
+    assert.equal(year.split("增加 20 USD").length - 1, 2);
+    assert.ok(year.includes("2023-09-30") && !year.includes("2024-06-30"));
+    assert.equal(quarter.split("减少 30 USD").length - 1, 2);
+    assert.ok(
+      quarter.includes("2024-06-30") && !quarter.includes("2023-09-30")
+    );
+  } finally {
+    await mastra.shutdown();
+  }
+});
+
+test("requested SEC comparisons identify missing evidence instead of substituting another period", () => {
+  const quarterly = { ...filing, form: "10-Q", reportDate: "2024-09-30" };
+  const partial = {
+    "ifrs-full": {
+      Inventories: {
+        units: {
+          USD: [
+            row("2024-09-30", 120),
+            row("2024-06-30", 150),
+            row("2023-12-31", 90),
+            { ...row("2023-09-30", 100), accn: "other-filing" },
+          ],
+        },
+      },
+      Revenue: {
+        units: {
+          USD: [
+            row("2024-09-30", 120, "2024-01-01"),
+            row("2024-06-30", 90, "2024-01-01"),
+            row("2023-09-30", 100, "2023-01-01"),
+          ],
+        },
+      },
+    },
+  };
+  const inventory = explainFiling(
+    ["inventory"],
+    quarterly,
+    partial,
+    "库存环比和同比？"
+  );
+  const [quarter, year] = inventory.split("\n");
+  assert.ok(quarter && year);
+  assert.ok(quarter.startsWith("环比：") && quarter.includes("减少 30 USD"));
+  assert.ok(
+    year.startsWith("同比：") && year.includes("缺少可核对的上年同期对照")
+  );
+  assert.ok(!(year.includes("2023-12-31") || year.includes("2024-06-30")));
+  const ytd = explainFiling(["revenue"], quarterly, partial, "本季营收同比？");
+  assert.ok(
+    ytd.startsWith("同比：") && ytd.includes("缺少") && !ytd.includes("增加")
+  );
+  const sequential = explainFiling(
+    ["revenue"],
+    quarterly,
+    partial,
+    "营收环比？"
+  );
+  assert.ok(
+    sequential.startsWith("环比：") &&
+      sequential.includes("缺少") &&
+      !sequential.includes("增加")
+  );
+  const annual = explainFiling(
+    ["grossMargin"],
+    filing,
+    facts,
+    "gross margin qoq"
+  );
+  assert.ok(
+    annual.startsWith("环比：") &&
+      annual.includes("缺少") &&
+      !annual.includes("增加")
+  );
+  for (const quarterlyQuestion of [
+    "去年同季营收相比如何？",
+    "Compare revenue with the same quarter last year.",
+  ]) {
+    const sameQuarter = explainFiling(
+      ["revenue"],
+      filing,
+      facts,
+      quarterlyQuestion
+    );
+    assert.ok(sameQuarter.startsWith("同比：") && sameQuarter.includes("缺少"));
+    assert.ok(!sameQuarter.includes("持平"));
+  }
+  const nineMonth = explainFiling(
+    ["revenue"],
+    quarterly,
+    partial,
+    "前三季度累计营收同比？"
+  );
+  assert.ok(
+    nineMonth.startsWith("同比：") && nineMonth.includes("增加 20 USD")
+  );
+});
+
 test("a foreign issuer's latest notice starts alongside its periodic financial baseline", () => {
   const notice = { ...filing, form: "6-K", accession: "0000000123-25-000002" };
   const directory = [notice, filing];

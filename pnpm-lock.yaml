@@ -135,6 +135,9 @@ importers:
       '@milo/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@milo/domain':
+        specifier: workspace:*
+        version: link:../domain
       pg:
         specifier: 8.23.1
         version: 8.23.1
