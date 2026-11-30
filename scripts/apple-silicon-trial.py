@@ -525,9 +525,17 @@ def pack(args, commit, tree):
             "imagesTarSha256": digest(image_tar),
         }
         (root / "trial.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n")
+        def release_metadata(member):
+            # Archive members represent a Git tree and generated trial files.
+            # Filesystem ownership belongs to the build host.
+            member.uid = member.gid = 0
+            member.uname = member.gname = ""
+            member.pax_headers = {}
+            return member
+
         packed = Path(tmp) / "bundle.tar.gz"
         with tarfile.open(packed, "w:gz", compresslevel=3) as archive:
-            archive.add(root, arcname=root_name)
+            archive.add(root, arcname=root_name, filter=release_metadata)
         # Publish the finished file atomically, refusing to replace a concurrent pack's output.
         os.link(packed, target)
     print("Bundle:", target)
@@ -542,6 +550,12 @@ def verify(args, commit, tree):
         root = Path(temp)
         with tarfile.open(path, "r|gz") as archive:
             for m in archive:
+                require(
+                    m.uid == m.gid == 0
+                    and not (m.uname or m.gname)
+                    and set(m.pax_headers) <= {"path", "size", "mtime"},
+                    "Host metadata found in trial archive.",
+                )
                 name = PurePosixPath(m.name)
                 require(
                     name.parts and name.parts[0] == prefix and ".." not in name.parts,
