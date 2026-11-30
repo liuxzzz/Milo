@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { createSmicClient, smicDirectory } from "./smic.js";
 
@@ -95,4 +96,60 @@ test("an absent comparison quarter is distinct from a failed or misdirected arch
   await assert.rejects(invalidPdf.findQuarter(2025, 3, signal), {
     message: "SMIC release is not a PDF document",
   });
+});
+
+test("an official PDF GET retries a pre-TLS reset within its original deadline", async () => {
+  const bytes = "%PDF-1.7 previously verified fixture bytes";
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  const cursor = `smic-2026q3-${hash}`;
+  const attempts: RequestInit[] = [];
+  const client = createSmicClient((input, options) => {
+    if (String(input) !== link) {
+      return Promise.resolve(new Response(page(link)));
+    }
+    assert.ok(options);
+    attempts.push(options);
+    if (attempts.length === 1) {
+      const socket = Object.assign(new Error("TLS handshake interrupted"), {
+        code: "ECONNRESET",
+      });
+      throw new TypeError("fetch failed", { cause: socket });
+    }
+    return Promise.resolve(new Response(bytes));
+  });
+  assert.deepEqual(await client.review(cursor, new AbortController().signal), {
+    reports: [],
+    hasMore: false,
+  });
+  assert.equal(attempts.length, 2);
+  assert.ok(attempts[0]?.signal);
+  assert.equal(attempts[0]?.signal, attempts[1]?.signal);
+  assert.ok(attempts.every((options) => options.redirect === "error"));
+});
+
+test("cancelled retries, certificate errors and invalid documents do not issue further GETs", async () => {
+  await Promise.all(
+    (["cancel", "certificate", "bad-pdf"] as const).map(async (kind) => {
+      const controller = new AbortController();
+      let attempts = 0;
+      const client = createSmicClient((input) => {
+        if (String(input) !== link) {
+          return Promise.resolve(new Response(page(link)));
+        }
+        attempts += 1;
+        if (kind === "bad-pdf") {
+          return Promise.resolve(new Response("<html>Not a PDF</html>"));
+        }
+        const code = kind === "cancel" ? "ECONNRESET" : "CERT_HAS_EXPIRED";
+        if (kind === "cancel") {
+          setImmediate(() => controller.abort());
+        }
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("Connection failed"), { code }),
+        });
+      });
+      await assert.rejects(client.review(null, controller.signal));
+      assert.equal(attempts, 1, kind);
+    })
+  );
 });

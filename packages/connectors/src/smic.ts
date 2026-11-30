@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { smicFilingEvidenceSchema } from "@milo/contracts";
 import { load } from "cheerio/slim";
 
@@ -163,7 +164,28 @@ async function readPages(bytes: Uint8Array, signal: AbortSignal) {
   }
 }
 
-async function loadBytes(
+const transientCodes = new Set([
+  "ECONNRESET",
+  "EAI_AGAIN",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+const retryDelays = [300, 900] as const;
+
+function temporaryNetworkError(error: unknown) {
+  // Node fetch wraps socket/DNS errors in a TypeError. Messages alone cannot distinguish TLS or redirect failures.
+  const causes = error instanceof Error ? [error, error.cause] : [];
+  return causes.some(
+    (cause) =>
+      cause instanceof Error &&
+      "code" in cause &&
+      typeof cause.code === "string" &&
+      transientCodes.has(cause.code)
+  );
+}
+
+async function download(
   url: string,
   maxBytes: number,
   signal: AbortSignal,
@@ -171,7 +193,7 @@ async function loadBytes(
 ) {
   const response = await request(url, {
     redirect: "error",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+    signal,
   });
   if (!(response.ok && response.body)) {
     await response.body?.cancel();
@@ -187,6 +209,31 @@ async function loadBytes(
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+function loadBytes(
+  url: string,
+  maxBytes: number,
+  signal: AbortSignal,
+  request: typeof fetch
+) {
+  // One overall budget includes the body, backoff, and any repeated GET of the same official URL.
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+  async function attempt(index: number): Promise<Buffer> {
+    deadline.throwIfAborted();
+    try {
+      return await download(url, maxBytes, deadline, request);
+    } catch (error) {
+      deadline.throwIfAborted();
+      const wait = retryDelays[index];
+      if (wait === undefined || !temporaryNetworkError(error)) {
+        throw error;
+      }
+      await delay(wait, undefined, { signal: deadline });
+      return attempt(index + 1);
+    }
+  }
+  return attempt(0);
 }
 
 async function catchUpReports(
