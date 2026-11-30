@@ -1,5 +1,11 @@
 import { createTool } from "@mastra/core/tools";
-import { type AgentRuntime, refreshChatHoldings } from "@milo/agent";
+import {
+  type AgentRuntime,
+  matchSecMetrics,
+  matchSmicMetrics,
+  outsideSmicQuarter,
+  refreshChatHoldings,
+} from "@milo/agent";
 import {
   filingCitations,
   filingInboxCursorSchema,
@@ -17,7 +23,7 @@ import {
   readIssuerThesis,
   saveChatProfileField,
 } from "@milo/db";
-import { issuerName } from "@milo/domain";
+import { issuerName, unsupportedSmicMetrics } from "@milo/domain";
 import { z } from "zod";
 import { createChangeMandateTool } from "./chat-change-mandate.js";
 import { chatHoldings } from "./chat-holdings.js";
@@ -91,6 +97,46 @@ function mandateSummary(mandate: Mandate) {
     lastCheckFailed: mandate.lastCheckFailed,
     lastCheckNewCount: mandate.lastCheckNewCount ?? null,
   };
+}
+
+function resolveDisclosureQuestion(
+  ownerQuestion: string,
+  issuer: string,
+  question: string
+) {
+  const named = issuerInText(ownerQuestion);
+  const key = named ?? issuerInText(issuer);
+  if (!key) {
+    return unknownIssuer;
+  }
+  // The workflow runs locally. Public feeds receive only issuer or report identifiers.
+  // Keep a named metric and its period together. Resolve missing context with the tool argument.
+  const direct =
+    named &&
+    (key.source === "sec"
+      ? matchSecMetrics(ownerQuestion).length
+      : matchSmicMetrics(ownerQuestion).length ||
+        unsupportedSmicMetrics(ownerQuestion).length);
+  const researchQuestion = direct ? ownerQuestion : question;
+  if (researchQuestion.length > 2000) {
+    return {
+      status: "needs_clarification",
+      message:
+        "请将本次公告核对的问题缩短到 2000 字以内，保留发行人、指标和报告期。",
+    };
+  }
+  if (
+    key.source === "smic" &&
+    outsideSmicQuarter(ownerQuestion) &&
+    !outsideSmicQuarter(researchQuestion)
+  ) {
+    return {
+      status: "period_needs_clarification",
+      message:
+        "提取的报告期与本人提问不一致。请按原报告期说明可用证据，不能用单季数字代替累计或年度数字。",
+    };
+  }
+  return { key, question: researchQuestion };
 }
 
 export function createChatTools(
@@ -389,17 +435,22 @@ export function createChatTools(
       }),
       execute: ({ issuer, question }) =>
         perform(async () => {
-          const key = issuerInText(issuer);
-          if (!key) {
-            return unknownIssuer;
+          const request = resolveDisclosureQuestion(
+            turn.userText.trim(),
+            issuer,
+            question
+          );
+          if ("status" in request) {
+            return request;
           }
+          const { key } = request;
           if (key.source === "sec" && !secConfigured) {
             return secUnavailable;
           }
           const result = await review(
             {
               ...(key.source === "smic" ? key : { cik: key.issuerId }),
-              question,
+              question: request.question,
               latestAccession: null,
             },
             signal

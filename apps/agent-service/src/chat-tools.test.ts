@@ -223,3 +223,47 @@ test("public research projects only validated PDF page links and suppresses upst
     "source_unavailable"
   );
 });
+
+test("a model rewrite cannot change the issuer or reporting period of an explicit disclosure request", async (t) => {
+  const database = createDatabase({
+    connectionString: "postgresql://127.0.0.1:1/unused",
+  });
+  t.after(() => database.close());
+  const calls: { issuer: string; question: string }[] = [];
+  async function inspect(userText: string, issuer: string, question: string) {
+    const tools = createChatTools(
+      database.db,
+      (input) => {
+        calls.push({
+          issuer: "cik" in input ? input.cik : input.issuerId,
+          question: input.question,
+        });
+        return Promise.resolve({ findings: [], hasMore: false });
+      },
+      true,
+      new AbortController().signal,
+      { userText }
+    );
+    const run = tools.research_public_disclosures.execute;
+    assert.ok(run);
+    return await run({ issuer, question }, {});
+  }
+  const cash =
+    "中芯国际最新一季经营现金流同比变化如何？请列出原始金额，并附上两季对应数字的原文页码链接。";
+  const annual = "中芯国际今年累计经营现金流怎么样？";
+  await inspect(cash, "NVDA", "过去两季经营现金流之差");
+  await inspect(annual, "中芯国际", "最新单季经营现金流");
+  await inspect("那台积电呢？", "TSM", "最近一期营业收入同比");
+  await inspect("对比中芯国际与英伟达的毛利率", "NVDA", "英伟达最新一期毛利率");
+  const gap = await inspect("它的年度数据呢？", "中芯国际", "最新单季营收");
+  assert.equal(
+    z.object({ status: z.string() }).parse(gap).status,
+    "period_needs_clarification"
+  );
+  assert.deepEqual(calls, [
+    { issuer: "688981", question: cash },
+    { issuer: "688981", question: annual },
+    { issuer: "0001046179", question: "最近一期营业收入同比" },
+    { issuer: "0001045810", question: "英伟达最新一期毛利率" },
+  ]);
+});
