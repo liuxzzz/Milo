@@ -85,6 +85,9 @@ services:
       MILO_MOBILE_ORIGIN: ${MILO_MOBILE_ORIGIN:-}
       MILO_MOBILE_OWNER: ${MILO_MOBILE_OWNER:-}
       MILO_LEDGER_AUTH_DIR: /home/node/ledger-auth
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - ledger_auth:/home/node/ledger-auth
     ports:
