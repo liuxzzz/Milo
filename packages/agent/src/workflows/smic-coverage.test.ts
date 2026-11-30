@@ -97,9 +97,13 @@ const yearAgo: SmicReport = {
   ],
 };
 
-test("a requested cash-flow comparison shares a supporting filing across personal criteria and eligible follow-ups", async () => {
+test("a requested cash-flow comparison shares a supporting filing across personal criteria and eligible follow-ups", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2026-12-31T15:59:59Z"),
+  });
   const questions = {
-    cash: "本季经营现金流同比如何？",
+    cash: "今年最新一季的经营活动现金流量净额同比有什么变化？",
     all: "本季营收、净利润和经营现金流同比和环比如何？",
   };
   const reads: number[][] = [];
@@ -173,6 +177,16 @@ test("a requested cash-flow comparison shares a supporting filing across persona
     assert.deepEqual(noNew.findings, []);
     assert.deepEqual(noNew.followUps, []);
     await run("2024 年第一季度经营现金流同比", report.filedOn);
+    assert.equal(reads.length, 2);
+    // The same outstanding mandate and follow-up now refer to a new calendar year in Shanghai.
+    t.mock.timers.setTime(new Date("2026-12-31T16:00:00Z").getTime());
+    const nextYear = await run(questions.cash);
+    assert.ok(
+      nextYear.findings[0]?.summary.includes("当前依据不足以核对所问期间")
+    );
+    assert.ok(
+      nextYear.followUps?.[0]?.summary.includes("当前依据不足以核对所问期间")
+    );
     assert.equal(reads.length, 2);
   } finally {
     await runtime.shutdown();

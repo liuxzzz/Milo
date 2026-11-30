@@ -227,8 +227,18 @@ test("profits and operating cash come from the requested quarter, metric and lab
   assert.deepEqual(smicMovements(q3, "operatingCashFlow", "同比"), []);
 });
 
-test("current-quarter wording keeps separate named, historical and forecast periods", () => {
-  for (const period of ["这一季", "最新一个季度", "最近的一个季度"]) {
+test("current-quarter wording keeps separate named, historical and forecast periods", (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2026-12-01T00:00:00Z"),
+  });
+  for (const period of [
+    "这一季",
+    "最新一个季度",
+    "最近的一个季度",
+    "本年最近一个季度",
+    "今年的最新一季度",
+  ]) {
     assert.ok(
       smicStatement(
         q3,
@@ -246,6 +256,12 @@ test("current-quarter wording keeps separate named, historical and forecast peri
     "预测下一季",
     "最新一季与第一季度",
     "这一季和2024一季度",
+    "今年",
+    "本年累计",
+    "今年全年",
+    "本年最新一季和全年",
+    "今年最近两个季度",
+    "今年最新一季与第一季度",
   ]) {
     assert.ok(
       smicStatement(

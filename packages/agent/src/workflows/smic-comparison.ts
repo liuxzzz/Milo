@@ -5,6 +5,12 @@ import { type ComparisonBasis, readComparisonBasis } from "@milo/domain";
 const outsideQuarter =
   /全年|年度|年报|财年|整年|今年(?!第?[一二三四1-4]季)|本年(?!第?[一二三四1-4]季)|历年|历季|前几年|年初至今|年化|累计|累計|半年|多季|过去.{0,5}[季年]|近[两二三四五十\d]+[季年]|上月|上(?:一|个)?季|前年|去年|上年|两年前|预算|行业|同业|同行|指引|预期|预计|预测|展望|上半年|下半年|\b(?:annual(?:ly|ized)?|yearly|full[- ]year|fiscal year|calendar year|year[- ]to[- ]date|ytd|ttm|this year|past (?:three|two|four|five|\d+) (?:years|quarters)|budget|trailing|fy\s*\d*|half[- ]year|h[12]|multi[- ]year|month|peer[s]?|industry|benchmark|forecast|guidance|outlook|(?:last|previous|prior) (?:year|quarter))\b/iu;
 const previousRelease = /比上次/gu;
+const latestQuarterThisYear =
+  /[今本]年的?(?:最新|最近)的?(?:一(?:个)?)?季(?:度)?/gu;
+const shanghaiYear = new Intl.DateTimeFormat("en", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+});
 const unspecifiedComparison =
   /同比例|相较|相比|相對|相对|对比|對比|比起|对照|比较|与.{1,24}比|(?:毛利率|利用率|稼动率|营收|收入)比|\b(?:compar(?:ed|e|ison)|against|versus|vs\.?)\b/iu;
 const explicitDate = /(?:19|20)\d{2}|\bQ[1-4]\b|[一二三四]季度/iu;
@@ -57,7 +63,9 @@ function namedPeriodsMatch(
 }
 
 export function outsideSmicQuarter(text: string) {
-  return outsideQuarter.test(readComparisonBasis(text).remainder);
+  return outsideQuarter.test(
+    readComparisonBasis(text).remainder.replace(latestQuarterThisYear, "本季")
+  );
 }
 
 export function hasSmicPeriod(text: string) {
@@ -74,10 +82,13 @@ export function smicComparisons(
   question: string
 ): ComparisonBasis[] {
   // Every SMIC release in this feed covers a quarter.
-  const { bases, remainder } = readComparisonBasis(
+  const { bases, remainder: periodText } = readComparisonBasis(
     question.replace(previousRelease, "环比")
   );
+  const remainder = periodText.replace(latestQuarterThisYear, "本季");
   if (
+    (remainder !== periodText &&
+      report.year !== Number(shanghaiYear.format(new Date()))) ||
     outsideQuarter.test(remainder) ||
     !namedPeriodsMatch(
       report,
