@@ -1,4 +1,5 @@
-import { assertOwnerRequest, ledgerJson } from "@/server/ledger-access";
+import { assertOwnerRequest } from "@/server/ledger-access";
+import { mandateJson } from "@/server/mandate-response";
 import {
   changeMandate,
   mandateErrorResponse,
@@ -14,7 +15,11 @@ export async function PATCH(
   try {
     await assertOwnerRequest(request, true);
     const { id } = await context.params;
-    return ledgerJson(await changeMandate(id, await readMandateBody(request)));
+    const { mandate, action } = await changeMandate(
+      id,
+      await readMandateBody(request)
+    );
+    return mandateJson(request, { mandate }, 200, action);
   } catch (error) {
     return mandateErrorResponse(error);
   }

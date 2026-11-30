@@ -10,8 +10,12 @@ import {
   filingPublisher,
   MandateDecisionHistory,
 } from "@/components/filing-decisions";
-import { FilingSummary } from "@/components/filing-summary";
+import { FilingQuestion, FilingSummary } from "@/components/filing-summary";
 import type { OpenIssuerThesis } from "@/components/issuer-picker";
+import {
+  MandateQuestionEditor,
+  type ReviseQuestion,
+} from "@/components/mandate-question-editor";
 import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -30,6 +34,7 @@ interface CardProps {
   error: string | null;
   mandate: Mandate;
   onAction: (id: string, action: MandateAction) => Promise<void>;
+  onRevise: ReviseQuestion;
   onThesis: OpenIssuerThesis;
   secConfigured: boolean | null;
 }
@@ -60,6 +65,7 @@ export function MandateCard({
   mandate,
   onAction,
   onThesis,
+  onRevise,
   secConfigured,
 }: CardProps) {
   const [revision, setRevision] = useState(0);
@@ -112,6 +118,11 @@ export function MandateCard({
       <h2 className="mt-2 text-lg leading-7 font-medium wrap-anywhere whitespace-pre-wrap">
         {mandate.question}
       </h2>
+      <MandateQuestionEditor
+        busy={busy}
+        mandate={mandate}
+        onRevise={onRevise}
+      />
       {reviewContext?.followUpQuestion ? (
         <p className="mt-2 text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
           <span className="text-muted-foreground">{followUpLabel}　</span>
@@ -155,9 +166,10 @@ export function MandateCard({
                   发布于 <time dateTime={item.filedOn}>{item.filedOn}</time> ·{" "}
                   {item.form} · {item.title}
                 </summary>
+                <FilingQuestion question={item.questionAtReview} />
                 <FilingSummary
                   filing={item}
-                  question={mandate.question}
+                  question={item.questionAtReview ?? ""}
                   text={item.summary}
                 />
                 <a

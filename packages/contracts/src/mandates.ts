@@ -8,6 +8,9 @@ const secArchive =
 export const filingSourceSchema = z.enum(["sec", "smic"]);
 export type FilingSource = z.infer<typeof filingSourceSchema>;
 export const mandateIdSchema = z.uuid();
+export const mandateQuestionHeaders = {
+  "X-Milo-Question-History": "1",
+} as const;
 const commonMandateFields = {
   requestId: mandateIdSchema,
   question: z
@@ -43,6 +46,19 @@ export const createMandateSchema = z.union([
 export const mandateActionSchema = z.strictObject({
   action: z.enum(["pause", "resume", "stop"]),
 });
+const questionRevision = z.int().positive();
+export const reviseMandateQuestionSchema = z.strictObject({
+  action: z.literal("revise-question"),
+  requestId: commonMandateFields.requestId,
+  expectedQuestionRevision: questionRevision,
+  question: commonMandateFields.question,
+});
+export type ReviseMandateQuestion = z.infer<typeof reviseMandateQuestionSchema>;
+export const patchMandateSchema = z.discriminatedUnion("action", [
+  mandateActionSchema,
+  reviseMandateQuestionSchema,
+]);
+export type PatchMandate = z.infer<typeof patchMandateSchema>;
 export const filingEvidenceSchema = z.strictObject({
   accession: z.string().regex(/^\d{10}-\d{2}-\d{6}$/u),
   form: z.string().min(1).max(32),
@@ -130,6 +146,7 @@ export const filingFollowUpSchema = z.strictObject({
 });
 export type FilingFollowUp = z.infer<typeof filingFollowUpSchema>;
 const findingContext = {
+  questionAtReview: commonMandateFields.question.nullish(),
   thesisAtReview: issuerThesisSchema.nullable().default(null),
   priorDecision: reviewContextSchema.nullable().default(null),
   followUpSummary: followUpSummary.nullable().default(null),
@@ -158,6 +175,7 @@ export const mandateSchema = z.object({
   issuerId: z.string(),
   cik: cik.nullable(),
   question: z.string(),
+  questionRevision: questionRevision.default(1),
   cadence,
   status,
   createdAt: z.iso.datetime(),

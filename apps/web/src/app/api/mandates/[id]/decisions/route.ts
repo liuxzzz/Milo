@@ -1,4 +1,5 @@
-import { assertOwnerRequest, ledgerJson } from "@/server/ledger-access";
+import { assertOwnerRequest } from "@/server/ledger-access";
+import { mandateJson } from "@/server/mandate-response";
 import { loadDecisionTimeline } from "@/server/services/filing-decisions";
 import { mandateErrorResponse } from "@/server/services/mandates";
 
@@ -11,7 +12,8 @@ export async function GET(
   try {
     assertOwnerRequest(request);
     const { id } = await context.params;
-    return ledgerJson(
+    return mandateJson(
+      request,
       await loadDecisionTimeline(
         id,
         new URL(request.url).searchParams.get("before")

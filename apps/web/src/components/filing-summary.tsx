@@ -33,6 +33,20 @@ function linkCitations(text: string, filing: StoredFilingEvidence) {
   return parts;
 }
 
+export function FilingQuestion({
+  question,
+}: {
+  question?: string | null | undefined;
+}) {
+  return (
+    <p className="text-muted-foreground my-1 text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
+      {question
+        ? `收录时的跟踪问题　${question}`
+        : "这份披露没有保存收录时的跟踪问题。"}
+    </p>
+  );
+}
+
 export function FilingSummary({
   filing,
   question,

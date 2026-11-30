@@ -6,12 +6,13 @@ import {
   filingDecisionTimelineSchema,
   type Mandate,
   mandateListSchema,
+  mandateQuestionHeaders,
   type ReviewContext,
   type StoredFilingEvidence,
 } from "@milo/contracts";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { FilingSummary } from "@/components/filing-summary";
+import { FilingQuestion, FilingSummary } from "@/components/filing-summary";
 import { FollowUpQuestion } from "@/components/follow-up-question";
 import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,11 @@ function saveLabel(original: string, next: string) {
 }
 
 async function latestReviewContext(mandateId: string, signal: AbortSignal) {
-  const response = await fetch("/api/mandates", { cache: "no-store", signal });
+  const response = await fetch("/api/mandates", {
+    cache: "no-store",
+    headers: mandateQuestionHeaders,
+    signal,
+  });
   if (!response.ok) {
     throw new Error("mandate_read_failed");
   }
@@ -445,7 +450,11 @@ export function MandateDecisionHistory({ mandateId, revision }: HistoryProps) {
         const query = before ? `?${new URLSearchParams({ before })}` : "";
         const result = await fetch(
           `/api/mandates/${mandateId}/decisions${query}`,
-          { cache: "no-store", signal: controller.signal }
+          {
+            cache: "no-store",
+            headers: mandateQuestionHeaders,
+            signal: controller.signal,
+          }
         );
         if (!result.ok) {
           throw new Error("history_read_failed");
@@ -508,6 +517,7 @@ export function MandateDecisionHistory({ mandateId, revision }: HistoryProps) {
         <ol className="divide-border divide-y">
           {page?.entries.map(({ decision, filing }) => (
             <li className="py-3" key={decision.id}>
+              <FilingQuestion question={filing.questionAtReview} />
               <FilingThesis thesis={filing.thesisAtReview} />
               <DecisionText decision={decision} />
               <a

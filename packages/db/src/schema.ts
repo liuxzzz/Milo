@@ -60,6 +60,7 @@ export const mandates = miloSchema.table(
     issuerId: text("issuer_id").notNull(),
     source: text("source").$type<FilingSource>().notNull().default("sec"),
     question: text("question").notNull(),
+    questionRevision: integer("question_revision").notNull().default(1),
     cadence: text("cadence").$type<Mandate["cadence"]>().notNull(),
     status: text("status")
       .$type<Mandate["status"]>()
@@ -89,6 +90,22 @@ export const mandates = miloSchema.table(
       sql`${row.status} in ('active', 'paused', 'stopped')`
     ),
     check("mandate_cadence", sql`${row.cadence} in ('daily', 'weekly')`),
+  ]
+);
+
+export const mandateQuestionRevisions = miloSchema.table(
+  "mandate_question_revisions",
+  {
+    requestId: uuid("request_id").unique(),
+    mandateId: uuid("mandate_id")
+      .notNull()
+      .references(() => mandates.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    question: text("question").notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.mandateId, row.revision] }),
+    check("mandate_question_positive_revision", sql`${row.revision} > 0`),
   ]
 );
 
@@ -132,6 +149,7 @@ export const mandateFindings = miloSchema.table(
       .references(() => mandates.id, { onDelete: "cascade" }),
     accession: text("accession").notNull(),
     filedOn: text("filed_on").notNull(),
+    questionAtReview: text("question_at_review").notNull(),
     priorDecisionId: uuid("prior_decision_id").references(
       (): AnyPgColumn => filingDecisions.id
     ),

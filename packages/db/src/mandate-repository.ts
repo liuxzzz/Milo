@@ -8,6 +8,8 @@ import {
   type Mandate,
   type MandateAction,
   type ReviewContext,
+  type ReviseMandateQuestion,
+  reviseMandateQuestionSchema,
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
 } from "@milo/contracts";
@@ -36,7 +38,12 @@ import {
   readIssuerThesisIdForPublication,
   toIssuerThesis,
 } from "./issuer-thesis.js";
-import { filingDecisions, mandateFindings, mandates } from "./schema.js";
+import {
+  filingDecisions,
+  mandateFindings,
+  mandateQuestionRevisions,
+  mandates,
+} from "./schema.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 
@@ -68,7 +75,11 @@ async function readMandates(
         limit: 1,
       },
       findings: {
-        columns: { evidence: true, followUpSummary: true },
+        columns: {
+          evidence: true,
+          followUpSummary: true,
+          questionAtReview: true,
+        },
         with: {
           priorDecision: decisionContextSelection,
           thesisAtReview: true,
@@ -102,6 +113,7 @@ async function readMandates(
     findings: row.findings.map(
       ({
         evidence,
+        questionAtReview,
         decisions: judgments,
         priorDecision,
         followUpSummary,
@@ -110,6 +122,7 @@ async function readMandates(
         const [latest] = judgments;
         return {
           ...evidence,
+          questionAtReview,
           thesisAtReview: thesisAtReview
             ? toIssuerThesis(thesisAtReview)
             : null,
@@ -130,6 +143,27 @@ async function readOne(database: Pick<Database, "query">, id: string) {
     throw new Error("Mandate disappeared during transaction.");
   }
   return mandate;
+}
+
+function assertQuestionChange(
+  row: { status: Mandate["status"]; revision: number; question: string },
+  draft: ReviseMandateQuestion
+) {
+  if (row.status === "stopped") {
+    throw new MandateConflictError(
+      "已结束的委托不能修改跟踪问题。",
+      "mandate_stopped"
+    );
+  }
+  if (row.revision !== draft.expectedQuestionRevision) {
+    throw new MandateConflictError(
+      "跟踪问题已被修改，请查看最新版本后再保存。",
+      "question_changed"
+    );
+  }
+  if (row.question === draft.question) {
+    throw new MandateConflictError("修改后的问题与当前问题相同。");
+  }
 }
 
 function belongsToMandate(
@@ -200,9 +234,16 @@ export function createMandateRepository(database: Database) {
           .insert(mandates)
           .values({ id, ...fields })
           .onConflictDoNothing();
+        const initial = await tx.query.mandateQuestionRevisions.findFirst({
+          columns: { question: true },
+          where: and(
+            eq(mandateQuestionRevisions.mandateId, id),
+            eq(mandateQuestionRevisions.revision, 1)
+          ),
+        });
         const saved = await readOne(tx, id);
         if (
-          saved.question !== fields.question ||
+          initial?.question !== fields.question ||
           saved.source !== fields.source ||
           saved.issuerId !== fields.issuerId ||
           saved.cadence !== fields.cadence
@@ -210,6 +251,68 @@ export function createMandateRepository(database: Database) {
           throw new MandateConflictError("这次请求的内容已变更，请重新提交。");
         }
         return saved;
+      });
+    },
+    reviseQuestion(id: string, input: ReviseMandateQuestion) {
+      const draft = reviseMandateQuestionSchema.parse(input);
+      return database.transaction(async (tx) => {
+        const [row] = await tx
+          .select({
+            question: mandates.question,
+            revision: mandates.questionRevision,
+            status: mandates.status,
+          })
+          .from(mandates)
+          .where(eq(mandates.id, id))
+          .for("update");
+        if (!row) {
+          return null;
+        }
+        const revision = draft.expectedQuestionRevision + 1;
+        const previous = await tx.query.mandateQuestionRevisions.findFirst({
+          where: eq(mandateQuestionRevisions.requestId, draft.requestId),
+        });
+        if (previous) {
+          if (
+            previous.mandateId !== id ||
+            previous.revision !== revision ||
+            previous.question !== draft.question
+          ) {
+            throw new MandateConflictError(
+              "这个请求已用于其他修改，请重新提交。"
+            );
+          }
+          return readOne(tx, id);
+        }
+        assertQuestionChange(row, draft);
+        const [recorded] = await tx
+          .insert(mandateQuestionRevisions)
+          .values({
+            requestId: draft.requestId,
+            mandateId: id,
+            revision,
+            question: draft.question,
+          })
+          .onConflictDoNothing()
+          .returning({ revision: mandateQuestionRevisions.revision });
+        if (!recorded) {
+          throw new MandateConflictError(
+            "这个请求已用于其他修改，请重新提交。"
+          );
+        }
+        // Claims are only taken once due. Clearing the old lease leaves that job due,
+        // while a paused or future-scheduled mandate retains its existing schedule.
+        await tx
+          .update(mandates)
+          .set({
+            question: draft.question,
+            questionRevision: revision,
+            lease: null,
+            leaseExpiresAt: null,
+            leasedDecisionId: null,
+          })
+          .where(eq(mandates.id, id));
+        return readOne(tx, id);
       });
     },
     change(id: string, action: MandateAction) {
@@ -329,6 +432,7 @@ export function createMandateRepository(database: Database) {
           })
           .where(activeLease(id, lease))
           .returning({
+            question: mandates.question,
             issuerId: mandates.issuerId,
             source: mandates.source,
             leasedDecisionId: mandates.leasedDecisionId,
@@ -353,6 +457,7 @@ export function createMandateRepository(database: Database) {
               evidence.map((item) => ({
                 ...publicationContext(item, review, summaries),
                 thesisRevisionId,
+                questionAtReview: mandate.question,
                 mandateId: id,
                 accession: item.accession,
                 filedOn: item.filedOn,

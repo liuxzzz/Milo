@@ -143,7 +143,11 @@ export async function listFilingDecisions(
     ),
     with: {
       filing: {
-        columns: { evidence: true, followUpSummary: true },
+        columns: {
+          evidence: true,
+          followUpSummary: true,
+          questionAtReview: true,
+        },
         with: { priorDecision: decisionContextSelection, thesisAtReview: true },
       },
     },
@@ -156,6 +160,7 @@ export async function listFilingDecisions(
       decision: toDecision(row),
       filing: {
         ...row.filing.evidence,
+        questionAtReview: row.filing.questionAtReview,
         thesisAtReview: row.filing.thesisAtReview
           ? toIssuerThesis(row.filing.thesisAtReview)
           : null,

@@ -5,7 +5,10 @@ import {
   type Mandate,
   type MandateAction,
   mandateListSchema,
+  mandateQuestionHeaders,
   mandateResponseSchema,
+  type PatchMandate,
+  type ReviseMandateQuestion,
 } from "@milo/contracts";
 import { ExternalLink, Plus, RefreshCw } from "lucide-react";
 import {
@@ -24,13 +27,28 @@ import {
   MandateForm,
   type StartMandate,
 } from "@/components/mandate-form";
+import type { RevisionResult } from "@/components/mandate-question-editor";
 import { Button } from "@/components/ui/button";
+
+const draftSelector = "[data-milo-decision-draft], [data-milo-question-draft]";
+
+class MandateRequestError extends Error {
+  readonly code: unknown;
+  constructor(message: string, code: unknown) {
+    super(message);
+    this.code = code;
+  }
+}
 
 async function requestJson(
   url: string,
   options: RequestInit
 ): Promise<unknown> {
-  const response = await fetch(url, { ...options, cache: "no-store" });
+  const headers = new Headers(options.headers);
+  for (const [name, value] of Object.entries(mandateQuestionHeaders)) {
+    headers.set(name, value);
+  }
+  const response = await fetch(url, { ...options, headers, cache: "no-store" });
   const data: unknown = await response.json();
   if (response.ok) {
     return data;
@@ -44,9 +62,30 @@ async function requestJson(
     "message" in data.error &&
     typeof data.error.message === "string"
   ) {
-    throw new Error(data.error.message);
+    throw new MandateRequestError(
+      data.error.message,
+      "code" in data.error ? data.error.code : null
+    );
   }
   throw new Error("暂时无法访问委托，请重试。");
+}
+
+async function patchMandate(
+  id: string,
+  patch: PatchMandate,
+  signal: AbortSignal
+) {
+  const body = await requestJson(`/api/mandates/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+    signal,
+  });
+  const response = mandateResponseSchema.safeParse(body);
+  if (!response.success || response.data.mandate.id !== id) {
+    throw new Error("操作结果暂不能确认，请重试。");
+  }
+  return response.data.mandate;
 }
 
 function FilingExample() {
@@ -88,6 +127,32 @@ async function readMandates(signal: AbortSignal) {
   return parsed.data;
 }
 
+async function reviseMandate(
+  id: string,
+  patch: ReviseMandateQuestion,
+  signal: AbortSignal
+) {
+  try {
+    const mandate = await patchMandate(id, patch, signal);
+    return { mandate, conflict: mandate.question !== patch.question };
+  } catch (cause) {
+    if (
+      !(
+        cause instanceof MandateRequestError &&
+        (cause.code === "question_changed" || cause.code === "mandate_stopped")
+      )
+    ) {
+      throw cause;
+    }
+    const list = await readMandates(signal);
+    const mandate = list.mandates.find((item) => item.id === id);
+    if (!mandate) {
+      throw new Error("找不到这项委托。", { cause });
+    }
+    return { mandate, conflict: true };
+  }
+}
+
 function useDueChecks(
   dueAt: number | null,
   count: number,
@@ -113,7 +178,7 @@ function useDueChecks(
       }
     }
     async function check() {
-      if (document.querySelector("[data-milo-decision-draft]")) {
+      if (document.querySelector(draftSelector)) {
         schedule(8000);
         return;
       }
@@ -207,6 +272,7 @@ export function MandateWorkspace({
               ? cause.message
               : "未能连接到 Milo，请检查连接后重试。";
           setError({ key, message });
+          return message;
         }
       } finally {
         if (active.current === controller) {
@@ -239,7 +305,7 @@ export function MandateWorkspace({
     if (
       !signal.aborted &&
       originalVersion === version.current &&
-      !document.querySelector("[data-milo-decision-draft]")
+      !document.querySelector(draftSelector)
     ) {
       setMandates(list.mandates);
       setEnabledSources(list.enabledSources);
@@ -276,7 +342,7 @@ export function MandateWorkspace({
     const refreshOnReturn = () => {
       if (
         document.visibilityState === "visible" &&
-        !document.querySelector("[data-milo-decision-draft]")
+        !document.querySelector(draftSelector)
       ) {
         refresh();
       }
@@ -362,27 +428,43 @@ export function MandateWorkspace({
     [perform]
   );
 
+  const replaceMandate = useCallback((updated: Mandate) => {
+    setMandates((current) =>
+      (current ?? []).map((item) => (item.id === updated.id ? updated : item))
+    );
+  }, []);
+
+  const revise = useCallback(
+    async (
+      id: string,
+      patch: ReviseMandateQuestion
+    ): Promise<RevisionResult> => {
+      let result: RevisionResult = {
+        kind: "error",
+        message: "稍后可再次保存，草稿已保留。",
+      };
+      const message = await perform(`revise-${id}`, async (signal) => {
+        const { mandate, conflict } = await reviseMandate(id, patch, signal);
+        if (!signal.aborted) {
+          replaceMandate(mandate);
+          result = conflict
+            ? { kind: "conflict", latest: mandate }
+            : { kind: "saved" };
+        }
+      });
+      return message ? { kind: "error", message } : result;
+    },
+    [perform, replaceMandate]
+  );
+
   const change = useCallback(
     async (id: string, action: MandateAction) => {
       await perform(id, async (signal) => {
-        const body = await requestJson(`/api/mandates/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
-          signal,
-        });
-        const parsed = mandateResponseSchema.safeParse(body);
-        if (!parsed.success) {
-          throw new Error("操作结果暂不能确认，请刷新查看。");
-        }
+        const mandate = await patchMandate(id, { action }, signal);
         if (signal.aborted) {
           return;
         }
-        setMandates((current) =>
-          (current ?? []).map((item) =>
-            item.id === id ? parsed.data.mandate : item
-          )
-        );
+        replaceMandate(mandate);
         const notices = {
           pause: "委托已暂停。",
           resume: "委托已恢复。",
@@ -391,7 +473,7 @@ export function MandateWorkspace({
         setNotice(notices[action]);
       });
     },
-    [perform]
+    [perform, replaceMandate]
   );
 
   return (
@@ -447,6 +529,7 @@ export function MandateWorkspace({
             key={mandate.id}
             mandate={mandate}
             onAction={change}
+            onRevise={revise}
             onThesis={onThesis}
             secConfigured={secConfigured}
           />

@@ -28,11 +28,6 @@ import {
 } from "./schema.js";
 import { migrateTestDatabase } from "./test-migrations.js";
 
-const noPriorReview = {
-  priorDecision: null,
-  followUpSummary: null,
-  thesisAtReview: null,
-};
 const connectionString = process.env.MILO_TEST_DATABASE_URL;
 test("mandate persistence, work claims and publication on PostgreSQL", {
   skip: connectionString
@@ -74,6 +69,12 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
     cik: "320193",
     question: "How did inventory change?",
     cadence: "weekly" as const,
+  };
+  const noPriorReview = {
+    questionAtReview: input.question,
+    priorDecision: null,
+    followUpSummary: null,
+    thesisAtReview: null,
   };
   const [created, replayed] = await Promise.all([
     repo.create(input),
@@ -180,7 +181,16 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         assert.deepEqual(
           await listFilingDecisions(database.db, nativeId, null),
           {
-            entries: [{ filing: { ...filing, ...noPriorReview }, decision }],
+            entries: [
+              {
+                filing: {
+                  ...filing,
+                  ...noPriorReview,
+                  questionAtReview: nativeInput.question,
+                },
+                decision,
+              },
+            ],
             nextCursor: null,
           }
         );
@@ -565,6 +575,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       }
       const publication = {
         ...after,
+        questionAtReview: input.question,
         thesisAtReview: null,
         priorDecision: research.reviewContext,
         followUpSummary: followUp.summary,
@@ -580,6 +591,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         published.findings.find((f) => f.accession === unaddressed.accession),
         {
           ...unaddressed,
+          questionAtReview: input.question,
           thesisAtReview: null,
           priorDecision: research.reviewContext,
           followUpSummary: null,
@@ -657,6 +669,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         closed?.findings.find((f) => f.accession === newest.accession),
         {
           ...newest,
+          questionAtReview: input.question,
           thesisAtReview: null,
           priorDecision: last.reviewContext,
           followUpSummary: null,
@@ -748,6 +761,181 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       await check(
         await decide(mandateId, january.accession, question),
         january.summary
+      );
+    }
+  );
+
+  await t.test(
+    "revising a question preserves the cursor and the original question on each finding and judgment",
+    async (ctx) => {
+      const mandateId = randomUUID();
+      const original = { ...input, requestId: mandateId };
+      const initial = await repo.create(original);
+      ctx.after(() =>
+        database.db.delete(mandates).where(eq(mandates.id, mandateId))
+      );
+      assert.equal(initial.questionRevision, 1);
+      const initialJob = await repo.claimDue();
+      assert.ok(initialJob?.id === mandateId);
+      await repo.completeCheck(mandateId, initialJob.lease, [evidence], true);
+      const judgment = await recordFilingDecision(
+        database.db,
+        mandateId,
+        evidence.accession,
+        {
+          requestId: randomUUID(),
+          assessment: "revisit",
+          note: "Retain this reasoning",
+          followUpQuestion: "Operating cash flow?",
+        }
+      );
+      const oldJob = await repo.claimDue();
+      assert.ok(oldJob?.id === mandateId);
+      const firstEdit = {
+        action: "revise-question" as const,
+        requestId: randomUUID(),
+        expectedQuestionRevision: 1,
+        question: "Compare gross margin year-over-year.",
+      };
+      const edited = await repo.reviseQuestion(mandateId, firstEdit);
+      assert.ok(edited);
+      assert.equal(edited.questionRevision, 2);
+      assert.equal(edited.findings[0]?.questionAtReview, original.question);
+      assert.equal(edited.reviewContext?.decisionId, judgment?.id);
+      assert.deepEqual(await repo.reviseQuestion(mandateId, firstEdit), edited);
+      assert.deepEqual(await repo.create(original), edited);
+      await assert.rejects(
+        repo.create({ ...original, question: firstEdit.question }),
+        MandateConflictError
+      );
+      await assert.rejects(
+        repo.reviseQuestion(mandateId, { ...firstEdit, question: "Reused ID" }),
+        MandateConflictError
+      );
+      assert.equal(
+        await repo.completeCheck(mandateId, oldJob.lease, [evidence]),
+        false
+      );
+      assert.equal(await repo.failCheck(mandateId, oldJob.lease), false);
+
+      const newJob = await repo.claimDue();
+      assert.ok(newJob?.id === mandateId);
+      assert.equal(newJob.latestAccession, evidence.accession);
+      assert.equal(newJob.question, firstEdit.question);
+      assert.equal(
+        newJob.reviewContext?.followUpQuestion,
+        "Operating cash flow?"
+      );
+      const secondFiling = {
+        ...secFixture("0000320193-26-000070"),
+        filedOn: "2026-12-01",
+      };
+      await repo.completeCheck(mandateId, newJob.lease, [
+        evidence,
+        secondFiling,
+      ]);
+      const pausedMandate = await repo.change(mandateId, "pause");
+      assert.equal(
+        pausedMandate?.findings.find((f) => f.accession === evidence.accession)
+          ?.questionAtReview,
+        original.question
+      );
+      assert.equal(
+        pausedMandate?.findings.find(
+          (f) => f.accession === secondFiling.accession
+        )?.questionAtReview,
+        firstEdit.question
+      );
+      const timeline = await listFilingDecisions(database.db, mandateId, null);
+      assert.equal(
+        timeline?.entries[0]?.filing.questionAtReview,
+        original.question
+      );
+      assert.equal(timeline?.entries[0]?.decision.id, judgment?.id);
+
+      const simultaneous = await Promise.allSettled(
+        ["Cash?", "Revenue?"].map((question) =>
+          repo.reviseQuestion(mandateId, {
+            ...firstEdit,
+            requestId: randomUUID(),
+            expectedQuestionRevision: 2,
+            question,
+          })
+        )
+      );
+      const accepted = simultaneous.find(
+        (result) => result.status === "fulfilled"
+      );
+      const rejected = simultaneous.find(
+        (result) => result.status === "rejected"
+      );
+      assert.ok(accepted?.value);
+      assert.equal(accepted.value.questionRevision, 3);
+      assert.equal(accepted.value.status, "paused");
+      assert.equal(accepted.value.nextCheckAt, null);
+      assert.equal(rejected?.reason.code, "question_changed");
+      assert.equal(await repo.claimDue(), null);
+      assert.equal(
+        (await repo.reviseQuestion(mandateId, firstEdit))?.question,
+        accepted.value.question
+      );
+      const stopped = await repo.change(mandateId, "stop");
+      assert.deepEqual(
+        await repo.reviseQuestion(mandateId, firstEdit),
+        stopped
+      );
+      await assert.rejects(
+        repo.reviseQuestion(mandateId, {
+          ...firstEdit,
+          requestId: randomUUID(),
+          expectedQuestionRevision: 3,
+        }),
+        { code: "mandate_stopped" }
+      );
+      assert.equal(await repo.reviseQuestion(randomUUID(), firstEdit), null);
+    }
+  );
+
+  await t.test(
+    "older clients on the migrated database save genuine initial questions and finding snapshots",
+    async (ctx) => {
+      const mandateId = randomUUID();
+      ctx.after(() =>
+        database.db.delete(mandates).where(eq(mandates.id, mandateId))
+      );
+      await database.pool.query(
+        "INSERT INTO milo.investment_mandates (id, issuer_id, source, question, cadence, status) VALUES ($1, $2, 'sec', $3, 'weekly', 'paused')",
+        [mandateId, created.issuerId, input.question]
+      );
+      const oldInsert = (filing: typeof evidence) =>
+        database.pool.query(
+          "INSERT INTO milo.mandate_findings (mandate_id, accession, filed_on, evidence) VALUES ($1, $2, $3, $4)",
+          [mandateId, filing.accession, filing.filedOn, JSON.stringify(filing)]
+        );
+      await oldInsert(evidence);
+      const changed = await repo.reviseQuestion(mandateId, {
+        action: "revise-question",
+        requestId: randomUUID(),
+        expectedQuestionRevision: 1,
+        question: "Track cash this quarter.",
+      });
+      assert.equal(changed?.findings[0]?.questionAtReview, input.question);
+      const later = {
+        ...secFixture("0000320193-26-000071"),
+        filedOn: "2026-12-01",
+      };
+      await oldInsert(later);
+      const replay = await repo.create({ ...input, requestId: mandateId });
+      assert.equal(replay.questionRevision, 2);
+      assert.equal(
+        replay.findings.find((f) => f.accession === later.accession)
+          ?.questionAtReview,
+        changed?.question
+      );
+      assert.equal(
+        replay.findings.find((f) => f.accession === evidence.accession)
+          ?.questionAtReview,
+        input.question
       );
     }
   );
