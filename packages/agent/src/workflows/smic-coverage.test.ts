@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Mastra } from "@mastra/core/mastra";
 import type { SmicReport } from "@milo/connectors/smic";
+import { filingCitations } from "@milo/contracts";
 import { createSmicReview } from "./smic.js";
 
 const report: SmicReport = {
@@ -188,6 +189,21 @@ test("a requested cash-flow comparison shares a supporting filing across persona
       nextYear.followUps?.[0]?.summary.includes("当前依据不足以核对所问期间")
     );
     assert.equal(reads.length, 2);
+    const original =
+      "中芯国际最新一季经营现金流同比变化如何？请列出原始金额，并附上两季对应数字的原文页码链接。";
+    const [finding] = (await run(original, report.filedOn)).findings;
+    assert.ok(finding);
+    assert.ok(
+      finding.summary.includes("1,182.208 百万美元") &&
+        finding.summary.includes("941.112 百万美元") &&
+        finding.summary.includes("25.62%")
+    );
+    assert.deepEqual(
+      filingCitations(finding.summary, finding).flatMap((part) =>
+        typeof part === "string" ? [] : [part.href]
+      ),
+      [`${report.url}#page=8`, `${yearAgo.url}#page=8`]
+    );
   } finally {
     await runtime.shutdown();
   }
