@@ -5,8 +5,17 @@ import {
   type LedgerAccountList,
   ledgerAccountListSchema,
 } from "@milo/contracts";
+import { matchHoldingIssuer } from "@milo/domain";
 import { ChevronDown, Download, ExternalLink, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import type { StartHoldingMandate } from "@/components/mandate-form";
 import { PortfolioBreakdown } from "@/components/portfolio-breakdown";
 import { Button } from "@/components/ui/button";
 
@@ -76,7 +85,66 @@ function getLedgerError(body: unknown, fallback: string): LedgerError {
   return { message: fallback };
 }
 
-function AccountHoldings({ account }: { account: LedgerAccount }) {
+function HoldingRow({
+  account,
+  holding,
+  onTrack,
+}: {
+  account: LedgerAccount;
+  holding: LedgerAccount["holdings"][number];
+  onTrack: StartHoldingMandate;
+}) {
+  const start = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      onTrack(
+        {
+          name: holding.name,
+          symbol: holding.symbol,
+          issuer: matchHoldingIssuer(account, holding),
+        },
+        event.currentTarget
+      );
+    },
+    [account, holding, onTrack]
+  );
+
+  return (
+    <tr className="border-border border-b align-top last:border-0">
+      <th className="py-3 pr-2 font-medium wrap-anywhere" scope="row">
+        <span className="block">{holding.name ?? "—"}</span>
+        <span className="text-muted-foreground font-mono text-xs">
+          {holding.symbol}
+        </span>
+        <Button
+          aria-label={`从 ${holding.name ?? holding.symbol} 发起跟踪委托`}
+          className="mt-1 block h-auto min-h-11 max-w-full px-1 text-left wrap-anywhere whitespace-normal underline underline-offset-4"
+          onClick={start}
+          type="button"
+          variant="link"
+        >
+          发起跟踪
+        </Button>
+      </th>
+      <td className="px-1 py-3 text-right wrap-anywhere tabular-nums">
+        {holding.quantity ?? "—"}
+      </td>
+      <td className="py-3 pl-2 text-right wrap-anywhere tabular-nums">
+        <span className="block">{holding.marketValue ?? "—"}</span>
+        <span className="text-muted-foreground text-xs">
+          {holding.currency ?? "—"}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
+function AccountHoldings({
+  account,
+  onTrack,
+}: {
+  account: LedgerAccount;
+  onTrack: StartHoldingMandate;
+}) {
   if (!account.holdingsImported) {
     return <p className="pb-4 text-sm">持仓尚未导入。请从账本同步当前持仓。</p>;
   }
@@ -105,30 +173,16 @@ function AccountHoldings({ account }: { account: LedgerAccount }) {
           </thead>
           <tbody>
             {account.holdings.map((holding) => (
-              <tr
-                className="border-border border-b align-top last:border-0"
+              <HoldingRow
+                account={account}
+                holding={holding}
                 key={JSON.stringify([
                   holding.symbol,
                   holding.name,
                   holding.currency,
                 ])}
-              >
-                <th className="py-3 pr-2 font-medium wrap-anywhere" scope="row">
-                  <span className="block">{holding.name ?? "—"}</span>
-                  <span className="text-muted-foreground font-mono text-xs">
-                    {holding.symbol}
-                  </span>
-                </th>
-                <td className="px-1 py-3 text-right wrap-anywhere tabular-nums">
-                  {holding.quantity ?? "—"}
-                </td>
-                <td className="py-3 pl-2 text-right wrap-anywhere tabular-nums">
-                  <span className="block">{holding.marketValue ?? "—"}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {holding.currency ?? "—"}
-                  </span>
-                </td>
-              </tr>
+                onTrack={onTrack}
+              />
             ))}
           </tbody>
         </table>
@@ -137,7 +191,13 @@ function AccountHoldings({ account }: { account: LedgerAccount }) {
   );
 }
 
-function GroupedHoldings({ data }: { data: LedgerAccountList }) {
+function GroupedHoldings({
+  data,
+  onTrack,
+}: {
+  data: LedgerAccountList;
+  onTrack: StartHoldingMandate;
+}) {
   if (data.accounts.length === 0) {
     return (
       <p className="text-muted-foreground py-3 text-sm">
@@ -169,7 +229,7 @@ function GroupedHoldings({ data }: { data: LedgerAccountList }) {
                 : "待导入持仓"}
             </span>
           </summary>
-          <AccountHoldings account={account} />
+          <AccountHoldings account={account} onTrack={onTrack} />
         </details>
       ))}
     </div>
@@ -216,7 +276,7 @@ function LedgerFeedback({
   ) : null;
 }
 
-export function LedgerHoldings() {
+export function LedgerHoldings({ onTrack }: { onTrack: StartHoldingMandate }) {
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
   const [canAuthorize, setCanAuthorize] = useState(false);
@@ -386,7 +446,7 @@ export function LedgerHoldings() {
       />
       {hasSnapshot ? (
         <div className="mt-2" hidden={!expanded} id={detailsId}>
-          {expanded ? <GroupedHoldings data={data} /> : null}
+          {expanded ? <GroupedHoldings data={data} onTrack={onTrack} /> : null}
         </div>
       ) : null}
     </section>

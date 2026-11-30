@@ -1,51 +1,60 @@
 "use client";
 
-import type { CreateMandate, Mandate } from "@milo/contracts";
-import type { ChangeEvent, FormEvent } from "react";
+import type { CreateMandate } from "@milo/contracts";
+import { type SupportedIssuer, supportedIssuers } from "@milo/domain";
+import type { ChangeEvent, FormEvent, RefObject } from "react";
 import { useCallback, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
-const issuers = [
-  { cik: "0001046179", name: "台积电（TSM）" },
-  { cik: "0001045810", name: "英伟达（NVDA）" },
-  { cik: "0000320193", name: "苹果（AAPL）" },
-];
-
-const smicLabel = "中芯国际（沪 688981 / 港 00981）";
-const smicChoice = "smic:688981";
-const smicQuestion = "和上季度相比，中芯国际的毛利率和产能利用率怎么变了？";
-
-export function issuerName(mandate: Mandate) {
-  if (mandate.source === "smic") {
-    return smicLabel;
-  }
-  return (
-    issuers.find((issuer) => issuer.cik === mandate.issuerId)?.name ??
-    `CIK ${mandate.issuerId}`
-  );
+export interface HoldingMandateContext {
+  issuer: SupportedIssuer | null;
+  name: string | null;
+  symbol: string;
 }
+
+export type StartHoldingMandate = (
+  holding: HoldingMandateContext,
+  button: HTMLButtonElement
+) => void;
+
+function issuerValue(issuer: SupportedIssuer) {
+  return `${issuer.source}:${issuer.issuerId}`;
+}
+
+const smicQuestion = "和上季度相比，中芯国际的毛利率和产能利用率怎么变了？";
 
 const fieldClass =
   "border-input bg-background focus-visible:outline-ring mt-1.5 block min-h-12 w-full min-w-0 rounded-lg border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2";
 
 interface FormProps {
   error: string | null;
+  existingDraft: boolean;
+  holding: HoldingMandateContext | null;
   onCancel: () => void;
   onCreate: (draft: CreateMandate) => Promise<void>;
   pending: string | null;
   secConfigured: boolean | null;
+  titleRef: RefObject<HTMLHeadingElement | null>;
 }
 
 export function MandateForm({
   pending,
   error,
+  holding,
+  titleRef,
+  existingDraft,
   onCancel,
   onCreate,
   secConfigured,
 }: FormProps) {
   const baseId = useId();
-  const [issuer, setIssuer] = useState("");
-  const isSmic = issuer === smicChoice;
+  const [issuer, setIssuer] = useState(() =>
+    holding?.issuer ? issuerValue(holding.issuer) : ""
+  );
+  const selected = supportedIssuers.find(
+    (item) => issuerValue(item) === issuer
+  );
+  const isSmic = selected?.source === "smic";
   const [questionDraft, setQuestionDraft] = useState("");
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const updateQuestion = useCallback(
@@ -68,11 +77,14 @@ export function MandateForm({
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
-      const identifier =
-        issuer === "other" ? String(form.get("cik") ?? "").trim() : issuer;
-      const identity = isSmic
-        ? { source: "smic" as const, issuerId: "688981" as const }
-        : { source: "sec" as const, issuerId: identifier };
+      const identity =
+        selected?.source === "smic"
+          ? { source: selected.source, issuerId: selected.issuerId }
+          : {
+              source: "sec" as const,
+              issuerId:
+                selected?.issuerId ?? String(form.get("cik") ?? "").trim(),
+            };
 
       const question = String(form.get("question") ?? "").trim();
       const cadence = form.get("cadence") === "daily" ? "daily" : "weekly";
@@ -80,7 +92,7 @@ export function MandateForm({
         setValidation("请填写想核对的投资判断或问题。");
         return;
       }
-      if (!isSmic && Number(identifier) === 0) {
+      if (identity.source === "sec" && Number(identity.issuerId) === 0) {
         setValidation("请填写有效的公司 CIK。");
         return;
       }
@@ -100,7 +112,7 @@ export function MandateForm({
         requestId: lastRequest.current.id,
       });
     },
-    [isSmic, issuer, onCreate]
+    [onCreate, selected]
   );
 
   return (
@@ -109,12 +121,30 @@ export function MandateForm({
       className="bg-secondary/50 border-border rounded-xl border p-4 sm:p-6"
       onSubmit={submit}
     >
-      <h2 className="text-lg font-medium" id={`${baseId}-title`}>
+      <h2
+        className="focus-visible:outline-ring scroll-mt-4 rounded-sm text-lg font-medium focus-visible:outline-2"
+        id={`${baseId}-title`}
+        ref={titleRef}
+        tabIndex={-1}
+      >
         新建委托
       </h2>
       <p className="text-muted-foreground mt-1 text-sm leading-6">
-        选择公司，写下你想在下一份披露中核对的问题。
+        {holding ? (
+          <span className="wrap-anywhere">
+            来自持仓　
+            {[holding.name, holding.symbol].filter(Boolean).join(" · ")}
+            {holding.issuer ? null : "。请选择实际发布公告的公司。"}
+          </span>
+        ) : (
+          "选择公司，写下你想在下一份披露中核对的问题。"
+        )}
       </p>
+      {existingDraft ? (
+        <p className="mt-2 text-sm" role="status">
+          当前委托仍在编辑。请先保存或取消，再从另一项持仓发起。
+        </p>
+      ) : null}
       <fieldset className="mt-4 grid min-w-0 gap-4" disabled={pending !== null}>
         <div>
           <label className="text-sm font-medium" htmlFor={`${baseId}-issuer`}>
@@ -130,17 +160,23 @@ export function MandateForm({
             <option disabled value="">
               选择公司
             </option>
-            <optgroup label="公司官网">
-              <option value={smicChoice}>{smicLabel}</option>
-            </optgroup>
-            <optgroup label="美国 SEC">
-              {issuers.map((item) => (
-                <option key={item.cik} value={item.cik}>
-                  {item.name}
-                </option>
-              ))}
-              <option value="other">其他公司（输入 SEC CIK）</option>
-            </optgroup>
+            {(["smic", "sec"] as const).map((source) => (
+              <optgroup
+                key={source}
+                label={source === "smic" ? "公司官网" : "美国 SEC"}
+              >
+                {supportedIssuers
+                  .filter((item) => item.source === source)
+                  .map((item) => (
+                    <option key={item.issuerId} value={issuerValue(item)}>
+                      {item.name}
+                    </option>
+                  ))}
+                {source === "sec" && (
+                  <option value="other">其他公司（输入 SEC CIK）</option>
+                )}
+              </optgroup>
+            ))}
           </select>
           {isSmic ? (
             <p className="text-muted-foreground mt-2 text-sm leading-6">

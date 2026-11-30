@@ -8,9 +8,21 @@ import {
   mandateResponseSchema,
 } from "@milo/contracts";
 import { ExternalLink, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { MandateCard } from "@/components/mandate-card";
-import { MandateForm } from "@/components/mandate-form";
+import {
+  type HoldingMandateContext,
+  MandateForm,
+  type StartHoldingMandate,
+} from "@/components/mandate-form";
 import { Button } from "@/components/ui/button";
 
 async function requestJson(
@@ -143,7 +155,15 @@ interface Feedback {
   message: string;
 }
 
-export function MandateWorkspace() {
+export interface MandateWorkspaceHandle {
+  startFromHolding: StartHoldingMandate;
+}
+
+export function MandateWorkspace({
+  ref,
+}: {
+  ref: Ref<MandateWorkspaceHandle>;
+}) {
   const [mandates, setMandates] = useState<Mandate[] | null>(null);
   const [enabledSources, setEnabledSources] = useState<
     Mandate["source"][] | null
@@ -153,7 +173,13 @@ export function MandateWorkspace() {
   const [busy, setBusy] = useState<string | null>("list");
   const [error, setError] = useState<Feedback | null>(null);
   const [notice, setNotice] = useState("");
-  const [editing, setEditing] = useState(false);
+  const [editor, setEditor] = useState<{
+    holding: HoldingMandateContext | null;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const editing = editor !== null;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [existingDraft, setExistingDraft] = useState(false);
   const active = useRef<AbortController | null>(null);
   const createButton = useRef<HTMLButtonElement>(null);
 
@@ -265,14 +291,44 @@ export function MandateWorkspace() {
     };
   }, [editing, refresh]);
 
-  const toggleForm = useCallback(() => {
-    setEditing((open) => !open);
-    setError(null);
-  }, []);
+  const openForm = useCallback(
+    (holding: HoldingMandateContext | null, trigger: HTMLButtonElement) => {
+      if (editor) {
+        setExistingDraft(editor.trigger !== trigger);
+      } else {
+        setEditor({ holding, trigger });
+        setExistingDraft(false);
+        setError(null);
+      }
+      requestAnimationFrame(() => titleRef.current?.focus());
+    },
+    [editor]
+  );
+
+  useImperativeHandle(ref, () => ({ startFromHolding: openForm }), [openForm]);
+
   const dismissForm = useCallback(() => {
-    setEditing(false);
-    requestAnimationFrame(() => createButton.current?.focus());
-  }, []);
+    setEditor(null);
+    const trigger = editor?.trigger;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && trigger.getClientRects().length > 0) {
+        trigger.focus();
+      } else {
+        createButton.current?.focus();
+      }
+    });
+  }, [editor]);
+
+  const toggleForm = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      if (editing) {
+        dismissForm();
+      } else {
+        openForm(null, event.currentTarget);
+      }
+    },
+    [dismissForm, editing, openForm]
+  );
 
   const save = useCallback(
     async (draft: CreateMandate) => {
@@ -296,10 +352,11 @@ export function MandateWorkspace() {
           ...(current ?? []).filter((item) => item.id !== mandate.id),
         ]);
         setNotice("委托已保存。");
-        dismissForm();
+        setEditor(null);
+        requestAnimationFrame(() => createButton.current?.focus());
       });
     },
-    [perform, dismissForm]
+    [perform]
   );
 
   const change = useCallback(
@@ -360,13 +417,16 @@ export function MandateWorkspace() {
         </Button>
       </div>
       <div className="mt-4 empty:hidden" id="mandate-form">
-        {editing ? (
+        {editor ? (
           <MandateForm
             error={error?.key === "create" ? error.message : null}
+            existingDraft={existingDraft}
+            holding={editor.holding}
             onCancel={dismissForm}
             onCreate={save}
             pending={busy}
             secConfigured={secConfigured}
+            titleRef={titleRef}
           />
         ) : null}
       </div>

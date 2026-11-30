@@ -27,7 +27,7 @@ In this 29-second replay on a mobile viewport, the investor marked the second-qu
 | SMIC investor relations | Quarterly earnings releases for SMIC. Milo checks gross margin, revenue and capacity utilization against the preceding quarter where the PDF supplies comparable figures. | Available by default. [SMIC earnings releases](https://www.smics.com/en/site/company_financialSummary) |
 | US SEC | SEC-reporting issuers such as TSMC, NVIDIA and Apple. Enter the issuer’s CIK or select a listed company. Milo checks the filing index and available XBRL figures for the question. | Set `SEC_USER_AGENT` in your local `.env` to the application name and a reachable contact email. Run `docker compose up -d` to apply the change, or restart the host-native services. |
 
-Optional read-only Tonghuashun import adds a holdings view with concentration by account and currency. Initial authorization happens on the host computer. Verification with an owner’s live ledger is pending. The app interface uses Simplified Chinese, and the free-form conversation composer supports local drafts.
+Optional read-only Tonghuashun import adds a holdings view with concentration by account and currency. Choose **发起跟踪** on a holding to start a research mandate. Confirm the suggested company or select an issuer, enter your question and cadence, then save. The mandate request contains the filing source, issuer, question, cadence and a retry identifier. Account identifiers, quantities and position values stay in the holdings view. Initial authorization happens on the host computer. Verification with an owner’s live ledger is pending. The app interface uses Simplified Chinese, and the free-form conversation composer supports local drafts.
 
 ## Try a research workflow from the terminal
 

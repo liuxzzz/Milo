@@ -1,6 +1,7 @@
 "use client";
 
 import type { Mandate, MandateAction, ReviewContext } from "@milo/contracts";
+import { issuerName } from "@milo/domain";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useState } from "react";
 import {
@@ -9,7 +10,6 @@ import {
   filingPublisher,
   MandateDecisionHistory,
 } from "@/components/filing-decisions";
-import { issuerName } from "@/components/mandate-form";
 import { Button } from "@/components/ui/button";
 
 const stateLabels = { active: "已启用", paused: "已暂停", stopped: "已结束" };

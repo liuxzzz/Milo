@@ -27,7 +27,11 @@ import {
 } from "react";
 import { InvestmentProfile } from "@/components/investment-profile";
 import { LedgerHoldings } from "@/components/ledger-holdings";
-import { MandateWorkspace } from "@/components/mandate-workspace";
+import type { StartHoldingMandate } from "@/components/mandate-form";
+import {
+  MandateWorkspace,
+  type MandateWorkspaceHandle,
+} from "@/components/mandate-workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -234,6 +238,10 @@ function QuestionComposer() {
 
 export function MiloThread() {
   const isEmpty = useAuiState((state) => state.thread.isEmpty);
+  const mandates = useRef<MandateWorkspaceHandle | null>(null);
+  const trackHolding = useCallback<StartHoldingMandate>((holding, button) => {
+    mandates.current?.startFromHolding(holding, button);
+  }, []);
 
   return (
     <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
@@ -255,7 +263,7 @@ export function MiloThread() {
               个人投资 Agent
             </span>
           </header>
-          <MandateWorkspace />
+          <MandateWorkspace ref={mandates} />
           <InvestmentProfile />
           <section
             aria-label="投资记账本"
@@ -264,7 +272,7 @@ export function MiloThread() {
             <h2 className="mb-3 text-xl font-medium tracking-tight">
               我的持仓
             </h2>
-            <LedgerHoldings />
+            <LedgerHoldings onTrack={trackHolding} />
           </section>
           <section
             aria-label="投资问题草稿"
