@@ -10,6 +10,15 @@ export const followUpInput = z
   })
   .nullish();
 
+const chineseAttribution =
+  /为什么|为啥|为何|怎么回事|原因|成因|归因|解释|因素|驱动|带动|推动|导致|造成|影响|源于|归功于|得益于|因为|由于|是否由|是不是由|贡献/iu;
+const englishAttribution =
+  /\b(?:why|reasons?|explain(?:s|ed|ing)?|explanation|attribut(?:e|es|ed|able|ion)|driv(?:e|es|en|ers?|ing)|drove|caus(?:e|es|ed|ing)|because|due to|contribut(?:e|es|ed|ing|ion)|impact(?:s|ed)?|affect(?:ed|s)?|led to|lead to|account(?:s|ed)? for)\b/iu;
+
+export function asksForExplanation(question: string): boolean {
+  return chineseAttribution.test(question) || englishAttribution.test(question);
+}
+
 /** Each question gets its own set of inspected evidence IDs, even when sharing a document. */
 export async function inspectQuestion<Report, Metric extends string>(
   reports: Report[],

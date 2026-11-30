@@ -10,6 +10,7 @@ import {
   filingPublisher,
   MandateDecisionHistory,
 } from "@/components/filing-decisions";
+import { FilingSummary } from "@/components/filing-summary";
 import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
@@ -125,9 +126,7 @@ export function MandateCard({
                   发布于 <time dateTime={item.filedOn}>{item.filedOn}</time> ·{" "}
                   {item.form} · {item.title}
                 </summary>
-                <p className="text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
-                  {item.summary}
-                </p>
+                <FilingSummary filing={item} text={item.summary} />
                 <a
                   className="inline-flex min-h-11 items-center gap-1.5 text-sm underline underline-offset-4"
                   href={item.url}

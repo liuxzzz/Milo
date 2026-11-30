@@ -8,11 +8,13 @@ import {
 import { z } from "zod";
 import type { createResearchAgent } from "../agents/index.js";
 import {
+  asksForExplanation,
   followUpInput,
   inspectFollowUp,
   inspectQuestion,
 } from "./disclosure-question.js";
 import { usesOwnerCriteria } from "./metric-selector.js";
+import { smicExplanation } from "./smic-explanation.js";
 import {
   matchSmicMetrics,
   smicCatalog,
@@ -58,13 +60,13 @@ export function createSmicReview(
           ...(inputData.followUp && { followUps: [] }),
         };
       }
-      const inspect = (selected: SmicReport[], question: string) => {
+      const inspect = async (selected: SmicReport[], question: string) => {
         const explicit = matchSmicMetrics(question);
         const metrics =
           explicit.length || !usesOwnerCriteria(question)
             ? explicit
             : matchSmicMetrics(inputData.investmentProfile?.criteria ?? "");
-        return inspectQuestion(selected, question, {
+        const inspected = await inspectQuestion(selected, question, {
           agent,
           profile: inputData.investmentProfile,
           signal: abortSignal,
@@ -74,6 +76,13 @@ export function createSmicReview(
           missing:
             "本次公告可核对季度营收、毛利率和产能利用率。尚未找到能核对当前委托的指标，请阅读原文。",
         });
+        if (!asksForExplanation(question)) {
+          return inspected;
+        }
+        return inspected.map(({ report, summary }) => ({
+          report,
+          summary: `${summary}\n${smicExplanation(report, question)}`,
+        }));
       };
       const inspected = await inspect(reports, inputData.question);
       const findings = inspected.map(({ report, summary }) => ({

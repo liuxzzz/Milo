@@ -33,6 +33,13 @@ const fmt = Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 const token = (year: number, quarter: number) =>
   `${quarter}Q${String(year).slice(-2)}`;
 
+export function smicPeriods({ year, quarter }: SmicReport) {
+  return {
+    current: token(year, quarter),
+    previous: quarter > 1 ? token(year, quarter - 1) : token(year - 1, 4),
+  };
+}
+
 export function matchSmicMetrics(text: string) {
   return smicMetricSchema.options.filter((metric) =>
     interests[metric].test(text)
@@ -40,11 +47,9 @@ export function matchSmicMetrics(text: string) {
 }
 
 export function smicStatement(report: SmicReport, metric: SmicMetric): string {
-  const { year, quarter, pages } = report;
+  const { pages } = report;
   const matchPattern = { grossMargin: margin, revenue, utilization }[metric];
-  const expected = token(year, quarter);
-  const priorPeriod =
-    quarter > 1 ? token(year, quarter - 1) : token(year - 1, 4);
+  const { current: expected, previous: priorPeriod } = smicPeriods(report);
   const inspected = metric === "utilization" ? pages : pages.slice(0, 1);
   for (const [index, text] of inspected.entries()) {
     if (metric === "revenue" && !usd.test(text)) {

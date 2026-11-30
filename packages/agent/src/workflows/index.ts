@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import type { createResearchAgent } from "../agents/index.js";
 import {
+  asksForExplanation,
   followUpInput,
   inspectFollowUp,
   inspectQuestion,
@@ -118,7 +119,7 @@ export function createFilingReview(
           companyFacts ??= client.companyFacts(cik, abortSignal);
         }
         const facts = (await companyFacts) ?? {};
-        return inspectQuestion(reports, question, {
+        const inspected = await inspectQuestion(reports, question, {
           agent,
           profile: inputData.investmentProfile,
           signal: abortSignal,
@@ -127,6 +128,13 @@ export function createFilingReview(
           statement: (filing, metric) => explainFiling([metric], filing, facts),
           missing: noSecMetric,
         });
+        if (!asksForExplanation(question)) {
+          return inspected;
+        }
+        return inspected.map(({ report, summary }) => ({
+          report,
+          summary: `${summary}\n本次核对仅使用 SEC 申报目录和结构化财务数据。要确认变动原因，还需查阅这份申报中管理层的讨论或相关附注。`,
+        }));
       };
       const inspected = await inspect(filings, inputData.question);
       const findings = inspected.map(({ report, summary }) => ({

@@ -16,7 +16,7 @@ const report: SmicReport = {
     "Amounts in US Dollars. Revenue was $3,190.0 million in 3Q26, compared to $3,005.6 million in 2Q26. Gross margin was 29.9% in 3Q26, compared to 25.3% in 2Q26.",
     "Next quarter's gross margin is expected to be 26% to 28%.",
     "",
-    "",
+    "- 4 - Summary of Third Quarter 2026 Operating Results ▪ Gross margin was 29.9% in 3Q26, compared to 25.3% in 2Q26, due to the increase in utilization rate and the product mix change in 3Q26.",
     "Shipment and Utilization 3Q26 2Q26 QoQ 3Q25 YoY Wafer shipments (1) 3,033,683 2,869,495 5.7% 2,499,465 21.4% Utilization rate (2) 97.3% 93.7% 95.8% Notes:",
   ],
 };
@@ -272,5 +272,64 @@ test("the local evidence tool accepts catalog arrays and publishes only values r
   ]);
   for (const result of rejected) {
     assert.deepEqual(result, { inspected: [], published: [] });
+  }
+});
+
+test("each question independently receives an issuer quotation even when a model supplies its own explanation", async () => {
+  const agent = modelFixture(
+    { metrics: ["grossMargin"] },
+    JSON.stringify({
+      evidenceIds: ["F1-grossMargin"],
+      explanation: "来自虚构补贴",
+    })
+  );
+  const wf = createSmicReview(
+    { review: () => Promise.resolve({ reports: [report], hasMore: false }) },
+    agent
+  );
+  const mastra = new Mastra({
+    agents: { agent },
+    workflows: { wf },
+    logger: false,
+  });
+  const run = async (question: string, followUp: string) => {
+    const result = await (await wf.createRun()).start({
+      inputData: {
+        source: "smic",
+        issuerId: "688981",
+        latestAccession: null,
+        question,
+        followUp: { question: followUp, afterFiledOn: "2026-08-13" },
+      },
+    });
+    assert.ok(result.status === "success");
+    const filing = result.result.findings[0]?.summary;
+    const follow = result.result.followUps?.[0]?.summary;
+    assert.ok(
+      filing && follow && !filing.includes("虚构") && !follow.includes("虚构")
+    );
+    return { filing, follow };
+  };
+  try {
+    const first = await run("为什么毛利率回升？", "毛利率比上一季提高多少？");
+    assert.ok(
+      first.filing.includes("公告第 4 页") &&
+        first.filing.includes("本机 Agent 已查阅")
+    );
+    assert.ok(
+      first.follow.includes("公告第 1 页") &&
+        !first.follow.includes("公告第 4 页")
+    );
+    const next = await run(
+      "毛利率比上一季提高多少？",
+      "产能利用率上升是否带动毛利率改善？"
+    );
+    assert.ok(!next.filing.includes("公告第 4 页"));
+    assert.ok(
+      next.follow.includes("产能利用率提高和产品组合变化") &&
+        next.follow.includes("公告第 4 页")
+    );
+  } finally {
+    await mastra.shutdown();
   }
 });

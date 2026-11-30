@@ -11,6 +11,7 @@ import {
 } from "@milo/contracts";
 import type { ChangeEvent, FormEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { FilingSummary } from "@/components/filing-summary";
 import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
 
@@ -90,9 +91,9 @@ export function FollowUpReview({
       {filing.followUpSummary ? (
         <div className="py-2">
           <h3 className="text-sm font-medium">本期披露的复查结果</h3>
-          <p className="mt-1 text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
-            {filing.followUpSummary}
-          </p>
+          <div className="mt-1">
+            <FilingSummary filing={filing} text={filing.followUpSummary} />
+          </div>
         </div>
       ) : null}
     </section>

@@ -195,6 +195,49 @@ test("a foreign issuer's latest notice starts alongside its periodic financial b
   assert.deepEqual(filingsToReview(directory, notice.accession).filings, []);
 });
 
+test("SEC distinguishes a requested explanation from a measured change in either question", async () => {
+  const wf = createFilingReview({
+    listFilings: () => Promise.resolve([filing]),
+    companyFacts: () => Promise.resolve(facts),
+  });
+  const mastra = new Mastra({ workflows: { wf }, logger: false });
+  const limit = "还需查阅这份申报中管理层的讨论或相关附注";
+  try {
+    const inspect = async (primary: string, followUp: string) => {
+      const result = await (await wf.createRun()).start({
+        inputData: {
+          cik,
+          question: primary,
+          latestAccession: null,
+          followUp: { question: followUp, afterFiledOn: "2025-03-14" },
+        },
+      });
+      assert.ok(result.status === "success");
+      const main = result.result.findings[0]?.summary;
+      const extra = result.result.followUps?.[0]?.summary;
+      assert.ok(main && extra);
+      return [main, extra] as const;
+    };
+    const [cause, measurement] = await inspect(
+      "存货为什么增加？",
+      "毛利率是否变化？"
+    );
+    assert.match(cause, amountChange);
+    assert.ok(cause.includes(limit));
+    assert.match(measurement, marginChange);
+    assert.ok(!measurement.includes(limit));
+    const [simple, attribution] = await inspect(
+      "Compare inventory balances.",
+      "Did revenue growth drive gross margin?"
+    );
+    assert.ok(!simple.includes(limit));
+    assert.match(attribution, marginChange);
+    assert.ok(attribution.includes(limit));
+  } finally {
+    await mastra.shutdown();
+  }
+});
+
 test("catch-up is chronological, bounded, and warns about an expired cursor", () => {
   const directory = Array.from({ length: 12 }, (_, n) => ({
     ...filing,
