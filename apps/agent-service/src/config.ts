@@ -1,3 +1,4 @@
+import { isSecConfigured } from "@milo/contracts";
 import { z } from "zod";
 
 const postgresUrl = z.url().refine((value) => {
@@ -58,6 +59,11 @@ const resolveDatabaseUrl = (environment: NodeJS.ProcessEnv) => {
 
 const configurationSchema = z.object({
   DATABASE_URL: postgresUrl,
+  SEC_USER_AGENT: z
+    .string()
+    .refine((value) => value === "" || isSecConfigured(value))
+    .optional(),
+  MILO_OLLAMA_MODEL: z.string().trim().max(150).optional(),
   MASTRA_SCHEMA: z
     .string()
     .regex(/^[a-z][a-z0-9_]*$/u)
@@ -80,6 +86,16 @@ export const parseServiceConfig = (environment: NodeJS.ProcessEnv) => {
   }
 
   return {
+    ...(result.data.SEC_USER_AGENT
+      ? {
+          filingReview: {
+            userAgent: result.data.SEC_USER_AGENT,
+            ...(result.data.MILO_OLLAMA_MODEL
+              ? { model: result.data.MILO_OLLAMA_MODEL }
+              : {}),
+          },
+        }
+      : {}),
     databaseUrl: result.data.DATABASE_URL,
     schemaName: result.data.MASTRA_SCHEMA,
     host: result.data.AGENT_HOST,

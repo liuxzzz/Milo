@@ -1,13 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Milo · 你的个人投资助手",
+    default: "Milo · 开源个人投资 Agent",
     template: "%s · Milo",
   },
-  description: "基于真实持仓的个人投资工作台。",
+  description: "查看个人持仓，委托 Milo 持续跟踪投资判断与公司披露。",
+  appleWebApp: { capable: true, title: "Milo" },
+};
+
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: "#f5f3ef",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

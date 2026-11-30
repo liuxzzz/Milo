@@ -1,4 +1,160 @@
-import { pgSchema } from "drizzle-orm/pg-core";
+import type {
+  FilingDecision,
+  FilingEvidence,
+  InvestmentPreferences,
+  LedgerHolding,
+  Mandate,
+} from "@milo/contracts";
+import { relations, sql } from "drizzle-orm";
+import {
+  bigserial,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  jsonb,
+  pgSchema,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
-/** All future Milo business tables belong here; Mastra owns its own schema. */
+/** Milo owns business records. Mastra owns a separate runtime schema. */
 export const miloSchema = pgSchema("milo");
+
+export const ledgerImports = miloSchema.table("ledger_account_imports", {
+  ownerId: text("owner_id").primaryKey(),
+  importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
+});
+
+export const ledgerAccounts = miloSchema.table(
+  "ledger_accounts",
+  {
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => ledgerImports.ownerId, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    name: text("name").notNull(),
+    currency: text("currency"),
+    sourceAsOf: text("source_as_of"),
+    holdings: jsonb("holdings").$type<LedgerHolding[]>(),
+  },
+  (account) => [
+    primaryKey({ columns: [account.ownerId, account.externalId] }),
+    check(
+      "ledger_holdings_array",
+      sql`jsonb_typeof(${account.holdings}) = 'array'`
+    ),
+  ]
+);
+
+export const mandates = miloSchema.table(
+  "investment_mandates",
+  {
+    id: uuid("id").primaryKey(),
+    cik: text("cik").notNull(),
+    question: text("question").notNull(),
+    cadence: text("cadence").$type<Mandate["cadence"]>().notNull(),
+    status: text("status")
+      .$type<Mandate["status"]>()
+      .default("active")
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    nextCheckAt: timestamp("next_check_at", {
+      withTimezone: true,
+    }).defaultNow(),
+    lastCheckFailed: boolean("last_check_failed").default(false).notNull(),
+    latestAccession: text("latest_accession"),
+    lease: uuid("lease"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+  },
+  (row) => [
+    index("mandate_due").on(row.status, row.nextCheckAt),
+    check(
+      "mandate_status",
+      sql`${row.status} in ('active', 'paused', 'stopped')`
+    ),
+    check("mandate_cadence", sql`${row.cadence} in ('daily', 'weekly')`),
+  ]
+);
+
+export const mandateFindings = miloSchema.table(
+  "mandate_findings",
+  {
+    mandateId: uuid("mandate_id")
+      .notNull()
+      .references(() => mandates.id, { onDelete: "cascade" }),
+    accession: text("accession").notNull(),
+    filedOn: text("filed_on").notNull(),
+    evidence: jsonb("evidence").$type<FilingEvidence>().notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.mandateId, row.accession] }),
+    index("mandate_recent_findings").on(
+      row.mandateId,
+      row.filedOn,
+      row.accession
+    ),
+  ]
+);
+
+export const filingDecisions = miloSchema.table(
+  "filing_decisions",
+  {
+    id: uuid("id").primaryKey(),
+    sequence: bigserial("sequence", { mode: "bigint" }).notNull(),
+    mandateId: uuid("mandate_id").notNull(),
+    accession: text("accession").notNull(),
+    assessment: text("assessment")
+      .$type<FilingDecision["assessment"]>()
+      .notNull(),
+    note: text("note").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (row) => [
+    foreignKey({
+      columns: [row.mandateId, row.accession],
+      foreignColumns: [mandateFindings.mandateId, mandateFindings.accession],
+    }).onDelete("cascade"),
+    check(
+      "filing_decision_assessment",
+      sql`${row.assessment} in ('keep', 'revisit', 'insufficient')`
+    ),
+    index("decision_timeline").on(row.mandateId, row.sequence),
+    index("filing_latest_decision").on(
+      row.mandateId,
+      row.accession,
+      row.sequence
+    ),
+  ]
+);
+
+export const decisionRelations = relations(filingDecisions, ({ one }) => ({
+  filing: one(mandateFindings, {
+    fields: [filingDecisions.mandateId, filingDecisions.accession],
+    references: [mandateFindings.mandateId, mandateFindings.accession],
+  }),
+}));
+
+export const mandateRelations = relations(mandates, ({ many }) => ({
+  findings: many(mandateFindings),
+}));
+export const findingRelations = relations(mandateFindings, ({ one, many }) => ({
+  decisions: many(filingDecisions),
+  mandate: one(mandates, {
+    fields: [mandateFindings.mandateId],
+    references: [mandates.id],
+  }),
+}));
+
+export const investmentProfiles = miloSchema.table("investment_profiles", {
+  ownerId: text("owner_id").primaryKey(),
+  revision: uuid("revision").notNull(),
+  profile: jsonb("profile").$type<InvestmentPreferences>(),
+});

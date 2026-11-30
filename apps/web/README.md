@@ -1,6 +1,6 @@
 # Milo Web 组件
 
-使用 Next.js App Router、Tailwind CSS v4、assistant-ui、Magic UI 与 shadcn/ui。当前提供业务空态和 `/chat` 聊天 UI 基础，无投资业务逻辑。
+使用 Next.js App Router、Tailwind CSS v4、assistant-ui、Magic UI 与 shadcn/ui。首页 `/` 是唯一业务页面。用户可以用电脑或手机创建长期投资委托，查看带原文链接的披露记录，导入和查看当前持仓，也可以在页内编辑问题草稿。旧业务地址会跳转到首页。
 
 ## 选择顺序
 
@@ -8,19 +8,20 @@ Agent 聊天专用组件使用 assistant-ui。普通 UI 先查 Magic UI 是否�
 
 | 当前组件 | 来源 | 使用位置 |
 | --- | --- | --- |
-| 聊天线程、输入框与建议入口 | assistant-ui | `/chat` 聊天页面 |
-| DotPattern | Magic UI | 空态图解局部的静态点阵 |
-| Button | shadcn/ui，Radix Slot | 导航链接、404 返回链接 |
-| Badge | shadcn/ui | 开发中、尚未接入标签 |
-| Empty | shadcn/ui | 五个页面的空态布局 |
+| 聊天线程与输入框 | assistant-ui | 首页对话 |
+| Button | shadcn/ui，Radix Slot | 管理跟踪委托和导入持仓 |
 
-点阵默认没有循环动画；原有等轴测线稿作为业务图解保留。页面不展示模拟数据或虚构运行状态。
+## 手机上使用
+
+首页使用响应式布局，可通过主机配置的私有 HTTPS 地址在手机浏览器打开。iOS Safari 可在分享菜单选择「添加到主屏幕」，Android 浏览器可在菜单中选择安装或添加到主屏幕。启动时仍需连接自己的 Milo 主机。清单和应用图标随仓库提供，持仓与委托请求使用 `no-store`，应用不会将这些数据写入离线缓存。[Next.js PWA 指南](https://nextjs.org/docs/app/guides/progressive-web-apps)
+
+首页可选择 SEC 申报公司、填写跟踪问题与检查频率，查看披露原文、暂停、恢复或结束委托。其他公司可通过 SEC 官网查找 CIK。只在 A 股披露的公司需要其他披露来源。首次同花顺授权需在主机完成，手机端随后可查看或更新持仓。
 
 ## 聊天 UI 接入范围
 
 依赖固定为 `@assistant-ui/react` 0.15.36 与 `@assistant-ui/react-markdown` 0.14.26。当前仅接入前端组件，使用 `useExternalStoreRuntime`，并设置 `isSendDisabled: true`。
 
-`/chat` 支持编辑本页草稿，点击建议可预填输入框。发送保持禁用，尚未连接模型、投资记账本或远端会话持久化，也未验证会话恢复。当前草稿不能视为已保存的远端会话。
+输入框支持编辑本页草稿，模型发送与远端会话持久化待接入。「导入当前持仓」直接调用 Web 业务接口。同花顺授权完成后回到首页继续导入，结果按来源账本展示在对话中。
 
 后续聊天数据由独立的 Mastra 服务提供，Web 继续通过服务端调用 Agent 服务，不将 Agent runtime 引入浏览器。当前接入不依赖 Assistant Cloud。
 

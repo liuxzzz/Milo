@@ -1,0 +1,26 @@
+name: Community snapshot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 1 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read public community metrics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY" --jq '{observed_at: (now | todateiso8601), repository: .full_name, stars: .stargazers_count, forks: .forks_count, open_issues_and_pull_requests: .open_issues_count}' > community.json
+          jq -r '"### \(.repository)\n\nObserved at \(.observed_at)\n\n| Stars | Forks | Open issues and PRs |\n| ---: | ---: | ---: |\n| \(.stars) | \(.forks) | \(.open_issues_and_pull_requests) |"' community.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: community-${{ github.run_id }}
+          path: community.json
+          retention-days: 90

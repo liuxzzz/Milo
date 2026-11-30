@@ -1,9 +1,16 @@
 import { createAgentRuntime } from "@milo/agent";
+import {
+  assertLocalDatabaseTarget,
+  createDatabase,
+  createMandateRepository,
+} from "@milo/db";
 import { parseServiceConfig } from "./config.js";
 import { createHealthServer } from "./http.js";
+import { startMandateWorker } from "./mandate-worker.js";
 
 const main = async () => {
   const config = parseServiceConfig(process.env);
+  assertLocalDatabaseTarget(config.databaseUrl);
   const runtime = createAgentRuntime(config);
   const server = createHealthServer({ checkReady: runtime.checkReady });
 
@@ -27,6 +34,27 @@ const main = async () => {
     port: config.port,
   });
 
+  const database =
+    config.filingReview &&
+    createDatabase({
+      connectionString: config.databaseUrl,
+      onPoolError: () =>
+        logger.error("An idle mandate database connection failed"),
+    });
+  const stopWorker =
+    database &&
+    startMandateWorker(
+      createMandateRepository(database.db),
+      runtime.review,
+      () => logger.error("Unable to poll for scheduled mandates")
+    );
+  const stopServices = async () => {
+    try {
+      await stopWorker?.();
+    } finally {
+      await Promise.all([database?.close(), runtime.stop()]);
+    }
+  };
   let shutdownStarted = false;
   const shutdown = () => {
     if (shutdownStarted) {
@@ -51,7 +79,7 @@ const main = async () => {
       server.closeIdleConnections();
     });
 
-    Promise.all([closeHttp, runtime.stop()])
+    Promise.all([closeHttp, stopServices()])
       .then(() => {
         clearTimeout(deadline);
         logger.info("Milo agent service stopped");

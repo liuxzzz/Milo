@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@milo/agent": "workspace:*",
+    "@milo/contracts": "workspace:*",
+    "@milo/db": "workspace:*",
     "@milo/domain": "workspace:*",
     "zod": "4.6.7"
   }

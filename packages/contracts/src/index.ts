@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+export const ledgerHoldingSchema = z.object({
+  symbol: z.string().min(1),
+  name: z.string().nullable(),
+  quantity: z.string().nullable(),
+  marketValue: z.string().nullable(),
+  currency: z.string().nullable(),
+});
+
+export const ledgerAccountSchema = z.object({
+  externalId: z.string().min(1),
+  name: z.string().min(1),
+  currency: z.string().nullable(),
+  holdings: z.array(ledgerHoldingSchema),
+  holdingsImported: z.boolean(),
+  sourceAsOf: z.string().nullable(),
+});
+
+export const ledgerAccountListSchema = z.object({
+  accounts: z.array(ledgerAccountSchema),
+  importedAt: z.iso.datetime().nullable(),
+});
+
+export type LedgerAccount = z.infer<typeof ledgerAccountSchema>;
+export type LedgerHolding = z.infer<typeof ledgerHoldingSchema>;
+export type LedgerAccountList = z.infer<typeof ledgerAccountListSchema>;
+
+export {
+  type InvestmentPreferences,
+  type InvestmentProfileSnapshot,
+  investmentPreferencesSchema,
+  investmentProfileSchema,
+  type SaveInvestmentProfile,
+  saveInvestmentProfileSchema,
+} from "./investment-profile.js";
+export {
+  type CreateFilingDecision,
+  type CreateMandate,
+  createFilingDecisionSchema,
+  createMandateSchema,
+  type FilingDecision,
+  type FilingEvidence,
+  filingDecisionResponseSchema,
+  filingDecisionSchema,
+  filingDecisionTimelineSchema,
+  filingEvidenceSchema,
+  isSecConfigured,
+  type Mandate,
+  type MandateAction,
+  mandateActionSchema,
+  mandateListSchema,
+  mandateResponseSchema,
+  mandateSchema,
+} from "./mandates.js";

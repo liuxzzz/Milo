@@ -1,0 +1,18 @@
+name: Investment workflow feedback / 投资委托反馈
+description: Describe a public filing or an investment research task you tried.
+title: "[Workflow] "
+body:
+  - type: textarea
+    id: intent
+    attributes:
+      label: What did you ask Milo to follow? / 希望跟踪什么？
+      description: A public company and research question are enough. Keep account IDs, positions, credentials and private files on your own device.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened and what would have helped? / 实际结果与期望
+      description: If a finding was incomplete, a link to the public filing and section is helpful.
+    validations:
+      required: true

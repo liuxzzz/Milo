@@ -18,6 +18,22 @@ services:
       retries: 20
     restart: unless-stopped
 
+  migrate:
+    build:
+      context: .
+      target: agent
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-milo}
+      PGUSER: ${POSTGRES_USER:-milo}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-milo_local}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: [ "node", "node_modules/@milo/db/dist/migrate.js" ]
+    restart: "no"
+
   agent-service:
     build:
       context: .
@@ -30,13 +46,14 @@ services:
       PGUSER: ${POSTGRES_USER:-milo}
       PGPASSWORD: ${POSTGRES_PASSWORD:-milo_local}
       MASTRA_SCHEMA: ${MASTRA_SCHEMA:-mastra}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: 4111
     ports:
       - "127.0.0.1:${AGENT_PORT:-4111}:4111"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
@@ -57,6 +74,19 @@ services:
       context: .
       target: web
     init: true
+    environment:
+      MILO_LOOPBACK_PUBLISHED_PORT: ${PORT:-3000}
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-milo}
+      PGUSER: ${POSTGRES_USER:-milo}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-milo_local}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+      MILO_MOBILE_ORIGIN: ${MILO_MOBILE_ORIGIN:-}
+      MILO_MOBILE_OWNER: ${MILO_MOBILE_OWNER:-}
+      MILO_LEDGER_AUTH_DIR: /home/node/ledger-auth
+    volumes:
+      - ledger_auth:/home/node/ledger-auth
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     healthcheck:
@@ -75,3 +105,4 @@ services:
 
 volumes:
   postgres_data:
+  ledger_auth:

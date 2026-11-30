@@ -1,0 +1,85 @@
+import "server-only";
+import {
+  createMandateSchema,
+  isSecConfigured,
+  mandateActionSchema,
+} from "@milo/contracts";
+import { createMandateRepository, MandateConflictError } from "@milo/db";
+import { LedgerHttpError, ledgerJson } from "../ledger-access";
+import { businessDatabase } from "./database";
+
+function repository() {
+  return createMandateRepository(businessDatabase());
+}
+
+export async function listMandates() {
+  return {
+    mandates: await repository().list(),
+    workerConfigured: isSecConfigured(process.env.SEC_USER_AGENT),
+  };
+}
+
+export async function createMandate(body: unknown) {
+  const input = createMandateSchema.safeParse(body);
+  if (!input.success) {
+    throw new LedgerHttpError(
+      400,
+      "invalid_mandate",
+      "请输入有效的公司 CIK、跟踪问题和检查频率。"
+    );
+  }
+  return { mandate: await repository().create(input.data) };
+}
+
+export async function changeMandate(id: string, body: unknown) {
+  const input = mandateActionSchema.safeParse(body);
+  if (
+    !(
+      createMandateSchema.shape.requestId.safeParse(id).success && input.success
+    )
+  ) {
+    throw new LedgerHttpError(400, "invalid_mandate", "委托编号或操作无效。");
+  }
+  const mandate = await repository().change(id, input.data.action);
+  if (!mandate) {
+    throw new LedgerHttpError(404, "mandate_missing", "找不到这项委托。");
+  }
+  return { mandate };
+}
+
+export async function readMandateBody(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    // biome-ignore lint/style/useErrorCause: Request content can include private financial information.
+    throw new LedgerHttpError(
+      400,
+      "invalid_json",
+      "请使用有效的 JSON 提交委托。"
+    );
+  }
+}
+
+export function mandateErrorResponse(error: unknown) {
+  if (error instanceof LedgerHttpError) {
+    return ledgerJson(
+      { error: { code: error.code, message: error.message } },
+      error.status
+    );
+  }
+  if (error instanceof MandateConflictError) {
+    return ledgerJson(
+      { error: { code: "mandate_conflict", message: error.message } },
+      409
+    );
+  }
+  return ledgerJson(
+    {
+      error: {
+        code: "storage_unavailable",
+        message: "无法访问本机委托，请确认数据库服务已启动并完成迁移。",
+      },
+    },
+    503
+  );
+}

@@ -10,8 +10,10 @@ instead of silently accepting a changed server contract.
 The service that owns a connector must call `disconnect()` during shutdown.
 Mastra process hooks are disabled so connectors cannot take over the service's
 signal handlers. Authentication and server transport are passed through the
-explicit `servers` configuration. There is no configured ledger connection yet.
+explicit `servers` configuration.
 
-The allowlist restricts tools exposed by this wrapper. Tool names and server
+The standalone `@milo/connectors/ledger` entry uses the MCP client SDK directly. It reads the official investment ledger directory and current stock/fund positions, returning a complete snapshot for the Web service. Financial values remain decimal strings; source time and currency may be unknown. A failed account read prevents publishing an incomplete snapshot.
+
+The allowlist restricts tools exposed by the Mastra wrapper. Tool names and server
 annotations alone do not establish that an operation is read-only; verify actual
 ledger capabilities before registering tools in a business workflow.

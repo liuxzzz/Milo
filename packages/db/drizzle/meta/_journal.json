@@ -1,5 +1,41 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795063549313,
+      "tag": "0000_ledger_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795063947015,
+      "tag": "0001_ledger_account_holdings",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796009612538,
+      "tag": "0002_investment_mandates",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796010079094,
+      "tag": "0003_investment_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796010454085,
+      "tag": "0004_filing_decisions",
+      "breakpoints": true
+    }
+  ]
 }

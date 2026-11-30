@@ -1,6 +1,9 @@
-import { WorkspaceShell } from "@/components/workspace-shell";
-import { workspaceViews } from "@/lib/workspace";
+import { AssistantWorkspace } from "@/components/assistant-ui/assistant-workspace";
 
-export default function OverviewPage() {
-  return <WorkspaceShell view={workspaceViews[0]} />;
+export default function HomePage() {
+  return (
+    <main className="flex h-dvh min-w-0 flex-col">
+      <AssistantWorkspace />
+    </main>
+  );
 }

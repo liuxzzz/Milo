@@ -1,18 +1,24 @@
 import { Mastra } from "@mastra/core/mastra";
 import { PostgresStore } from "@mastra/pg";
 import { Pool } from "pg";
-import { agents } from "./agents/index.js";
+import { createResearchAgent } from "./agents/index.js";
 import { tools } from "./tools/index.js";
-import { workflows } from "./workflows/index.js";
+import {
+  createWorkflows,
+  type FilingReviewInput,
+  type FilingReviewOptions,
+} from "./workflows/index.js";
 
 export interface AgentRuntimeOptions {
   databaseUrl: string;
+  filingReview?: FilingReviewOptions;
   schemaName: string;
 }
 
 export const createAgentRuntime = ({
   databaseUrl,
   schemaName,
+  filingReview,
 }: AgentRuntimeOptions) => {
   const pool = new Pool({
     application_name: "milo-agent-service",
@@ -29,6 +35,14 @@ export const createAgentRuntime = ({
     schemaName,
   });
 
+  const researcher = filingReview?.model
+    ? createResearchAgent(filingReview.model)
+    : undefined;
+  const agents: Record<
+    string,
+    ReturnType<typeof createResearchAgent>
+  > = researcher ? { filingResearcher: researcher } : {};
+  const workflows = createWorkflows(filingReview, researcher);
   const mastra = new Mastra({ agents, tools, workflows, storage });
 
   // Handle idle-client errors without exposing connection strings in our logs.
@@ -80,7 +94,22 @@ export const createAgentRuntime = ({
     return stopPromise;
   };
 
-  return { mastra, storage, start, checkReady, stop };
+  const review = async (input: FilingReviewInput, signal: AbortSignal) => {
+    const run = await mastra.getWorkflow("filingReview").createRun();
+    signal.throwIfAborted();
+    const cancel = () => run.abortController.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const outcome = await run.start({ inputData: input });
+      if (outcome.status !== "success") {
+        throw new Error("SEC filing review did not complete");
+      }
+      return outcome.result;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  };
+  return { mastra, storage, start, checkReady, stop, review };
 };
 
 export type AgentRuntime = ReturnType<typeof createAgentRuntime>;

@@ -1,0 +1,310 @@
+"use client";
+
+import {
+  type CreateMandate,
+  type Mandate,
+  type MandateAction,
+  mandateListSchema,
+  mandateResponseSchema,
+} from "@milo/contracts";
+import { ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { MandateCard } from "@/components/mandate-card";
+import { MandateForm } from "@/components/mandate-form";
+import { Button } from "@/components/ui/button";
+
+async function requestJson(
+  url: string,
+  options: RequestInit
+): Promise<unknown> {
+  const response = await fetch(url, { ...options, cache: "no-store" });
+  const data: unknown = await response.json();
+  if (response.ok) {
+    return data;
+  }
+  if (
+    data &&
+    typeof data === "object" &&
+    "error" in data &&
+    data.error &&
+    typeof data.error === "object" &&
+    "message" in data.error &&
+    typeof data.error.message === "string"
+  ) {
+    throw new Error(data.error.message);
+  }
+  throw new Error("暂时无法访问委托，请重试。");
+}
+
+function FilingExample() {
+  return (
+    <details className="border-border my-3 rounded-lg border px-4">
+      <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium focus-visible:outline-2">
+        查看一份公开财报样例
+      </summary>
+      <div className="border-border grid gap-2 border-t pt-3 pb-2 text-sm leading-6">
+        <p className="text-muted-foreground">历史样例 · 台积电 2025 年度报告</p>
+        <h2 className="text-base font-medium">库存有在下降吗？</h2>
+        <p>
+          2024 年末库存为 287,868.8 百万新台币，2025 年末为 288,109.5
+          百万新台币，同比增长约 0.08%。产成品减少，在制品增加。
+        </p>
+        <p>
+          这两期余额反映了期末库存。判断周转是否改善，还需核对销售成本与平均库存。
+        </p>
+        <a
+          className="inline-flex min-h-11 items-center gap-1.5 underline underline-offset-4"
+          href="https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm"
+          rel="noreferrer"
+          target="_blank"
+        >
+          Form 20-F · 附注 13 · 第 F-35 页{" "}
+          <ExternalLink aria-hidden="true" className="size-3.5" />
+        </a>
+      </div>
+    </details>
+  );
+}
+
+interface Feedback {
+  key: string;
+  message: string;
+}
+
+export function MandateWorkspace() {
+  const [mandates, setMandates] = useState<Mandate[] | null>(null);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState<string | null>("list");
+  const [error, setError] = useState<Feedback | null>(null);
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
+
+  const perform = useCallback(
+    async (key: string, operation: (signal: AbortSignal) => Promise<void>) => {
+      if (active.current) {
+        return;
+      }
+      const controller = new AbortController();
+      active.current = controller;
+      setBusy(key);
+      setError(null);
+      setNotice("");
+      try {
+        await operation(controller.signal);
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          const message =
+            cause instanceof Error &&
+            !(cause instanceof SyntaxError || cause instanceof TypeError)
+              ? cause.message
+              : "未能连接到 Milo，请检查连接后重试。";
+          setError({ key, message });
+        }
+      } finally {
+        if (active.current === controller) {
+          active.current = null;
+          setBusy(null);
+        }
+      }
+    },
+    []
+  );
+
+  const refresh = useCallback(
+    () =>
+      perform("list", async (signal) => {
+        const body = await requestJson("/api/mandates", { signal });
+        const parsed = mandateListSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new Error("委托列表格式异常，请刷新重试。");
+        }
+        if (!signal.aborted) {
+          setMandates(parsed.data.mandates);
+          setConfigured(parsed.data.workerConfigured);
+        }
+      }),
+    [perform]
+  );
+
+  useEffect(() => {
+    refresh();
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (editing) {
+      return;
+    }
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
+    const refreshRestoredPage = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        refreshOnReturn();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    window.addEventListener("pageshow", refreshRestoredPage);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+      window.removeEventListener("pageshow", refreshRestoredPage);
+    };
+  }, [editing, refresh]);
+
+  const toggleForm = useCallback(() => {
+    setEditing((open) => !open);
+    setError(null);
+  }, []);
+  const dismissForm = useCallback(() => {
+    setEditing(false);
+    requestAnimationFrame(() => createButton.current?.focus());
+  }, []);
+
+  const save = useCallback(
+    async (draft: CreateMandate) => {
+      await perform("create", async (signal) => {
+        const body = await requestJson("/api/mandates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(draft),
+          signal,
+        });
+        const parsed = mandateResponseSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new Error("保存结果暂不能确认，请重试。");
+        }
+        if (signal.aborted) {
+          return;
+        }
+        const { mandate } = parsed.data;
+        setMandates((current) => [
+          mandate,
+          ...(current ?? []).filter((item) => item.id !== mandate.id),
+        ]);
+        setNotice("委托已保存。");
+        dismissForm();
+      });
+    },
+    [perform, dismissForm]
+  );
+
+  const change = useCallback(
+    async (id: string, action: MandateAction) => {
+      await perform(id, async (signal) => {
+        const body = await requestJson(`/api/mandates/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+          signal,
+        });
+        const parsed = mandateResponseSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new Error("操作结果暂不能确认，请刷新查看。");
+        }
+        if (signal.aborted) {
+          return;
+        }
+        setMandates((current) =>
+          (current ?? []).map((item) =>
+            item.id === id ? parsed.data.mandate : item
+          )
+        );
+        const notices = {
+          pause: "委托已暂停。",
+          resume: "委托已恢复。",
+          stop: "委托已结束。",
+        };
+        setNotice(notices[action]);
+      });
+    },
+    [perform]
+  );
+
+  return (
+    <section aria-labelledby="mandates-heading" className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1
+          className="text-[clamp(1.75rem,4vw,2.5rem)] leading-tight font-medium tracking-tight"
+          id="mandates-heading"
+        >
+          跟踪委托
+        </h1>
+        <Button
+          aria-controls="mandate-form"
+          aria-expanded={editing}
+          className="min-h-12"
+          disabled={busy !== null}
+          onClick={toggleForm}
+          ref={createButton}
+          type="button"
+        >
+          <Plus
+            aria-hidden="true"
+            className={editing ? "rotate-45" : undefined}
+          />
+          {editing ? "取消新建" : "新建委托"}
+        </Button>
+      </div>
+      <div className="mt-4 empty:hidden" id="mandate-form">
+        {editing ? (
+          <MandateForm
+            error={error?.key === "create" ? error.message : null}
+            onCancel={dismissForm}
+            onCreate={save}
+            pending={busy}
+          />
+        ) : null}
+      </div>
+      {configured === false && (
+        <p className="text-muted-foreground border-border my-4 border-l-2 pl-3 text-sm leading-6">
+          可先保存委托。请在主机配置 SEC_USER_AGENT 并启动 Agent
+          服务，才能自动检查新披露。
+        </p>
+      )}
+      {mandates?.length === 0 && (
+        <p className="text-muted-foreground mt-4 text-base leading-7">
+          还没有跟踪委托。选一家公司，交代 Milo 在后续披露里帮你核对什么。
+        </p>
+      )}
+      {(mandates === null || mandates.length === 0) && <FilingExample />}
+      <div className="mt-4 grid gap-5 empty:hidden">
+        {mandates?.map((mandate) => (
+          <MandateCard
+            busy={busy !== null}
+            error={error?.key === mandate.id ? error.message : null}
+            key={mandate.id}
+            mandate={mandate}
+            onAction={change}
+          />
+        ))}
+      </div>
+      {error?.key === "list" && (
+        <p className="text-destructive mt-3 text-sm" role="alert">
+          {error.message}
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button
+          className="text-muted-foreground min-h-11 px-2"
+          disabled={busy !== null}
+          onClick={refresh}
+          type="button"
+          variant="ghost"
+        >
+          <RefreshCw aria-hidden="true" />
+          {busy === "list" ? "正在读取委托…" : "刷新委托"}
+        </Button>
+        <span aria-live="polite" className="text-muted-foreground text-sm">
+          {notice}
+        </span>
+      </div>
+    </section>
+  );
+}

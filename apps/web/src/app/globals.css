@@ -106,3 +106,18 @@
     animation-iteration-count: 1;
   }
 }
+
+.milo-workspace {
+  padding-block: max(1.25rem, env(safe-area-inset-top))
+    max(3rem, env(safe-area-inset-bottom));
+  padding-inline: max(1.25rem, env(safe-area-inset-left))
+    max(1.25rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 40rem) {
+  .milo-workspace {
+    padding-block-start: max(3rem, env(safe-area-inset-top));
+    padding-inline: max(2rem, env(safe-area-inset-left))
+      max(2rem, env(safe-area-inset-right));
+  }
+}

@@ -6,9 +6,17 @@ const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nextConfig: NextConfig = {
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],
+  logging: { incomingRequests: { ignore: [/^\/api\/ledger\/callback/u] } },
   output: "standalone",
   outputFileTracingRoot: workspaceRoot,
   poweredByHeader: false,
+  redirects() {
+    return Promise.resolve(
+      ["/chat", "/research", "/theses", "/reviews", "/settings"].map(
+        (source) => ({ source, destination: "/", permanent: true })
+      )
+    );
+  },
   turbopack: {
     root: workspaceRoot,
   },

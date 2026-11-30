@@ -1,23 +1,74 @@
+import { existsSync } from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import * as schema from "./schema.js";
 
+export {
+  listFilingDecisions,
+  recordFilingDecision,
+} from "./filing-decisions.js";
+export {
+  readInvestmentProfile,
+  saveInvestmentProfile,
+} from "./investment-profile.js";
+export {
+  createLedgerRepository,
+  type ImportedLedgerAccount,
+} from "./ledger-repository.js";
+export {
+  createMandateRepository,
+  MandateConflictError,
+} from "./mandate-repository.js";
 export { miloSchema } from "./schema.js";
 
-export interface DatabaseOptions {
-  connectionString: string;
+export type DatabaseOptions = {
   maxConnections?: number;
   onPoolError?: (error: Error) => void;
+} & (
+  | { connectionString: string; fromPgEnvironment?: false }
+  | { connectionString?: never; fromPgEnvironment: true }
+);
+
+export function assertLocalDatabaseTarget(connectionString?: string) {
+  const connection = connectionString === undefined ? {} : { connectionString };
+  // Resolve with the driver so a query-string or environment host override
+  // cannot make the actual destination differ from the one we check.
+  let host: string;
+  try {
+    ({ host } = new Client(connection));
+  } catch {
+    // biome-ignore lint/style/useErrorCause: driver errors can contain a connection URL.
+    throw new Error("Invalid local PostgreSQL configuration.");
+  }
+  const localContainer =
+    host === "postgres" &&
+    process.env.PGHOST === "postgres" &&
+    existsSync("/.dockerenv");
+  if (
+    !(
+      ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host) ||
+      host.startsWith("/") ||
+      localContainer
+    )
+  ) {
+    throw new Error("Milo requires a local PostgreSQL connection.");
+  }
+  return host;
 }
 
 /** Create one instance per service and close it during graceful shutdown. */
 export function createDatabase(options: DatabaseOptions) {
-  if (!options.connectionString.trim()) {
+  if (!(options.fromPgEnvironment || options.connectionString?.trim())) {
     throw new Error("A database connection string is required.");
   }
 
+  const connection = options.fromPgEnvironment
+    ? {}
+    : { connectionString: options.connectionString };
+  const host = assertLocalDatabaseTarget(connection.connectionString);
   const pool = new Pool({
-    connectionString: options.connectionString,
+    ...connection,
+    host,
     max: options.maxConnections ?? 5,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30_000,

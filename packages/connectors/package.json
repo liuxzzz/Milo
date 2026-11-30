@@ -7,19 +7,30 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./ledger": {
+      "types": "./dist/ledger.d.ts",
+      "import": "./dist/ledger.js"
+    },
+    "./sec": {
+      "types": "./dist/sec.d.ts",
+      "import": "./dist/sec.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format esm --dts --clean",
-    "dev": "tsup src/index.ts --format esm --dts --watch",
+    "build": "tsup src/index.ts src/ledger.ts src/sec.ts --format esm --dts --clean",
+    "dev": "tsup src/index.ts src/ledger.ts src/sec.ts --format esm --dts --watch",
+    "test": "node --import tsx --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@mastra/core": "1.83.0",
     "@mastra/mcp": "2.9.0",
+    "@milo/contracts": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
     "zod": "4.6.7"
   }
 }

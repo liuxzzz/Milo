@@ -14,7 +14,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
-  BookOpen,
+  ChevronDown,
   CircleAlert,
 } from "lucide-react";
 import {
@@ -23,7 +23,11 @@ import {
   useCallback,
   useId,
   useRef,
+  useState,
 } from "react";
+import { InvestmentProfile } from "@/components/investment-profile";
+import { LedgerHoldings } from "@/components/ledger-holdings";
+import { MandateWorkspace } from "@/components/mandate-workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -39,60 +43,6 @@ const suggestedQuestions = [
 
 function preventSubmission(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
-}
-
-function ThreadWelcome({
-  onSelectQuestion,
-}: {
-  onSelectQuestion: (question: string) => void;
-}) {
-  const selectQuestion = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      onSelectQuestion(event.currentTarget.value);
-    },
-    [onSelectQuestion]
-  );
-
-  return (
-    <div className="flex flex-1 flex-col justify-center py-12 sm:py-16">
-      <div className="border-border bg-secondary mb-7 flex size-12 items-center justify-center rounded-xl border">
-        <BookOpen aria-hidden="true" className="size-5" strokeWidth={1.5} />
-      </div>
-      <p className="text-muted-foreground mb-4 font-mono text-xs tracking-[0.14em]">
-        MILO / INVESTMENT COMPANION
-      </p>
-      <h1 className="max-w-xl text-2xl leading-relaxed font-medium tracking-tight text-balance sm:text-3xl">
-        你好，今天想聊什么投资问题？
-      </h1>
-      <p className="text-muted-foreground mt-4 max-w-lg text-sm leading-7 sm:text-base">
-        关于公司、行业，或长期投资的思考。
-        <br />
-        先写下你的问题，为下一次研究理清思路。
-      </p>
-      <div className="mt-9 grid gap-2">
-        <p className="text-muted-foreground mb-1 text-xs">
-          选择一个问题，填入草稿
-        </p>
-        {suggestedQuestions.map((question) => (
-          <Button
-            className="hover:border-border h-auto min-h-12 justify-between gap-4 rounded-lg border border-transparent px-3 py-3 text-left text-sm leading-6 font-normal whitespace-normal"
-            key={question}
-            onClick={selectQuestion}
-            type="button"
-            value={question}
-            variant="ghost"
-          >
-            <span>{question}</span>
-            <ArrowUpRight
-              aria-hidden="true"
-              className="text-muted-foreground size-4"
-              strokeWidth={1.5}
-            />
-          </Button>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 function MarkdownText() {
@@ -188,99 +138,166 @@ function AssistantMessage() {
   );
 }
 
-export function MiloThread({ className }: { className?: string }) {
+function QuestionComposer() {
   const aui = useAui();
-  const isEmpty = useAuiState((state) => state.thread.isEmpty);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const inputId = useId();
   const descriptionId = useId();
+  const suggestionsId = useId();
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const toggleSuggestions = useCallback(
+    () => setShowSuggestions((shown) => !shown),
+    []
+  );
 
   const prepareQuestion = useCallback(
-    (question: string) => {
-      aui.composer.setText(question);
+    (event: MouseEvent<HTMLButtonElement>) => {
+      aui.composer.setText(event.currentTarget.value);
+      setShowSuggestions(false);
       inputRef.current?.focus();
     },
     [aui]
   );
 
   return (
-    <ThreadPrimitive.Root
-      className={cn("flex min-h-0 flex-1 flex-col", className)}
+    <ComposerPrimitive.Root
+      className="border-input bg-background focus-within:border-ring rounded-2xl border p-3 transition-colors sm:p-4"
+      onSubmit={preventSubmission}
     >
-      <ThreadPrimitive.Viewport
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1"
-        turnAnchor="top"
-      >
-        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
-          {isEmpty && <ThreadWelcome onSelectQuestion={prepareQuestion} />}
-          <ThreadPrimitive.Messages>
-            {({ message }) => {
-              if (message.role === "user") {
-                return <UserMessage />;
-              }
-              if (message.role === "assistant") {
-                return <AssistantMessage />;
-              }
-              return null;
-            }}
-          </ThreadPrimitive.Messages>
-          {!isEmpty && (
-            <div className="flex justify-center py-3">
-              <ThreadPrimitive.ScrollToBottom asChild>
-                <Button className="min-h-11" type="button" variant="outline">
-                  <ArrowDown aria-hidden="true" className="size-4" />
-                  回到最新消息
-                </Button>
-              </ThreadPrimitive.ScrollToBottom>
-            </div>
-          )}
-        </div>
-      </ThreadPrimitive.Viewport>
-
-      <div className="mx-auto w-full max-w-3xl shrink-0 pt-5 pb-5 sm:pb-7">
-        <label
-          className="text-muted-foreground mb-3 block text-xs"
-          htmlFor={inputId}
+      <label className="sr-only" htmlFor={inputId}>
+        你的投资问题
+      </label>
+      <ComposerPrimitive.Input
+        addAttachmentOnPaste={false}
+        aria-describedby={descriptionId}
+        className="placeholder:text-muted-foreground block max-h-48 min-h-20 w-full resize-none bg-transparent px-2 py-2 text-base leading-7 outline-none"
+        id={inputId}
+        placeholder="写下你想研究的公司、行业或持仓…"
+        ref={inputRef}
+        rows={2}
+        submitMode="none"
+      />
+      <div className="mt-3 flex items-center gap-2">
+        <Button
+          aria-controls={suggestionsId}
+          aria-expanded={showSuggestions}
+          className="text-muted-foreground min-h-11 px-2 font-normal"
+          onClick={toggleSuggestions}
+          type="button"
+          variant="ghost"
         >
-          你的问题草稿
-        </label>
-        <ComposerPrimitive.Root
-          className="border-input bg-background focus-within:border-ring focus-within:ring-ring rounded-2xl border p-3 focus-within:ring-1"
-          onSubmit={preventSubmission}
-        >
-          <ComposerPrimitive.Input
-            addAttachmentOnPaste={false}
-            aria-describedby={descriptionId}
-            className="placeholder:text-muted-foreground max-h-48 min-h-20 w-full resize-none bg-transparent px-2 py-2 text-base leading-7 outline-none"
-            id={inputId}
-            placeholder="写下你想研究的公司、行业或投资问题…"
-            ref={inputRef}
-            rows={2}
-            submitMode="none"
+          示例问题
+          <ChevronDown
+            aria-hidden="true"
+            className={cn("size-4", showSuggestions && "rotate-180")}
           />
-          <div className="flex items-center justify-between gap-3 pt-2">
-            <span className="text-muted-foreground px-2 text-xs">
-              聊天服务尚未开放
-            </span>
-            <ComposerPrimitive.Send asChild disabled>
-              <Button
-                aria-label="发送暂不可用"
-                className="size-11"
-                disabled
-                size="icon"
-              >
-                <ArrowUp aria-hidden="true" className="size-4" />
-              </Button>
-            </ComposerPrimitive.Send>
-          </div>
-        </ComposerPrimitive.Root>
-        <p
-          className="text-muted-foreground mt-3 text-xs leading-5"
+        </Button>
+        <span
+          className="text-muted-foreground ml-auto text-right text-xs leading-5"
           id={descriptionId}
         >
-          现在可以编辑草稿，暂不发送。草稿仅保留在当前页面，刷新或离开后会丢失。
-        </p>
+          对话暂未开放，草稿仅在本页保留
+        </span>
+        <ComposerPrimitive.Send asChild disabled>
+          <Button
+            aria-label="发送暂不可用"
+            className="size-11 rounded-full"
+            disabled
+            size="icon"
+          >
+            <ArrowUp aria-hidden="true" className="size-5" />
+          </Button>
+        </ComposerPrimitive.Send>
       </div>
+      <div
+        className="mt-3 border-t pt-2"
+        hidden={!showSuggestions}
+        id={suggestionsId}
+      >
+        {suggestedQuestions.map((question) => (
+          <Button
+            className="text-muted-foreground h-auto min-h-11 w-full justify-between gap-4 px-2 text-left font-normal whitespace-normal"
+            key={question}
+            onClick={prepareQuestion}
+            type="button"
+            value={question}
+            variant="ghost"
+          >
+            {question}
+            <ArrowUpRight aria-hidden="true" className="size-4" />
+          </Button>
+        ))}
+      </div>
+    </ComposerPrimitive.Root>
+  );
+}
+
+export function MiloThread() {
+  const isEmpty = useAuiState((state) => state.thread.isEmpty);
+
+  return (
+    <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
+      <ThreadPrimitive.Viewport
+        autoScroll={!isEmpty}
+        className="min-h-0 flex-1 overflow-y-auto"
+        scrollToBottomOnInitialize={false}
+      >
+        <div className="milo-workspace mx-auto w-full max-w-3xl">
+          <header className="border-border mb-7 flex items-center gap-3 border-b pb-5 sm:mb-10">
+            <span
+              aria-hidden="true"
+              className="border-foreground grid size-9 shrink-0 place-items-center rounded-lg border text-xl leading-none font-medium tracking-tight"
+            >
+              m.
+            </span>
+            <span className="text-xl font-medium tracking-tight">Milo</span>
+            <span className="text-muted-foreground ml-auto text-sm">
+              个人投资 Agent
+            </span>
+          </header>
+          <MandateWorkspace />
+          <InvestmentProfile />
+          <section
+            aria-label="投资记账本"
+            className="border-border mt-8 border-t pt-6 sm:mt-10"
+          >
+            <h2 className="mb-3 text-xl font-medium tracking-tight">
+              我的持仓
+            </h2>
+            <LedgerHoldings />
+          </section>
+          <section
+            aria-label="投资问题草稿"
+            className="border-border mt-8 border-t pt-6 sm:mt-10"
+          >
+            <h2 className="mb-3 text-xl font-medium tracking-tight">
+              问题草稿
+            </h2>
+            <ThreadPrimitive.Messages>
+              {({ message }) => {
+                if (message.role === "user") {
+                  return <UserMessage />;
+                }
+                if (message.role === "assistant") {
+                  return <AssistantMessage />;
+                }
+                return null;
+              }}
+            </ThreadPrimitive.Messages>
+            {!isEmpty && (
+              <div className="flex justify-center py-3">
+                <ThreadPrimitive.ScrollToBottom asChild>
+                  <Button className="min-h-11" type="button" variant="outline">
+                    <ArrowDown aria-hidden="true" className="size-4" />
+                    回到最新消息
+                  </Button>
+                </ThreadPrimitive.ScrollToBottom>
+              </div>
+            )}
+            <QuestionComposer />
+          </section>
+        </div>
+      </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
   );
 }

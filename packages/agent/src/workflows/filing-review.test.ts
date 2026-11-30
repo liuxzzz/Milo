@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Mastra } from "@mastra/core/mastra";
+import type { SecFiling } from "@milo/connectors/sec";
+import {
+  createResearchAgent,
+  guardedOllamaFetch,
+  researchEvidence,
+} from "../agents/index.js";
+import { explainFiling } from "./filing-metrics.js";
+import { createFilingReview, filingsToReview } from "./index.js";
+import { selectDefaultMetrics } from "./metric-selector.js";
+
+const amountChange = /增加 20 USD/u;
+const otherFilingValue = /980/u;
+const missingHistory = /超出/u;
+const marginChange = /增加 10 个百分点/u;
+const unavailable = /缺少/u;
+const readOriginal = /需阅读原文/u;
+const cik = "0000000123";
+const question = "是否需要调整我的私人存货判断？";
+const filing = {
+  accession: "0000000123-25-000001",
+  filedOn: "2025-03-15",
+  form: "20-F",
+  reportDate: "2024-12-31",
+  title: "Fixture Corp · 20-F",
+  url: "https://www.sec.gov/Archives/edgar/data/123/000000012325000001/0000000123-25-000001-index.htm",
+} satisfies SecFiling;
+const row = (end: string, val: number, start?: string) => ({
+  accn: filing.accession,
+  end,
+  val,
+  start,
+});
+const facts = {
+  "ifrs-full": {
+    Inventories: {
+      units: {
+        USD: [
+          row("2024-12-31", 120),
+          row("2023-12-31", 100),
+          { ...row("2025-12-31", 980), accn: "later-filing" },
+        ],
+      },
+    },
+    GrossProfit: {
+      units: {
+        USD: [
+          row("2024-12-31", 30, "2024-01-01"),
+          row("2023-12-31", 20, "2023-01-01"),
+        ],
+      },
+    },
+    Revenue: {
+      units: {
+        USD: [
+          row("2024-12-31", 100, "2024-01-01"),
+          row("2023-12-31", 100, "2023-01-01"),
+        ],
+      },
+    },
+  },
+};
+
+test("a real Mastra workflow selects evidence with a verifiable same-filing comparison", async () => {
+  const calls: string[] = [];
+  const filingReview = createFilingReview({
+    listFilings: (issuer) => {
+      calls.push(issuer);
+      return Promise.resolve([filing]);
+    },
+    companyFacts: (issuer) => {
+      calls.push(issuer);
+      return Promise.resolve(facts);
+    },
+  });
+  const mastra = new Mastra({ workflows: { filingReview }, logger: false });
+  try {
+    const run = await mastra.getWorkflow("filingReview").createRun();
+    const outcome = await run.start({
+      inputData: { cik, question, latestAccession: null },
+    });
+    assert.ok(outcome.status === "success");
+    const [evidence] = outcome.result.findings;
+    assert.equal(evidence?.url, filing.url);
+    assert.match(evidence?.summary ?? "", amountChange);
+    assert.doesNotMatch(evidence?.summary ?? "", otherFilingValue);
+    assert.deepEqual(calls, [cik, cik]);
+    const next = await filingReview.createRun();
+    const unchanged = await next.start({
+      inputData: { cik, question, latestAccession: filing.accession },
+    });
+    assert.ok(unchanged.status === "success");
+    assert.deepEqual(unchanged.result.findings, []);
+    assert.deepEqual(calls, [cik, cik, cik]);
+  } finally {
+    await mastra.shutdown();
+  }
+});
+
+test("a foreign issuer's latest notice starts alongside its periodic financial baseline", () => {
+  const notice = { ...filing, form: "6-K", accession: "0000000123-25-000002" };
+  const directory = [notice, filing];
+  assert.deepEqual(filingsToReview(directory, null).filings, [filing, notice]);
+  assert.deepEqual(filingsToReview(directory, notice.accession).filings, []);
+});
+
+test("catch-up is chronological, bounded, and warns about an expired cursor", () => {
+  const directory = Array.from({ length: 12 }, (_, n) => ({
+    ...filing,
+    accession: String(12 - n),
+  }));
+  const batch = filingsToReview(directory, "1");
+  assert.deepEqual(
+    batch.filings.map(({ accession }) => accession),
+    ["2", "3", "4", "5", "6", "7", "8", "9"]
+  );
+  assert.equal(batch.hasMore, true);
+  assert.match(filingsToReview(directory, "old").note, missingHistory);
+});
+
+test("gross margin uses matched periods and currency units; unsupported facts stay inconclusive", () => {
+  assert.match(explainFiling(["grossMargin"], filing, facts), marginChange);
+  assert.match(explainFiling(["grossMargin"], filing, {}), unavailable);
+  assert.match(explainFiling([], filing, facts), readOriginal);
+});
+
+test("private requests never reach a cloud-enabled or unidentified Ollama server", async () => {
+  const seen: string[] = [];
+  const request: typeof fetch = (url) => {
+    seen.push(String(url));
+    return Promise.resolve(Response.json({ cloud: { disabled: false } }));
+  };
+  const guarded = guardedOllamaFetch(request);
+  await assert.rejects(
+    guarded("http://127.0.0.1:11434/v1/chat/completions", {
+      body: question,
+      method: "POST",
+    })
+  );
+  await assert.rejects(
+    guarded("https://example.org/chat", { body: question, method: "POST" })
+  );
+  assert.deepEqual(seen, ["http://127.0.0.1:11434/api/status"]);
+});
+
+test("owner criteria guide delegated questions and never override an explicit mandate", () => {
+  const investmentProfile = {
+    horizon: "5 years",
+    criteria: "核对营业收入和存货",
+  };
+  assert.deepEqual(
+    selectDefaultMetrics("按我的投资原则看看这期财报", investmentProfile),
+    ["inventory", "revenue"]
+  );
+  assert.deepEqual(selectDefaultMetrics("只看毛利率", investmentProfile), [
+    "grossMargin",
+  ]);
+});
+
+const localModel = process.env.MILO_TEST_OLLAMA_MODEL;
+test("local Ollama performs a real evidence lookup and cites the inspected result", {
+  skip: localModel
+    ? false
+    : "Set MILO_TEST_OLLAMA_MODEL to an installed local tool-capable model.",
+}, async () => {
+  assert.ok(localModel);
+  const agent = createResearchAgent(localModel);
+  const inspected: string[] = [];
+  const evidence = await researchEvidence(
+    agent,
+    {
+      question:
+        "Use reported gross margin to review the issuer's profitability.",
+    },
+    (metrics) => {
+      inspected.push(...metrics);
+      return metrics.map((metric) => ({
+        id: `F1-${metric}`,
+        statement: explainFiling([metric], filing, facts),
+      }));
+    },
+    new AbortController().signal
+  );
+  assert.ok(inspected.includes("grossMargin"));
+  assert.ok(
+    evidence.some(
+      (item) =>
+        item.id === "F1-grossMargin" &&
+        item.statement.includes("增加 10 个百分点")
+    )
+  );
+});

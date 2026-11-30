@@ -22,6 +22,20 @@ await Promise.all(
   })
 );
 
+const mandates = await fetch(new URL("/api/mandates", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(
+  mandates.status,
+  200,
+  "Local owner could not open the mandates API"
+);
+const snapshot = await mandates.json();
+assert.ok(
+  Array.isArray(snapshot.mandates) &&
+    typeof snapshot.workerConfigured === "boolean",
+  "Unexpected response from the mandates API"
+);
 process.stdout.write(
-  "Foundation smoke checks passed. Business workflows and external integrations are not tested.\n"
+  "PASS Local owner access and investment mandate storage\n"
 );
