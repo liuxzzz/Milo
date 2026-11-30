@@ -50,6 +50,13 @@
       "when": 1796012569411,
       "tag": "0006_decision_follow_up",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796020550193,
+      "tag": "0007_issuer_thesis_revisions",
+      "breakpoints": true
     }
   ]
 }

@@ -3,13 +3,15 @@
 import type { Mandate, MandateAction, ReviewContext } from "@milo/contracts";
 import { issuerName } from "@milo/domain";
 import { ExternalLink } from "lucide-react";
-import { useCallback, useState } from "react";
+import { type MouseEvent, useCallback, useState } from "react";
 import {
   FilingDecisions,
   FollowUpReview,
   filingPublisher,
   MandateDecisionHistory,
 } from "@/components/filing-decisions";
+import type { OpenIssuerThesis } from "@/components/issuer-picker";
+import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
 
 const stateLabels = { active: "已启用", paused: "已暂停", stopped: "已结束" };
@@ -26,9 +28,16 @@ interface CardProps {
   error: string | null;
   mandate: Mandate;
   onAction: (id: string, action: MandateAction) => Promise<void>;
+  onThesis: OpenIssuerThesis;
 }
 
-export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
+export function MandateCard({
+  busy,
+  error,
+  mandate,
+  onAction,
+  onThesis,
+}: CardProps) {
   const [revision, setRevision] = useState(0);
   const [savedContext, setSavedContext] = useState<ReviewContext | null>(null);
   const onDecisionSaved = useCallback((context: ReviewContext) => {
@@ -56,6 +65,14 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
     []
   );
   const label = issuerName(mandate);
+  const viewThesis = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) =>
+      onThesis(
+        { source: mandate.source, issuerId: mandate.issuerId },
+        event.currentTarget
+      ),
+    [onThesis, mandate.source, mandate.issuerId]
+  );
   const followUpLabel =
     mandate.status === "active" ? "下次披露还会核对" : "已确认的复查问题";
   return (
@@ -121,6 +138,7 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
                   查看{filingPublisher(item)}原文
                   <ExternalLink aria-hidden="true" className="size-3.5" />
                 </a>
+                <FilingThesis thesis={item.thesisAtReview} />
                 <FollowUpReview filing={item} />
                 <FilingDecisions
                   filing={item}
@@ -138,6 +156,14 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
           </p>
         )}
       </div>
+      <Button
+        className="min-h-11 px-2"
+        onClick={viewThesis}
+        type="button"
+        variant="link"
+      >
+        查看公司投资理由
+      </Button>
       <MandateDecisionHistory mandateId={mandate.id} revision={revision} />
       {mandate.status !== "stopped" && (
         <div className="mt-2">

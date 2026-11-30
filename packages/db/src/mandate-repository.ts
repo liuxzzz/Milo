@@ -30,6 +30,10 @@ import {
 } from "./decision-context.js";
 import type { createDatabase } from "./index.js";
 import { readInvestmentProfile } from "./investment-profile.js";
+import {
+  readIssuerThesisIdForPublication,
+  toIssuerThesis,
+} from "./issuer-thesis.js";
 import { filingDecisions, mandateFindings, mandates } from "./schema.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
@@ -65,6 +69,7 @@ async function readMandates(
         columns: { evidence: true, followUpSummary: true },
         with: {
           priorDecision: decisionContextSelection,
+          thesisAtReview: true,
           decisions: {
             columns: {
               id: true,
@@ -93,10 +98,19 @@ async function readMandates(
     nextCheckAt: row.nextCheckAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     findings: row.findings.map(
-      ({ evidence, decisions: judgments, priorDecision, followUpSummary }) => {
+      ({
+        evidence,
+        decisions: judgments,
+        priorDecision,
+        followUpSummary,
+        thesisAtReview,
+      }) => {
         const [latest] = judgments;
         return {
           ...evidence,
+          thesisAtReview: thesisAtReview
+            ? toIssuerThesis(thesisAtReview)
+            : null,
           priorDecision: decisionContext(priorDecision),
           followUpSummary,
           latestDecision: latest
@@ -321,11 +335,16 @@ export function createMandateRepository(database: Database) {
           const review = mandate.leasedDecisionId
             ? await readDecisionContext(tx, id, mandate.leasedDecisionId)
             : null;
+          const thesisRevisionId = await readIssuerThesisIdForPublication(tx, {
+            source: mandate.source,
+            issuerId: mandate.issuerId,
+          });
           await tx
             .insert(mandateFindings)
             .values(
               evidence.map((item) => ({
                 ...publicationContext(item, review, summaries),
+                thesisRevisionId,
                 mandateId: id,
                 accession: item.accession,
                 filedOn: item.filedOn,

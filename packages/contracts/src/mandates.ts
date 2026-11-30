@@ -1,13 +1,8 @@
 import { z } from "zod";
+import { secCik as cik, issuerThesisSchema } from "./issuer-thesis.js";
 
 const cadence = z.enum(["daily", "weekly"]);
 const status = z.enum(["active", "paused", "stopped"]);
-const cik = z
-  .string()
-  .trim()
-  .regex(/^\d{1,10}$/u)
-  .refine((value) => Number(value) > 0)
-  .transform((value) => value.padStart(10, "0"));
 const secArchive =
   /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/[\w./%-]+$/u;
 export const filingSourceSchema = z.enum(["sec", "smic"]);
@@ -135,6 +130,7 @@ export const filingFollowUpSchema = z.strictObject({
 });
 export type FilingFollowUp = z.infer<typeof filingFollowUpSchema>;
 const findingContext = {
+  thesisAtReview: issuerThesisSchema.nullable().default(null),
   priorDecision: reviewContextSchema.nullable().default(null),
   followUpSummary: followUpSummary.nullable().default(null),
 };

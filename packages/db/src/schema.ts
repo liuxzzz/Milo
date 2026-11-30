@@ -14,11 +14,13 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgSchema,
   primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -90,6 +92,38 @@ export const mandates = miloSchema.table(
   ]
 );
 
+// This journal belongs to the single local owner, independently of any mandate or holding.
+export const issuerThesisRevisions = miloSchema.table(
+  "issuer_thesis_revisions",
+  {
+    id: uuid("id").primaryKey(),
+    source: text("source").$type<FilingSource>().notNull(),
+    issuerId: text("issuer_id").notNull(),
+    revision: integer("revision").notNull(),
+    rationale: text("rationale").notNull(),
+    reviewQuestion: text("review_question").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (row) => [
+    unique("issuer_thesis_version").on(row.source, row.issuerId, row.revision),
+    check(
+      "issuer_thesis_key",
+      sql`(${row.source} = 'sec' and ${row.issuerId} ~ '^[0-9]{10}$' and ${row.issuerId} <> '0000000000') or (${row.source} = 'smic' and ${row.issuerId} = '688981')`
+    ),
+    check("issuer_thesis_positive_revision", sql`${row.revision} > 0`),
+    check(
+      "issuer_thesis_rationale_length",
+      sql`char_length(${row.rationale}) between 1 and 2000`
+    ),
+    check(
+      "issuer_thesis_question_length",
+      sql`char_length(${row.reviewQuestion}) <= 1000`
+    ),
+  ]
+);
+
 export const mandateFindings = miloSchema.table(
   "mandate_findings",
   {
@@ -102,6 +136,9 @@ export const mandateFindings = miloSchema.table(
       (): AnyPgColumn => filingDecisions.id
     ),
     followUpSummary: text("follow_up_summary"),
+    thesisRevisionId: uuid("thesis_revision_id").references(
+      () => issuerThesisRevisions.id
+    ),
     evidence: jsonb("evidence").$type<StoredFilingEvidence>().notNull(),
   },
   (row) => [
@@ -166,6 +203,11 @@ export const mandateRelations = relations(mandates, ({ many }) => ({
 }));
 export const findingRelations = relations(mandateFindings, ({ one, many }) => ({
   decisions: many(filingDecisions, { relationName: "findingDecisions" }),
+  thesisAtReview: one(issuerThesisRevisions, {
+    relationName: "thesisAtReview",
+    fields: [mandateFindings.thesisRevisionId],
+    references: [issuerThesisRevisions.id],
+  }),
   priorDecision: one(filingDecisions, {
     relationName: "previousDecision",
     fields: [mandateFindings.priorDecisionId],

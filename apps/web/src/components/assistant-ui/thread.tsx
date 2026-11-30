@@ -26,12 +26,17 @@ import {
   useState,
 } from "react";
 import { InvestmentProfile } from "@/components/investment-profile";
+import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import { LedgerHoldings } from "@/components/ledger-holdings";
-import type { StartHoldingMandate } from "@/components/mandate-form";
+import type { StartMandate } from "@/components/mandate-form";
 import {
   MandateWorkspace,
   type MandateWorkspaceHandle,
 } from "@/components/mandate-workspace";
+import {
+  ThesisWorkspace,
+  type ThesisWorkspaceHandle,
+} from "@/components/thesis-workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -239,8 +244,12 @@ function QuestionComposer() {
 export function MiloThread() {
   const isEmpty = useAuiState((state) => state.thread.isEmpty);
   const mandates = useRef<MandateWorkspaceHandle | null>(null);
-  const trackHolding = useCallback<StartHoldingMandate>((holding, button) => {
-    mandates.current?.startFromHolding(holding, button);
+  const theses = useRef<ThesisWorkspaceHandle | null>(null);
+  const openThesis = useCallback<OpenIssuerThesis>((issuer, button) => {
+    theses.current?.open(issuer, button);
+  }, []);
+  const startMandate = useCallback<StartMandate>((context, button) => {
+    mandates.current?.start(context, button);
   }, []);
 
   return (
@@ -263,7 +272,8 @@ export function MiloThread() {
               个人投资 Agent
             </span>
           </header>
-          <MandateWorkspace ref={mandates} />
+          <MandateWorkspace onThesis={openThesis} ref={mandates} />
+          <ThesisWorkspace onTrack={startMandate} ref={theses} />
           <InvestmentProfile />
           <section
             aria-label="投资记账本"
@@ -272,7 +282,7 @@ export function MiloThread() {
             <h2 className="mb-3 text-xl font-medium tracking-tight">
               我的持仓
             </h2>
-            <LedgerHoldings onTrack={trackHolding} />
+            <LedgerHoldings onThesis={openThesis} onTrack={startMandate} />
           </section>
           <section
             aria-label="投资问题草稿"

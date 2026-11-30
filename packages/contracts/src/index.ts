@@ -35,6 +35,20 @@ export {
   saveInvestmentProfileSchema,
 } from "./investment-profile.js";
 export {
+  type IssuerKey,
+  type IssuerThesis,
+  type IssuerThesisDirectory,
+  type IssuerThesisHistory,
+  issuerKeySchema,
+  issuerThesisDirectoryCursorSchema,
+  issuerThesisDirectorySchema,
+  issuerThesisHistorySchema,
+  issuerThesisResponseSchema,
+  issuerThesisSchema,
+  type SaveIssuerThesis,
+  saveIssuerThesisSchema,
+} from "./issuer-thesis.js";
+export {
   type CreateFilingDecision,
   type CreateMandate,
   createFilingDecisionSchema,

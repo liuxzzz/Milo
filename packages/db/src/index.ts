@@ -12,6 +12,14 @@ export {
   saveInvestmentProfile,
 } from "./investment-profile.js";
 export {
+  IssuerThesisConflictError,
+  listIssuerThesisHistory,
+  listThesisIssuers,
+  readIssuerThesis,
+  readIssuerThesisIdForPublication,
+  saveIssuerThesis,
+} from "./issuer-thesis.js";
+export {
   createLedgerRepository,
   type ImportedLedgerAccount,
 } from "./ledger-repository.js";

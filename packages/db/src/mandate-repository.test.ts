@@ -10,7 +10,7 @@ import {
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
 } from "@milo/contracts";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import {
   createDatabase,
   createMandateRepository,
@@ -19,11 +19,20 @@ import {
   readInvestmentProfile,
   recordFilingDecision,
   saveInvestmentProfile,
+  saveIssuerThesis,
 } from "./index.js";
-import { investmentProfiles, mandates } from "./schema.js";
+import {
+  investmentProfiles,
+  issuerThesisRevisions,
+  mandates,
+} from "./schema.js";
 import { migrateTestDatabase } from "./test-migrations.js";
 
-const noPriorReview = { priorDecision: null, followUpSummary: null };
+const noPriorReview = {
+  priorDecision: null,
+  followUpSummary: null,
+  thesisAtReview: null,
+};
 const connectionString = process.env.MILO_TEST_DATABASE_URL;
 test("mandate persistence, work claims and publication on PostgreSQL", {
   skip: connectionString
@@ -551,6 +560,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       }
       const publication = {
         ...after,
+        thesisAtReview: null,
         priorDecision: research.reviewContext,
         followUpSummary: followUp.summary,
       };
@@ -565,6 +575,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         published.findings.find((f) => f.accession === unaddressed.accession),
         {
           ...unaddressed,
+          thesisAtReview: null,
           priorDecision: research.reviewContext,
           followUpSummary: null,
           latestDecision: null,
@@ -622,6 +633,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         closed?.findings.find((f) => f.accession === newest.accession),
         {
           ...newest,
+          thesisAtReview: null,
           priorDecision: last.reviewContext,
           followUpSummary: null,
           latestDecision: null,
@@ -633,6 +645,91 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         filing: publication,
       });
       assert.equal((await read()).nextCheckAt, null);
+    }
+  );
+
+  await t.test(
+    "filings retain the investor's confirmed issuer thesis from publication, including on replay",
+    async (context) => {
+      const key = { source: "sec" as const, issuerId: "0000887766" };
+      const mandateId = randomUUID();
+      const revisions: string[] = [];
+      context.after(async () => {
+        await database.db.delete(mandates).where(eq(mandates.id, mandateId));
+        if (revisions.length > 0) {
+          await database.db
+            .delete(issuerThesisRevisions)
+            .where(inArray(issuerThesisRevisions.id, revisions));
+        }
+      });
+      const writeThesis = async (
+        expectedRevision: number,
+        rationale: string
+      ) => {
+        const thesis = await saveIssuerThesis(database.db, key, {
+          requestId: randomUUID(),
+          expectedRevision,
+          rationale,
+          reviewQuestion: "How did gross margin change?",
+        });
+        revisions.push(thesis.id);
+        return thesis;
+      };
+      const initial = await writeThesis(
+        0,
+        "An investor's first written thesis."
+      );
+      await repo.create({
+        ...key,
+        requestId: mandateId,
+        cadence: "weekly",
+        question: initial.reviewQuestion,
+      });
+      const firstClaim = await repo.claimDue(["sec"]);
+      assert.equal(firstClaim?.id, mandateId);
+      assert.ok(firstClaim);
+      const initialFiling = {
+        ...evidence,
+        accession: "0000887766-26-000001",
+        url: "https://www.sec.gov/Archives/edgar/data/887766/000088776626000001/results.htm",
+      };
+      await repo.completeCheck(
+        mandateId,
+        firstClaim.lease,
+        [initialFiling],
+        true
+      );
+      const nextClaim = await repo.claimDue(["sec"]);
+      assert.ok(nextClaim);
+      assert.equal(nextClaim.id, mandateId);
+      // The original rationale stays private even when a reviewed question is delegated.
+      assert.ok(!JSON.stringify(nextClaim).includes(initial.rationale));
+      const revised = await writeThesis(
+        1,
+        "Updated after reading the first report."
+      );
+      const nextFiling = {
+        ...initialFiling,
+        accession: "0000887766-26-000002",
+        url: "https://www.sec.gov/Archives/edgar/data/887766/000088776626000002/results.htm",
+      };
+      await repo.completeCheck(mandateId, nextClaim.lease, [
+        initialFiling,
+        nextFiling,
+      ]);
+      const mandate = (await repo.list()).find((item) => item.id === mandateId);
+      assert.deepEqual(
+        mandate?.findings.map((item) => item.thesisAtReview),
+        [revised, initial]
+      );
+      await recordFilingDecision(
+        database.db,
+        mandateId,
+        initialFiling.accession,
+        { requestId: randomUUID(), assessment: "revisit" }
+      );
+      const history = await listFilingDecisions(database.db, mandateId, null);
+      assert.deepEqual(history?.entries[0]?.filing.thesisAtReview, initial);
     }
   );
 });

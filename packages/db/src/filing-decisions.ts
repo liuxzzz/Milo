@@ -10,6 +10,7 @@ import {
   readDecisionContext,
 } from "./decision-context.js";
 import type { createDatabase } from "./index.js";
+import { toIssuerThesis } from "./issuer-thesis.js";
 import { MandateConflictError } from "./mandate-repository.js";
 import { filingDecisions, mandateFindings, mandates } from "./schema.js";
 
@@ -143,7 +144,7 @@ export async function listFilingDecisions(
     with: {
       filing: {
         columns: { evidence: true, followUpSummary: true },
-        with: { priorDecision: decisionContextSelection },
+        with: { priorDecision: decisionContextSelection, thesisAtReview: true },
       },
     },
     orderBy: [desc(filingDecisions.sequence)],
@@ -155,6 +156,9 @@ export async function listFilingDecisions(
       decision: toDecision(row),
       filing: {
         ...row.filing.evidence,
+        thesisAtReview: row.filing.thesisAtReview
+          ? toIssuerThesis(row.filing.thesisAtReview)
+          : null,
         priorDecision: decisionContext(row.filing.priorDecision),
         followUpSummary: row.filing.followUpSummary,
       },

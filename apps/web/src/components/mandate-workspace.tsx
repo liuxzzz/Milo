@@ -17,11 +17,12 @@ import {
   useRef,
   useState,
 } from "react";
+import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import { MandateCard } from "@/components/mandate-card";
 import {
-  type HoldingMandateContext,
+  type MandateContext,
   MandateForm,
-  type StartHoldingMandate,
+  type StartMandate,
 } from "@/components/mandate-form";
 import { Button } from "@/components/ui/button";
 
@@ -156,13 +157,15 @@ interface Feedback {
 }
 
 export interface MandateWorkspaceHandle {
-  startFromHolding: StartHoldingMandate;
+  start: StartMandate;
 }
 
 export function MandateWorkspace({
   ref,
+  onThesis,
 }: {
   ref: Ref<MandateWorkspaceHandle>;
+  onThesis: OpenIssuerThesis;
 }) {
   const [mandates, setMandates] = useState<Mandate[] | null>(null);
   const [enabledSources, setEnabledSources] = useState<
@@ -174,7 +177,7 @@ export function MandateWorkspace({
   const [error, setError] = useState<Feedback | null>(null);
   const [notice, setNotice] = useState("");
   const [editor, setEditor] = useState<{
-    holding: HoldingMandateContext | null;
+    context: MandateContext | null;
     trigger: HTMLButtonElement;
   } | null>(null);
   const editing = editor !== null;
@@ -292,11 +295,11 @@ export function MandateWorkspace({
   }, [editing, refresh]);
 
   const openForm = useCallback(
-    (holding: HoldingMandateContext | null, trigger: HTMLButtonElement) => {
+    (context: MandateContext | null, trigger: HTMLButtonElement) => {
       if (editor) {
         setExistingDraft(editor.trigger !== trigger);
       } else {
-        setEditor({ holding, trigger });
+        setEditor({ context, trigger });
         setExistingDraft(false);
         setError(null);
       }
@@ -305,7 +308,7 @@ export function MandateWorkspace({
     [editor]
   );
 
-  useImperativeHandle(ref, () => ({ startFromHolding: openForm }), [openForm]);
+  useImperativeHandle(ref, () => ({ start: openForm }), [openForm]);
 
   const dismissForm = useCallback(() => {
     setEditor(null);
@@ -419,9 +422,9 @@ export function MandateWorkspace({
       <div className="mt-4 empty:hidden" id="mandate-form">
         {editor ? (
           <MandateForm
+            context={editor.context}
             error={error?.key === "create" ? error.message : null}
             existingDraft={existingDraft}
-            holding={editor.holding}
             onCancel={dismissForm}
             onCreate={save}
             pending={busy}
@@ -453,6 +456,7 @@ export function MandateWorkspace({
             key={mandate.id}
             mandate={mandate}
             onAction={change}
+            onThesis={onThesis}
           />
         ))}
       </div>

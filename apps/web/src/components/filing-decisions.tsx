@@ -11,6 +11,7 @@ import {
 } from "@milo/contracts";
 import type { ChangeEvent, FormEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
 
 const choices: Record<FilingDecision["assessment"], string> = {
@@ -417,10 +418,9 @@ export function FilingDecisions({
   );
 }
 
-interface TimelineEntry {
-  decision: FilingDecision;
-  filing: StoredFilingEvidence;
-}
+type TimelineEntry = ReturnType<
+  typeof filingDecisionTimelineSchema.parse
+>["entries"][number];
 interface HistoryProps {
   mandateId: string;
   revision: number;
@@ -513,6 +513,7 @@ export function MandateDecisionHistory({ mandateId, revision }: HistoryProps) {
         <ol className="divide-border divide-y">
           {page?.entries.map(({ decision, filing }) => (
             <li className="py-3" key={decision.id}>
+              <FilingThesis thesis={filing.thesisAtReview} />
               <DecisionText decision={decision} />
               <a
                 className="text-muted-foreground inline-flex min-h-11 items-center text-sm wrap-anywhere underline underline-offset-4"

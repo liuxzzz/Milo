@@ -15,7 +15,8 @@ import {
   useRef,
   useState,
 } from "react";
-import type { StartHoldingMandate } from "@/components/mandate-form";
+import type { OpenIssuerThesis } from "@/components/issuer-picker";
+import type { StartMandate } from "@/components/mandate-form";
 import { PortfolioBreakdown } from "@/components/portfolio-breakdown";
 import { Button } from "@/components/ui/button";
 
@@ -89,23 +90,34 @@ function HoldingRow({
   account,
   holding,
   onTrack,
+  onThesis,
 }: {
   account: LedgerAccount;
   holding: LedgerAccount["holdings"][number];
-  onTrack: StartHoldingMandate;
+  onTrack: StartMandate;
+  onThesis: OpenIssuerThesis;
 }) {
+  const issuer = matchHoldingIssuer(account, holding);
+  const viewThesis = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      if (issuer) {
+        onThesis(issuer, event.currentTarget);
+      }
+    },
+    [issuer, onThesis]
+  );
   const start = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       onTrack(
         {
           name: holding.name,
           symbol: holding.symbol,
-          issuer: matchHoldingIssuer(account, holding),
+          issuer,
         },
         event.currentTarget
       );
     },
-    [account, holding, onTrack]
+    [issuer, holding, onTrack]
   );
 
   return (
@@ -124,6 +136,17 @@ function HoldingRow({
         >
           发起跟踪
         </Button>
+        {issuer ? (
+          <Button
+            aria-label={`查看${issuer.name}的投资理由`}
+            className="block h-auto min-h-11 max-w-full px-1 text-left whitespace-normal underline underline-offset-4"
+            onClick={viewThesis}
+            type="button"
+            variant="link"
+          >
+            投资理由
+          </Button>
+        ) : null}
       </th>
       <td className="px-1 py-3 text-right wrap-anywhere tabular-nums">
         {holding.quantity ?? "—"}
@@ -141,9 +164,11 @@ function HoldingRow({
 function AccountHoldings({
   account,
   onTrack,
+  onThesis,
 }: {
   account: LedgerAccount;
-  onTrack: StartHoldingMandate;
+  onTrack: StartMandate;
+  onThesis: OpenIssuerThesis;
 }) {
   if (!account.holdingsImported) {
     return <p className="pb-4 text-sm">持仓尚未导入。请从账本同步当前持仓。</p>;
@@ -181,6 +206,7 @@ function AccountHoldings({
                   holding.name,
                   holding.currency,
                 ])}
+                onThesis={onThesis}
                 onTrack={onTrack}
               />
             ))}
@@ -194,9 +220,11 @@ function AccountHoldings({
 function GroupedHoldings({
   data,
   onTrack,
+  onThesis,
 }: {
   data: LedgerAccountList;
-  onTrack: StartHoldingMandate;
+  onTrack: StartMandate;
+  onThesis: OpenIssuerThesis;
 }) {
   if (data.accounts.length === 0) {
     return (
@@ -229,7 +257,11 @@ function GroupedHoldings({
                 : "待导入持仓"}
             </span>
           </summary>
-          <AccountHoldings account={account} onTrack={onTrack} />
+          <AccountHoldings
+            account={account}
+            onThesis={onThesis}
+            onTrack={onTrack}
+          />
         </details>
       ))}
     </div>
@@ -276,7 +308,13 @@ function LedgerFeedback({
   ) : null;
 }
 
-export function LedgerHoldings({ onTrack }: { onTrack: StartHoldingMandate }) {
+export function LedgerHoldings({
+  onTrack,
+  onThesis,
+}: {
+  onTrack: StartMandate;
+  onThesis: OpenIssuerThesis;
+}) {
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
   const [canAuthorize, setCanAuthorize] = useState(false);
@@ -446,7 +484,13 @@ export function LedgerHoldings({ onTrack }: { onTrack: StartHoldingMandate }) {
       />
       {hasSnapshot ? (
         <div className="mt-2" hidden={!expanded} id={detailsId}>
-          {expanded ? <GroupedHoldings data={data} onTrack={onTrack} /> : null}
+          {expanded ? (
+            <GroupedHoldings
+              data={data}
+              onThesis={onThesis}
+              onTrack={onTrack}
+            />
+          ) : null}
         </div>
       ) : null}
     </section>
