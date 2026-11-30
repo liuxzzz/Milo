@@ -1,9 +1,10 @@
 import type {
   FilingDecision,
-  FilingEvidence,
+  FilingSource,
   InvestmentPreferences,
   LedgerHolding,
   Mandate,
+  StoredFilingEvidence,
 } from "@milo/contracts";
 import { relations, sql } from "drizzle-orm";
 import {
@@ -53,7 +54,8 @@ export const mandates = miloSchema.table(
   "investment_mandates",
   {
     id: uuid("id").primaryKey(),
-    cik: text("cik").notNull(),
+    issuerId: text("issuer_id").notNull(),
+    source: text("source").$type<FilingSource>().notNull().default("sec"),
     question: text("question").notNull(),
     cadence: text("cadence").$type<Mandate["cadence"]>().notNull(),
     status: text("status")
@@ -75,6 +77,10 @@ export const mandates = miloSchema.table(
   (row) => [
     index("mandate_due").on(row.status, row.nextCheckAt),
     check(
+      "mandate_issuer",
+      sql`(${row.source} = 'sec' and ${row.issuerId} ~ '^[0-9]{10}$') or (${row.source} = 'smic' and ${row.issuerId} = '688981')`
+    ),
+    check(
       "mandate_status",
       sql`${row.status} in ('active', 'paused', 'stopped')`
     ),
@@ -90,7 +96,7 @@ export const mandateFindings = miloSchema.table(
       .references(() => mandates.id, { onDelete: "cascade" }),
     accession: text("accession").notNull(),
     filedOn: text("filed_on").notNull(),
-    evidence: jsonb("evidence").$type<FilingEvidence>().notNull(),
+    evidence: jsonb("evidence").$type<StoredFilingEvidence>().notNull(),
   },
   (row) => [
     primaryKey({ columns: [row.mandateId, row.accession] }),

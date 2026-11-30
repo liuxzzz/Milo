@@ -4,23 +4,45 @@
 
 > An open-source personal investment agent.
 
-Give Milo a standing research question, such as “Check whether TSMC’s inventory is improving when new filings arrive.” Your computer stores the mandate, periodically checks corporate filings, and keeps evidence you can review on desktop or phone.
+Give Milo a question to revisit when a company publishes new results. For example, “Track SMIC’s gross margin and capacity utilization. How did they change from the previous quarter?” Your computer saves the mandate and the evidence. Open the source on desktop or phone, record your own assessment, and return to it when the next report arrives.
 
 ## Try your first mandate
 
-1. Start the local stack below. Pick TSMC or enter another SEC issuer’s CIK, describe what you want to track, and choose a daily or weekly check.
-2. Set `SEC_USER_AGENT` in your local `.env` to your application name and a reachable contact email, then restart the service. Your computer checks due mandates while it is running. Open a finding to inspect the source, pause tracking, or end the mandate.
-3. Optionally connect a Tonghuashun ledger on the host computer to import holdings with read-only access and review concentration by account and currency. Live acceptance with an owner's account is pending.
+Start Milo on a computer with Docker Compose. It will prepare the database and start the app.
 
-**A public example.** TSMC’s 2025 annual filing shows that year-end inventory rose about 0.08% year over year. Finished goods fell while work in process increased. Inventory turnover would give more context before drawing a conclusion. Both years' figures appear in Note 13, page F-35. [TSMC 2025 Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm)
+```bash
+docker compose up --build -d --wait
+```
 
-After installing the dependencies, run `pnpm demo:filing` to replay this historical case through the same Mastra workflow. The replay uses figures transcribed from the filing and runs without a database, ledger account, model, or SEC contact.
+1. Open the homepage, select **新建委托** (new mandate), and choose **中芯国际** (SMIC, Shanghai 688981 / Hong Kong 00981). Enter the question above and choose daily or weekly checks. SMIC’s public earnings releases are available without credentials. [Open Milo](http://localhost:3000)
+2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. Each revision stays linked to the filing.
+3. To personalize research, save your horizon and criteria under **我的投资原则**. Ask the mandate to apply your criteria, or name the indicators you want it to check. You can pause or end tracking at any time.
 
-Standing research covers SEC-reporting issuers. Findings distinguish filing leads from conclusions supported by financial figures. The free-form conversation composer supports local drafts.
+On November 30, 2026, Milo checked SMIC’s November 12 earnings release. Third-quarter gross margin rose from 25.3% to 29.9% and capacity utilization rose from 93.7% to 97.3% compared with the previous quarter. The mobile layout below shows the returned finding and its page references. [SMIC Q3 2026 earnings release (PDF)](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
 
-Save your investment horizon and research criteria, then ask a mandate to apply them. After reviewing a filing, record your own assessment and reasoning. Later revisions preserve the earlier decisions with their sources. The app interface currently uses Simplified Chinese.
+<img src="docs/media/mobile-smic-live.png" width="320" alt="Milo’s mobile layout showing the SMIC mandate, the third-quarter gross margin and utilization findings, and a link to the source PDF." />
 
-<details><summary>View the mobile filing replay</summary>
+| Source | Company and evidence | Setup |
+| --- | --- | --- |
+| SMIC investor relations | Quarterly earnings releases for SMIC. Milo checks gross margin, revenue and capacity utilization against the preceding quarter where the PDF supplies comparable figures. | Available by default. [SMIC earnings releases](https://www.smics.com/en/site/company_financialSummary) |
+| US SEC | SEC-reporting issuers such as TSMC, NVIDIA and Apple. Enter the issuer’s CIK or select a listed company. Milo checks the filing index and available XBRL figures for the question. | Set `SEC_USER_AGENT` in your local `.env` to the application name and a reachable contact email. Run `docker compose up -d` to apply the change, or restart the host-native services. |
+
+Optional read-only Tonghuashun import adds a holdings view with concentration by account and currency. Initial authorization happens on the host computer. Verification with an owner’s live ledger is pending. The app interface uses Simplified Chinese, and the free-form conversation composer supports local drafts.
+
+## Try a research workflow from the terminal
+
+After installing the development dependencies, either command runs a Mastra workflow without a ledger account, database or model.
+
+| Command | Input and output |
+| --- | --- |
+| `pnpm demo:smic` | Downloads SMIC’s current earnings release from its investor site and reads the official PDF. Prints the report date, available quarter-over-quarter figures and source URL. Requires internet access. |
+| `pnpm demo:filing` | Replays figures transcribed from TSMC’s 2025 Form 20-F. After dependencies are installed, the replay runs offline. Note 13, page F-35, reports a year-over-year inventory increase of NT$240.7 million, about 0.08%. [TSMC 2025 Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm) |
+
+For example, SMIC’s Q3 2026 release reported gross margin of 29.9%, up from 25.3% in Q2 (page 1), and utilization of 97.3%, up from 93.7% (page 5). The live command fetches the release available when you run it. [SMIC Q3 2026 earnings release](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
+
+Public sources receive requests for a company or a public document. SEC also receives the configured contact header. Milo processes holdings, research questions, investment criteria and assessments on the host. Any enabled model inference runs through the local Ollama service.
+
+<details><summary>View the TSMC filing replay on mobile</summary>
 
 ![Mobile interface displaying a historical TSMC inventory finding, its source and the investor assessment action](docs/media/mobile-filing-replay.png)
 
@@ -46,7 +68,7 @@ pnpm dev
 
 The Agent service listens on `127.0.0.1:4111` and exposes health endpoints only. The homepage handles holdings import independently of the Agent service. [Open Milo](http://localhost:3000)
 
-For a Docker-only installation, run `docker compose up --build -d --wait` from a clone. Compose prepares the database schema before starting the Web and Agent services. Use one startup mode at a time because both use the same ports.
+Local development and the Docker installation above use the same default ports. Run one mode at a time.
 
 ## On your phone
 

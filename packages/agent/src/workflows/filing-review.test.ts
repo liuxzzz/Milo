@@ -7,7 +7,7 @@ import {
   guardedOllamaFetch,
   researchEvidence,
 } from "../agents/index.js";
-import { explainFiling } from "./filing-metrics.js";
+import { explainFiling, secCatalog } from "./filing-metrics.js";
 import { createFilingReview, filingsToReview } from "./index.js";
 import { selectDefaultMetrics } from "./metric-selector.js";
 
@@ -181,7 +181,8 @@ test("local Ollama performs a real evidence lookup and cites the inspected resul
         statement: explainFiling([metric], filing, facts),
       }));
     },
-    new AbortController().signal
+    new AbortController().signal,
+    secCatalog
   );
   assert.ok(inspected.includes("grossMargin"));
   assert.ok(

@@ -1,8 +1,9 @@
 import "server-only";
 import {
   createMandateSchema,
-  isSecConfigured,
+  enabledMandateSources,
   mandateActionSchema,
+  mandateIdSchema,
 } from "@milo/contracts";
 import { createMandateRepository, MandateConflictError } from "@milo/db";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
@@ -13,9 +14,11 @@ function repository() {
 }
 
 export async function listMandates() {
+  const enabledSources = enabledMandateSources(process.env.SEC_USER_AGENT);
   return {
     mandates: await repository().list(),
-    workerConfigured: isSecConfigured(process.env.SEC_USER_AGENT),
+    workerConfigured: enabledSources.includes("sec"),
+    enabledSources,
   };
 }
 
@@ -25,7 +28,7 @@ export async function createMandate(body: unknown) {
     throw new LedgerHttpError(
       400,
       "invalid_mandate",
-      "请输入有效的公司 CIK、跟踪问题和检查频率。"
+      "请选择支持的披露公司，并填写跟踪问题和检查频率。"
     );
   }
   return { mandate: await repository().create(input.data) };
@@ -33,11 +36,7 @@ export async function createMandate(body: unknown) {
 
 export async function changeMandate(id: string, body: unknown) {
   const input = mandateActionSchema.safeParse(body);
-  if (
-    !(
-      createMandateSchema.shape.requestId.safeParse(id).success && input.success
-    )
-  ) {
+  if (!(mandateIdSchema.safeParse(id).success && input.success)) {
     throw new LedgerHttpError(400, "invalid_mandate", "委托编号或操作无效。");
   }
   const mandate = await repository().change(id, input.data.action);

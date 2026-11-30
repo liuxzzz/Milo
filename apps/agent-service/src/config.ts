@@ -86,16 +86,14 @@ export const parseServiceConfig = (environment: NodeJS.ProcessEnv) => {
   }
 
   return {
-    ...(result.data.SEC_USER_AGENT
-      ? {
-          filingReview: {
-            userAgent: result.data.SEC_USER_AGENT,
-            ...(result.data.MILO_OLLAMA_MODEL
-              ? { model: result.data.MILO_OLLAMA_MODEL }
-              : {}),
-          },
-        }
-      : {}),
+    filingReview: {
+      ...(result.data.SEC_USER_AGENT
+        ? { userAgent: result.data.SEC_USER_AGENT }
+        : {}),
+      ...(result.data.MILO_OLLAMA_MODEL
+        ? { model: result.data.MILO_OLLAMA_MODEL }
+        : {}),
+    },
     databaseUrl: result.data.DATABASE_URL,
     schemaName: result.data.MASTRA_SCHEMA,
     host: result.data.AGENT_HOST,

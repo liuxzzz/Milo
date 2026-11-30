@@ -45,7 +45,7 @@ jobs:
       - run: node scripts/smoke.mjs
       - name: Check the migrated business API
         run: |
-          curl -fsS http://127.0.0.1:3000/api/mandates | jq -e '.mandates == [] and .workerConfigured == false'
+          curl -fsS http://127.0.0.1:3000/api/mandates | jq -e '.mandates == [] and .workerConfigured == false and .enabledSources == ["smic"]'
           curl -fsS http://127.0.0.1:3000/api/investment-profile | jq -e '.profile == null'
           curl -fsS http://127.0.0.1:3000/manifest.webmanifest | jq -e '.display == "standalone"'
 

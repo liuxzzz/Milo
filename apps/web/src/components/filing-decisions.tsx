@@ -2,9 +2,9 @@
 
 import {
   type FilingDecision,
-  type FilingEvidence,
   filingDecisionResponseSchema,
   filingDecisionTimelineSchema,
+  type StoredFilingEvidence,
 } from "@milo/contracts";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -40,8 +40,14 @@ function DecisionText({ decision }: { decision: FilingDecision }) {
   );
 }
 
+export function filingPublisher(filing: StoredFilingEvidence) {
+  return "source" in filing && filing.source === "smic"
+    ? "中芯国际官网"
+    : "美国 SEC";
+}
+
 interface FilingProps {
-  filing: FilingEvidence & { latestDecision: FilingDecision | null };
+  filing: StoredFilingEvidence & { latestDecision: FilingDecision | null };
   mandateId: string;
   onSaved: () => void;
 }
@@ -92,7 +98,7 @@ export function FilingDecisions({ filing, mandateId, onSaved }: FilingProps) {
           };
         }
         const response = await fetch(
-          `/api/mandates/${mandateId}/filings/${filing.accession}/decisions`,
+          `/api/mandates/${mandateId}/filings/${encodeURIComponent(filing.accession)}/decisions`,
           {
             method: "POST",
             cache: "no-store",
@@ -156,7 +162,7 @@ export function FilingDecisions({ filing, mandateId, onSaved }: FilingProps) {
       </Button>
       <div id={`${id}-form`}>
         {editing ? (
-          <form className="mt-2" onSubmit={submit}>
+          <form className="mt-2" data-milo-decision-draft="" onSubmit={submit}>
             <fieldset className="grid min-w-0 gap-3" disabled={pending}>
               <div>
                 <label className="text-sm" htmlFor={`${id}-assessment`}>
@@ -215,7 +221,7 @@ export function FilingDecisions({ filing, mandateId, onSaved }: FilingProps) {
 
 interface TimelineEntry {
   decision: FilingDecision;
-  filing: FilingEvidence;
+  filing: StoredFilingEvidence;
 }
 interface HistoryProps {
   mandateId: string;
@@ -311,12 +317,13 @@ export function MandateDecisionHistory({ mandateId, revision }: HistoryProps) {
             <li className="py-3" key={decision.id}>
               <DecisionText decision={decision} />
               <a
-                className="text-muted-foreground inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                className="text-muted-foreground inline-flex min-h-11 items-center text-sm wrap-anywhere underline underline-offset-4"
                 href={filing.url}
                 rel="noreferrer"
                 target="_blank"
               >
-                {filing.filedOn} · {filing.form} 原文 ↗
+                {filingPublisher(filing)} · {filing.filedOn} · {filing.form} ·{" "}
+                {filing.title} ↗
               </a>
             </li>
           ))}

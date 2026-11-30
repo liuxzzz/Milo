@@ -1,0 +1,3 @@
+ALTER TABLE "milo"."investment_mandates" RENAME COLUMN "cik" TO "issuer_id";--> statement-breakpoint
+ALTER TABLE "milo"."investment_mandates" ADD COLUMN "source" text DEFAULT 'sec' NOT NULL;--> statement-breakpoint
+ALTER TABLE "milo"."investment_mandates" ADD CONSTRAINT "mandate_issuer" CHECK (("milo"."investment_mandates"."source" = 'sec' and "milo"."investment_mandates"."issuer_id" ~ '^[0-9]{10}$') or ("milo"."investment_mandates"."source" = 'smic' and "milo"."investment_mandates"."issuer_id" = '688981'));

@@ -30,8 +30,10 @@ of a portfolio with zero holdings returns `holdingsImported: true`.
 
 An investment mandate belongs to the installation's single owner. Its client-generated
 request ID makes retries safe. The worker takes a five-minute lease on a due
-mandate. Successful publication saves evidence per SEC accession and advances
-the cursor in one transaction. Each response includes the ten latest filings.
+mandate for an enabled filing source. SEC mandates use the issuer's padded
+CIK and filings' SEC accessions. SMIC uses its issuer code and quarterly
+report IDs derived from the document contents. Publishing evidence and
+advancing the source cursor happen in one transaction. Each response includes the ten latest filings.
 A failed check preserves earlier evidence and schedules another try in fifteen
 minutes. Pausing or ending a mandate invalidates its lease immediately.
 
@@ -45,7 +47,7 @@ An optional investment profile records the owner's stated horizon and research
 criteria. Each worker claim reads the then-current profile on the local system.
 Updates and clearing require the revision shown to the editor. A cleared
 profile keeps an empty revision to protect against stale saves from other devices.
-SEC queries only need the public issuer identifier.
+Public-source reads use issuer or report identifiers. Private preferences stay on the host.
 
 To run the PostgreSQL integration tests, point `MILO_TEST_DATABASE_URL` at a
 disposable local PostgreSQL database with no existing mandates or investment profile and run `pnpm --filter @milo/db test`. The tests

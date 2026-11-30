@@ -1,5 +1,6 @@
 import { Mastra } from "@mastra/core/mastra";
 import { PostgresStore } from "@mastra/pg";
+import type { StoredFilingEvidence } from "@milo/contracts";
 import { Pool } from "pg";
 import { createResearchAgent } from "./agents/index.js";
 import { tools } from "./tools/index.js";
@@ -8,6 +9,7 @@ import {
   type FilingReviewInput,
   type FilingReviewOptions,
 } from "./workflows/index.js";
+import type { SmicReviewInput } from "./workflows/smic.js";
 
 export interface AgentRuntimeOptions {
   databaseUrl: string;
@@ -94,22 +96,53 @@ export const createAgentRuntime = ({
     return stopPromise;
   };
 
-  const review = async (input: FilingReviewInput, signal: AbortSignal) => {
-    const run = await mastra.getWorkflow("filingReview").createRun();
-    signal.throwIfAborted();
-    const cancel = () => run.abortController.abort();
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      const outcome = await run.start({ inputData: input });
-      if (outcome.status !== "success") {
-        throw new Error("SEC filing review did not complete");
-      }
-      return outcome.result;
-    } finally {
-      signal.removeEventListener("abort", cancel);
+  const review = (
+    input: FilingReviewInput | SmicReviewInput,
+    signal: AbortSignal
+  ) => {
+    if ("source" in input) {
+      return executeReview(
+        () => mastra.getWorkflow("smicReview").createRun(),
+        input,
+        signal
+      );
     }
+    return executeReview(
+      () => mastra.getWorkflow("filingReview").createRun(),
+      input,
+      signal
+    );
   };
   return { mastra, storage, start, checkReady, stop, review };
 };
+
+interface ReviewRun<Input> {
+  abortController: AbortController;
+  start: (options: { inputData: Input }) => Promise<{
+    status: string;
+    result?: { findings: StoredFilingEvidence[]; hasMore: boolean };
+  }>;
+}
+
+async function executeReview<Input>(
+  createRun: () => Promise<ReviewRun<Input>>,
+  input: Input,
+  signal: AbortSignal
+) {
+  signal.throwIfAborted();
+  const run = await createRun();
+  signal.throwIfAborted();
+  const cancel = () => run.abortController.abort();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const outcome = await run.start({ inputData: input });
+    if (outcome.status !== "success" || !outcome.result) {
+      throw new Error("Filing review did not complete");
+    }
+    return outcome.result;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
 
 export type AgentRuntime = ReturnType<typeof createAgentRuntime>;

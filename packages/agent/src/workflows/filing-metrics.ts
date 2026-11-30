@@ -8,6 +8,11 @@ export const metricSchema = z.enum([
   "operatingCashFlow",
   "grossMargin",
 ]);
+export const secCatalog = {
+  schema: metricSchema,
+  description:
+    "Fetch verified XBRL evidence for inventory balances, cash balances, revenue (reported sales), operatingCashFlow (net cash from operations), or grossMargin (gross profit divided by revenue).",
+};
 export type FilingMetric = z.infer<typeof metricSchema>;
 type Facts = Record<string, Record<string, unknown>>;
 

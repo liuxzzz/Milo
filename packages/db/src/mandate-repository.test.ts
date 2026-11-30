@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import type { FilingEvidence } from "@milo/contracts";
+import {
+  createMandateSchema,
+  enabledMandateSources,
+  type FilingEvidence,
+  mandateSchema,
+  type StoredFilingEvidence,
+  storedFilingEvidenceSchema,
+} from "@milo/contracts";
 import { eq } from "drizzle-orm";
 import {
   createDatabase,
@@ -66,6 +73,113 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   await assert.rejects(
     repo.create({ ...input, question: "Different instruction" }),
     MandateConflictError
+  );
+  await t.test(
+    "issuer-native SMIC and legacy SEC mandates keep distinct sources and leases",
+    async () => {
+      const nativeId = randomUUID();
+      const nativeInput = {
+        requestId: nativeId,
+        source: "smic" as const,
+        issuerId: "688981" as const,
+        question: "核对经营利润",
+        cadence: "weekly" as const,
+      };
+      try {
+        assert.deepEqual(enabledMandateSources(undefined), ["smic"]);
+        assert.deepEqual(enabledMandateSources("Milo qa@example.com"), [
+          "sec",
+          "smic",
+        ]);
+        assert.equal(
+          createMandateSchema.safeParse({
+            ...nativeInput,
+            issuerId: "0000000001",
+          }).success,
+          false
+        );
+        const native = await repo.create(nativeInput);
+        assert.equal(native.cik, null);
+        assert.equal(native.source, "smic");
+        assert.deepEqual(
+          await repo.create({
+            requestId: id,
+            source: "sec",
+            issuerId: "320193",
+            question: input.question,
+            cadence: input.cadence,
+          }),
+          created
+        );
+        await assert.rejects(
+          repo.create({ ...nativeInput, requestId: id }),
+          MandateConflictError
+        );
+        assert.equal(await repo.claimDue([]), null);
+        const job = await repo.claimDue(["smic"]);
+        assert.ok(job);
+        assert.deepEqual(
+          [job.id, job.source, job.issuerId, job.cik],
+          [nativeId, "smic", "688981", null]
+        );
+        const filing: StoredFilingEvidence = {
+          source: "smic",
+          accession: "smic-2026q3-1111111111111111",
+          form: "季度业绩公告",
+          filedOn: "2026-11-13",
+          title: "Quarterly results",
+          url: "https://smic.cdn.shwebspace.com/uploads/example/report.pdf",
+          summary: "Synthetic statement.",
+        };
+        assert.equal(
+          storedFilingEvidenceSchema.safeParse({
+            ...filing,
+            url: "https://example.org/uploads/example/report.pdf",
+          }).success,
+          false
+        );
+        assert.equal(
+          storedFilingEvidenceSchema.safeParse({
+            ...filing,
+            url: "https://user:pw@smic.cdn.shwebspace.com/uploads/report.pdf?x=1",
+          }).success,
+          false
+        );
+        await assert.rejects(
+          repo.completeCheck(nativeId, job.lease, [
+            {
+              form: "10-Q",
+              filedOn: filing.filedOn,
+              title: "SEC report",
+              summary: "Fixture",
+              accession: "0000320193-26-000001",
+              url: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000001/index.htm",
+            },
+          ]),
+          { message: "Filing does not belong to this mandate." }
+        );
+        await repo.completeCheck(nativeId, job.lease, [filing]);
+        const decision = await recordFilingDecision(
+          database.db,
+          nativeId,
+          filing.accession,
+          { requestId: randomUUID(), assessment: "keep", note: "按原文核对" }
+        );
+        assert.ok(decision);
+        assert.deepEqual(
+          await listFilingDecisions(database.db, nativeId, null),
+          { entries: [{ filing, decision }], nextCursor: null }
+        );
+        const latest = (await repo.list()).find((m) => m.id === nativeId);
+        assert.equal(
+          mandateSchema.parse(latest).findings[0]?.latestDecision?.note,
+          decision.note
+        );
+        assert.equal(await repo.claimDue(["smic"]), null);
+      } finally {
+        await database.db.delete(mandates).where(eq(mandates.id, nativeId));
+      }
+    }
   );
   const first = await repo.claimDue();
   assert.ok(first);
@@ -154,7 +268,14 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   assert.ok(!(a && b));
   assert.equal(next.latestAccession, evidence.accession);
   await repo.change(id, "resume");
-  const newer = { ...evidence, accession: "0000320193-26-000002" };
+  function secFixture(accession: string) {
+    return {
+      ...evidence,
+      accession,
+      url: `https://www.sec.gov/Archives/edgar/data/320193/${accession.replaceAll("-", "")}/example.htm`,
+    };
+  }
+  const newer = secFixture("0000320193-26-000002");
   assert.equal(await repo.completeCheck(id, next.lease, [newer], true), true);
   const catchup = await repo.claimDue();
   assert.ok(catchup);
@@ -246,10 +367,9 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       await repo.change(id, "resume");
       const job = await repo.claimDue();
       assert.ok(job);
-      const later = Array.from({ length: 10 }, (_, i) => ({
-        ...evidence,
-        accession: `0000320193-26-${String(i + 10).padStart(6, "0")}`,
-      }));
+      const later = Array.from({ length: 10 }, (_, i) =>
+        secFixture(`0000320193-26-${String(i + 10).padStart(6, "0")}`)
+      );
       await repo.completeCheck(id, job.lease, later);
       const [capped] = await repo.list();
       assert.equal(capped?.findings.length, 10);

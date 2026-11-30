@@ -69,3 +69,11 @@ test("invalid ports fail before the server opens a listener", () => {
     );
   }
 });
+
+test("local research options remain available when SEC access is disabled", () => {
+  const config = parseServiceConfig({
+    DATABASE_URL: databaseUrl,
+    MILO_OLLAMA_MODEL: "local-model",
+  });
+  assert.deepEqual(config.filingReview, { model: "local-model" });
+});

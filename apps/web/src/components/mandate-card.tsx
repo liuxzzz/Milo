@@ -5,6 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { useCallback, useState } from "react";
 import {
   FilingDecisions,
+  filingPublisher,
   MandateDecisionHistory,
 } from "@/components/filing-decisions";
 import { issuerName } from "@/components/mandate-form";
@@ -46,7 +47,7 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
     () => setConfirming((previous) => !previous),
     []
   );
-  const label = issuerName(mandate.cik) ?? `CIK ${mandate.cik}`;
+  const label = issuerName(mandate);
   return (
     <article className="border-border min-w-0 border-t pt-5">
       <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
@@ -88,7 +89,7 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
             {mandate.findings.map((item, index) => (
               <details className="py-1" key={item.accession} open={index === 0}>
                 <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium wrap-anywhere focus-visible:outline-2">
-                  <time dateTime={item.filedOn}>{item.filedOn}</time> ·{" "}
+                  发布于 <time dateTime={item.filedOn}>{item.filedOn}</time> ·{" "}
                   {item.form} · {item.title}
                 </summary>
                 <p className="text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
@@ -101,7 +102,7 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
                   rel="noreferrer"
                   target="_blank"
                 >
-                  查看 SEC 披露原文
+                  查看{filingPublisher(item)}原文
                   <ExternalLink aria-hidden="true" className="size-3.5" />
                 </a>
                 <FilingDecisions

@@ -1,6 +1,17 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentRuntime } from "@milo/agent";
+import type { FilingSource } from "@milo/contracts";
 import type { createMandateRepository } from "@milo/db";
+
+function reviewIssuer(source: FilingSource, issuerId: string) {
+  if (source === "sec") {
+    return { cik: issuerId };
+  }
+  if (issuerId !== "688981") {
+    throw new Error("Unsupported SMIC issuer identifier");
+  }
+  return { source, issuerId } as const;
+}
 
 type Mandates = Pick<
   ReturnType<typeof createMandateRepository>,
@@ -10,17 +21,18 @@ type Mandates = Pick<
 export async function checkNextMandate(
   repository: Mandates,
   review: AgentRuntime["review"],
+  sources: readonly FilingSource[],
   signal: AbortSignal
 ) {
   signal.throwIfAborted();
-  const claim = await repository.claimDue();
+  const claim = await repository.claimDue(sources);
   if (!claim) {
     return false;
   }
   try {
     const { findings, hasMore } = await review(
       {
-        cik: claim.cik,
+        ...reviewIssuer(claim.source, claim.issuerId),
         question: claim.question,
         latestAccession: claim.latestAccession,
         investmentProfile: claim.investmentProfile,
@@ -39,6 +51,7 @@ export async function checkNextMandate(
 export function startMandateWorker(
   repository: Mandates,
   review: AgentRuntime["review"],
+  sources: readonly FilingSource[],
   onFailure: () => void
 ) {
   const controller = new AbortController();
@@ -48,7 +61,12 @@ export function startMandateWorker(
       let interval = 10_000;
       try {
         // biome-ignore lint/performance/noAwaitInLoops: Keep one leased review in flight per worker.
-        const processed = await checkNextMandate(repository, review, signal);
+        const processed = await checkNextMandate(
+          repository,
+          review,
+          sources,
+          signal
+        );
         if (processed) {
           interval = 500;
         }

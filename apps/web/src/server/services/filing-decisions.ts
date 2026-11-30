@@ -1,7 +1,7 @@
 import "server-only";
 import {
   createFilingDecisionSchema,
-  filingEvidenceSchema,
+  filingIdentifierSchema,
 } from "@milo/contracts";
 import { listFilingDecisions, recordFilingDecision } from "@milo/db";
 import { LedgerHttpError } from "../ledger-access";
@@ -22,12 +22,7 @@ export async function addFilingDecision(
 ) {
   validateId(id);
   const input = createFilingDecisionSchema.safeParse(body);
-  if (
-    !(
-      filingEvidenceSchema.shape.accession.safeParse(accession).success &&
-      input.success
-    )
-  ) {
+  if (!(filingIdentifierSchema.safeParse(accession).success && input.success)) {
     throw new LedgerHttpError(
       400,
       "invalid_decision",

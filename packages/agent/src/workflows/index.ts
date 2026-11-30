@@ -6,8 +6,9 @@ import {
 } from "@milo/contracts";
 import { z } from "zod";
 import { type createResearchAgent, researchEvidence } from "../agents/index.js";
-import { explainFiling } from "./filing-metrics.js";
+import { explainFiling, secCatalog } from "./filing-metrics.js";
 import { selectDefaultMetrics, usesOwnerCriteria } from "./metric-selector.js";
+import { createSmicReview } from "./smic.js";
 
 const reviewInput = z.object({
   cik: z.string().regex(/^\d{10}$/u),
@@ -124,7 +125,8 @@ export function createFilingReview(
                 : null,
             },
             lookup,
-            abortSignal
+            abortSignal,
+            secCatalog
           );
         } catch {
           abortSignal.throwIfAborted();
@@ -177,12 +179,17 @@ export function createFilingReview(
 
 export interface FilingReviewOptions {
   model?: string;
-  userAgent: string;
+  userAgent?: string;
 }
 export function createWorkflows(
   options?: FilingReviewOptions,
   agent?: ReturnType<typeof createResearchAgent>
 ) {
-  const client = options && createSecClient(options.userAgent);
-  return { filingReview: createFilingReview(client, agent) };
+  const client = options?.userAgent
+    ? createSecClient(options.userAgent)
+    : undefined;
+  return {
+    filingReview: createFilingReview(client, agent),
+    smicReview: createSmicReview(undefined, agent),
+  };
 }

@@ -22,13 +22,24 @@ pnpm db:migrate
 pnpm dev
 ```
 
-需要观察一次离线研究时，可以在安装依赖后运行 `pnpm demo:filing`。回放读取公开年报转录样本，不会写入个人工作区。
+## 调试披露来源
+
+安装依赖后，以下两个命令可以分别验证来源接入和离线计算。它们运行独立的 Mastra 工作流，输出到当前终端，不会创建委托或向个人业务库写入结果。
+
+| 命令 | 输入 | 验证范围 |
+| --- | --- | --- |
+| `pnpm demo:smic` | 中芯国际官网的季度业绩目录和官方 PDF，执行时联网读取 | 发现公告、核对发行人及报告期间、从原文识别指标和页码。源站不可用、格式有变或指标证据不足会影响结果。 |
+| `pnpm demo:filing` | 项目内从台积电 FY2025 年报附注 13 转录的数据 | 相同 SEC 研究工作流对固定输入复算两期余额差，依赖安装后可以断网运行。验证实时 SEC 数据需要另配联系信息并运行委托。 |
+
+`GET /api/mandates` 返回 `enabledSources` 供界面展示已配置的来源。默认是 `["smic"]`，格式有效的 `SEC_USER_AGENT` 会将 `sec` 加入其中。`workerConfigured` 沿用旧版接口含义，只反映 SEC 联系信息是否已配置。服务健康由 `/health/live`、`/health/ready` 检查，单条委托的检查结果和失败状态由业务表记录。CI 的默认启动检查对应 `workerConfigured: false` 和 `enabledSources: ["smic"]`。
+
+公开请求仅包含资料源所需的信息。SMIC 路径读取发行人官网目录、对应年份和公告文件。SEC 路径用公开 CIK 查询申报及财务数据，按要求发送 `SEC_USER_AGENT`。资料源能看到正常 HTTPS 请求的网络信息。用户的研究问题、投资原则、持仓和判断不会放入这些请求或发给云模型。已授权的同花顺连接单独处理本人账本读取所需的凭据和账本标识。
 
 ## 配置
 
 | 配置项 | 作用 |
 | --- | --- |
-| `SEC_USER_AGENT` | 研究服务查询 SEC 披露使用的应用名称和运营者联系邮箱。配置有效并重启服务后，开始检查到期委托。 |
+| `SEC_USER_AGENT` | 访问 SEC 的应用名称和运营者联系邮箱。留空时后台仍可领取中芯国际委托。设置后重建容器环境或重启原生服务，后台可领取两种来源的到期委托。 |
 | `DATABASE_URL` | 原生开发模式的本机 PostgreSQL 地址。修改主机 PostgreSQL 端口时，一并调整连接串。 |
 | `POSTGRES_DB`、`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_PORT` | Compose 的初始数据库、账户和端口。已创建数据卷的账户信息由 PostgreSQL 管理。 |
 | `MASTRA_SCHEMA` | Mastra 自己的运行数据，默认使用 `mastra`。Milo 的业务表使用 `milo`，迁移账本使用 `milo_migrations`。 |
@@ -46,9 +57,11 @@ pnpm dev
 | `apps/web` | Next.js 页面、所有者访问控制、账本只读授权、委托和判断 API。 |
 | `apps/agent-service` | 进程健康检查、到期委托领取、退出处理。 |
 | `packages/agent` | Mastra 工作流、财报数据的选取、可选的本机模型工具调用。 |
-| `packages/connectors` | SEC 公开披露及同花顺投资记账本只读连接器。 |
+| `packages/connectors` | SEC 申报及 XBRL 数据、中芯国际官网季度业绩 PDF、同花顺投资记账本只读连接器。 |
 | `packages/domain`、`packages/contracts` | 按账户及币种计算持仓集中度，共享 API 契约。 |
 | `packages/db` | 交易事务、委托租约、披露去重、投资判断历史和 Drizzle 迁移。 |
+
+业务委托用 `source` 和 `issuerId` 标识来源和公司。中芯国际使用 `smic` 与 `688981`，港股代码 00981 对应同一家发行人。SEC 使用 `sec` 与十位 CIK。迁移会把已保存的 CIK 标记为 SEC，同时保留旧游标、披露和个人判断。旧客户端仍可用 `cik` 字段创建 SEC 委托。SMIC 披露按季度和 PDF 内容摘要识别版本，SEC 继续按 accession 编号识别。
 
 新增业务表时先修改 `packages/db/src/schema.ts`，运行 `pnpm db:generate` 并审查迁移，再用 `pnpm db:migrate` 更新开发库。[数据库说明](../packages/db/README.md) · [架构决策](ADR-001-MASTRA.zh-CN.md)
 
@@ -67,3 +80,5 @@ pnpm smoke
 `pnpm verify` 包含格式、构建、类型与测试。`MILO_TEST_DATABASE_URL` 可指向独立空白测试库以启用 PostgreSQL 集成测试。`MILO_TEST_OLLAMA_MODEL` 可启用本机模型测试。`pnpm smoke` 检查运行中 Web 的健康端点和 Agent 的存活、就绪端点；也可通过 `SMOKE_WEB_URL` 与 `SMOKE_AGENT_URL` 指定测试实例。
 
 验证个人使用时，可先创建一项跟踪委托，等待一份真实披露，打开原文核对结论，再记录自己的判断。真实账本字段、手机私网登录和实际设备安装需要使用者在自己的环境里验收。
+
+2026-11-30 在独立的 Linux ARM64 Compose 安装上，从空库、未配置 SEC 联系信息的状态，通过 Web 创建中芯国际委托。后台自动读取官网季度 PDF，输出 2026 年三季度毛利率 29.9%、营收 3,190.0 百万美元、产能利用率 97.3%。另行读取同一 PDF 第 1、5 页核对本季和上季原始数值。通过 Web 两次提交同一判断请求后，历史中保留一条记录并链接该 PDF。四项 smoke 检查通过。[本次核对的季度原文](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)

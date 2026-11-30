@@ -2,10 +2,6 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { Agent } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import {
-  type FilingMetric,
-  metricSchema,
-} from "../workflows/filing-metrics.js";
 
 const localOrigin = "http://127.0.0.1:11434";
 const localStatus = z.object({
@@ -66,7 +62,7 @@ const citation = z.object({ id: z.string(), statement: z.string() });
 const references = z.object({ evidenceIds: z.array(z.string()).max(40) });
 
 /** Only locally generated notes which were actually inspected can be published. */
-export async function researchEvidence(
+export async function researchEvidence<Metric extends string>(
   agent: ReturnType<typeof createResearchAgent>,
   intent: {
     question: string;
@@ -75,15 +71,15 @@ export async function researchEvidence(
       | null
       | undefined;
   },
-  lookup: (metrics: FilingMetric[]) => FilingCitation[],
-  signal: AbortSignal
+  lookup: (metrics: Metric[]) => FilingCitation[],
+  signal: AbortSignal,
+  catalog: { schema: z.ZodType<Metric>; description: string }
 ) {
   const seen = new Map<string, FilingCitation>();
   const readEvidence = createTool({
     id: "read_evidence",
-    description:
-      "Fetch verified XBRL evidence from the current issuer filings for the chosen metrics. inventory means inventory balances, cash means cash balances, operatingCashFlow means net operating cash flow, revenue means reported sales, and grossMargin means gross profit divided by revenue.",
-    inputSchema: z.object({ metrics: z.array(metricSchema).max(5) }),
+    description: catalog.description,
+    inputSchema: z.object({ metrics: z.array(catalog.schema).max(5) }),
     outputSchema: z.object({ evidence: z.array(citation) }),
     execute: ({ metrics }) => {
       const evidence = lookup([...new Set(metrics)]);

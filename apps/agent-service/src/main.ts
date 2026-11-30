@@ -1,4 +1,5 @@
 import { createAgentRuntime } from "@milo/agent";
+import { enabledMandateSources } from "@milo/contracts";
 import {
   assertLocalDatabaseTarget,
   createDatabase,
@@ -34,25 +35,22 @@ const main = async () => {
     port: config.port,
   });
 
-  const database =
-    config.filingReview &&
-    createDatabase({
-      connectionString: config.databaseUrl,
-      onPoolError: () =>
-        logger.error("An idle mandate database connection failed"),
-    });
-  const stopWorker =
-    database &&
-    startMandateWorker(
-      createMandateRepository(database.db),
-      runtime.review,
-      () => logger.error("Unable to poll for scheduled mandates")
-    );
+  const database = createDatabase({
+    connectionString: config.databaseUrl,
+    onPoolError: () =>
+      logger.error("An idle mandate database connection failed"),
+  });
+  const stopWorker = startMandateWorker(
+    createMandateRepository(database.db),
+    runtime.review,
+    enabledMandateSources(config.filingReview.userAgent),
+    () => logger.error("Unable to poll for scheduled mandates")
+  );
   const stopServices = async () => {
     try {
-      await stopWorker?.();
+      await stopWorker();
     } finally {
-      await Promise.all([database?.close(), runtime.stop()]);
+      await Promise.all([database.close(), runtime.stop()]);
     }
   };
   let shutdownStarted = false;

@@ -2,12 +2,24 @@ import { randomUUID } from "node:crypto";
 import {
   type CreateMandate,
   createMandateSchema,
-  type FilingEvidence,
-  filingEvidenceSchema,
+  type FilingSource,
   type Mandate,
   type MandateAction,
+  type StoredFilingEvidence,
+  storedFilingEvidenceSchema,
 } from "@milo/contracts";
-import { and, asc, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { createDatabase } from "./index.js";
 import { readInvestmentProfile } from "./investment-profile.js";
 import { filingDecisions, mandateFindings, mandates } from "./schema.js";
@@ -49,6 +61,7 @@ async function readMandates(
   });
   return rows.map((row) => ({
     ...row,
+    cik: row.source === "sec" ? row.issuerId : null,
     checkedAt: row.checkedAt?.toISOString() ?? null,
     nextCheckAt: row.nextCheckAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -70,6 +83,21 @@ async function readOne(database: Pick<Database, "query">, id: string) {
     throw new Error("Mandate disappeared during transaction.");
   }
   return mandate;
+}
+
+function belongsToMandate(
+  item: StoredFilingEvidence,
+  mandate: Pick<Mandate, "source" | "issuerId">
+) {
+  if ("source" in item) {
+    return mandate.source === item.source && mandate.issuerId === "688981";
+  }
+  const [, , , , issuer, accession] = new URL(item.url).pathname.split("/");
+  return (
+    mandate.source === "sec" &&
+    issuer?.padStart(10, "0") === mandate.issuerId &&
+    accession === item.accession.replaceAll("-", "")
+  );
 }
 
 function activeLease(id: string, lease: string) {
@@ -96,7 +124,8 @@ export function createMandateRepository(database: Database) {
         const saved = await readOne(tx, id);
         if (
           saved.question !== fields.question ||
-          saved.cik !== fields.cik ||
+          saved.source !== fields.source ||
+          saved.issuerId !== fields.issuerId ||
           saved.cadence !== fields.cadence
         ) {
           throw new MandateConflictError("这次请求的内容已变更，请重新提交。");
@@ -135,12 +164,13 @@ export function createMandateRepository(database: Database) {
         return readOne(tx, id);
       });
     },
-    claimDue() {
+    claimDue(enabledSources: readonly FilingSource[] = ["sec", "smic"]) {
       return database.transaction(async (tx) => {
         const [claim] = await tx
           .select({
             id: mandates.id,
-            cik: mandates.cik,
+            source: mandates.source,
+            issuerId: mandates.issuerId,
             question: mandates.question,
             cadence: mandates.cadence,
             latestAccession: mandates.latestAccession,
@@ -149,6 +179,7 @@ export function createMandateRepository(database: Database) {
           .where(
             and(
               eq(mandates.status, "active"),
+              inArray(mandates.source, [...enabledSources]),
               lte(mandates.nextCheckAt, sql`now()`),
               or(
                 isNull(mandates.lease),
@@ -168,20 +199,27 @@ export function createMandateRepository(database: Database) {
           .set({ lease, leaseExpiresAt: sql`now() + interval '5 minutes'` })
           .where(eq(mandates.id, claim.id));
         const { profile: investmentProfile } = await readInvestmentProfile(tx);
-        return { ...claim, lease, investmentProfile };
+        return {
+          ...claim,
+          cik: claim.source === "sec" ? claim.issuerId : null,
+          lease,
+          investmentProfile,
+        };
       });
     },
     completeCheck(
       id: string,
       lease: string,
-      findings: readonly FilingEvidence[],
+      findings: readonly StoredFilingEvidence[],
       hasMore = false
     ) {
-      const evidence = findings.map((item) => filingEvidenceSchema.parse(item));
+      const evidence = findings.map((item) =>
+        storedFilingEvidenceSchema.parse(item)
+      );
       return database.transaction(async (tx) => {
         // The conditional update takes a lock shared with user state changes.
         // A paused, stopped, or superseded run cannot publish its findings.
-        const rows = await tx
+        const [mandate] = await tx
           .update(mandates)
           .set({
             checkedAt: sql`now()`,
@@ -197,9 +235,12 @@ export function createMandateRepository(database: Database) {
               : {}),
           })
           .where(activeLease(id, lease))
-          .returning({ id: mandates.id });
-        if (!rows.length) {
+          .returning({ issuerId: mandates.issuerId, source: mandates.source });
+        if (!mandate) {
           return false;
+        }
+        if (!evidence.every((item) => belongsToMandate(item, mandate))) {
+          throw new Error("Filing does not belong to this mandate.");
         }
         if (evidence.length) {
           await tx

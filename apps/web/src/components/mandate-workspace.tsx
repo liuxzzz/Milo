@@ -66,6 +66,78 @@ function FilingExample() {
   );
 }
 
+async function readMandates(signal: AbortSignal) {
+  const body = await requestJson("/api/mandates", { signal });
+  const parsed = mandateListSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new Error("委托列表格式异常，请刷新重试。");
+  }
+  return parsed.data;
+}
+
+function useDueChecks(
+  dueAt: number | null,
+  count: number,
+  refreshQuietly: (signal: AbortSignal) => Promise<void>
+) {
+  useEffect(() => {
+    if (dueAt === null || count === 0) {
+      return;
+    }
+    let remaining = 18;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let active: AbortController | null = null;
+    let disposed = false;
+
+    function schedule(delay: number) {
+      clearTimeout(timeout);
+      if (
+        !disposed &&
+        remaining > 0 &&
+        document.visibilityState === "visible"
+      ) {
+        timeout = setTimeout(check, delay);
+      }
+    }
+    async function check() {
+      if (document.querySelector("[data-milo-decision-draft]")) {
+        schedule(8000);
+        return;
+      }
+      remaining -= 1;
+      const request = new AbortController();
+      active = request;
+      const deadline = setTimeout(() => request.abort(), 12_000);
+      try {
+        await refreshQuietly(request.signal);
+      } catch {
+        // Manual refresh reports connection errors; background checks leave the current result available.
+      } finally {
+        clearTimeout(deadline);
+        active = null;
+        schedule(remaining > 12 ? 4000 : 10_000);
+      }
+    }
+    function onVisibility() {
+      if (document.visibilityState !== "visible") {
+        clearTimeout(timeout);
+        active?.abort();
+      } else if (!active) {
+        remaining = 18;
+        schedule(Math.max(1500, (dueAt ?? 0) - Date.now()));
+      }
+    }
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      disposed = true;
+      clearTimeout(timeout);
+      active?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [count, dueAt, refreshQuietly]);
+}
+
 interface Feedback {
   key: string;
   message: string;
@@ -73,7 +145,11 @@ interface Feedback {
 
 export function MandateWorkspace() {
   const [mandates, setMandates] = useState<Mandate[] | null>(null);
-  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [enabledSources, setEnabledSources] = useState<
+    Mandate["source"][] | null
+  >(null);
+  const secConfigured = enabledSources?.includes("sec") ?? null;
+  const version = useRef(0);
   const [busy, setBusy] = useState<string | null>("list");
   const [error, setError] = useState<Feedback | null>(null);
   const [notice, setNotice] = useState("");
@@ -86,6 +162,7 @@ export function MandateWorkspace() {
       if (active.current) {
         return;
       }
+      version.current += 1;
       const controller = new AbortController();
       active.current = controller;
       setBusy(key);
@@ -115,17 +192,44 @@ export function MandateWorkspace() {
   const refresh = useCallback(
     () =>
       perform("list", async (signal) => {
-        const body = await requestJson("/api/mandates", { signal });
-        const parsed = mandateListSchema.safeParse(body);
-        if (!parsed.success) {
-          throw new Error("委托列表格式异常，请刷新重试。");
-        }
+        const list = await readMandates(signal);
         if (!signal.aborted) {
-          setMandates(parsed.data.mandates);
-          setConfigured(parsed.data.workerConfigured);
+          setMandates(list.mandates);
+          setEnabledSources(list.enabledSources);
         }
       }),
     [perform]
+  );
+
+  const quietRefresh = useCallback(async (signal: AbortSignal) => {
+    if (active.current) {
+      return;
+    }
+    const originalVersion = version.current;
+    const list = await readMandates(signal);
+    if (
+      !signal.aborted &&
+      originalVersion === version.current &&
+      !document.querySelector("[data-milo-decision-draft]")
+    ) {
+      setMandates(list.mandates);
+      setEnabledSources(list.enabledSources);
+    }
+  }, []);
+  const scheduled = mandates?.filter(
+    (mandate) =>
+      mandate.status === "active" &&
+      mandate.nextCheckAt !== null &&
+      (enabledSources?.includes(mandate.source) ?? mandate.source === "smic")
+  );
+  const dueAt = scheduled?.reduce((earliest, item) => {
+    const at = Date.parse(item.nextCheckAt ?? "");
+    return Math.min(earliest, at);
+  }, Number.POSITIVE_INFINITY);
+  useDueChecks(
+    Number.isFinite(dueAt) ? (dueAt ?? null) : null,
+    scheduled?.length ?? 0,
+    quietRefresh
   );
 
   useEffect(() => {
@@ -141,7 +245,10 @@ export function MandateWorkspace() {
       return;
     }
     const refreshOnReturn = () => {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState === "visible" &&
+        !document.querySelector("[data-milo-decision-draft]")
+      ) {
         refresh();
       }
     };
@@ -259,15 +366,19 @@ export function MandateWorkspace() {
             onCancel={dismissForm}
             onCreate={save}
             pending={busy}
+            secConfigured={secConfigured}
           />
         ) : null}
       </div>
-      {configured === false && (
-        <p className="text-muted-foreground border-border my-4 border-l-2 pl-3 text-sm leading-6">
-          可先保存委托。请在主机配置 SEC_USER_AGENT 并启动 Agent
-          服务，才能自动检查新披露。
-        </p>
-      )}
+      {secConfigured === false &&
+        mandates?.some(
+          (mandate) => mandate.source === "sec" && mandate.status === "active"
+        ) === true && (
+          <p className="text-muted-foreground border-border my-4 border-l-2 pl-3 text-sm leading-6">
+            美国 SEC 委托等待主机配置
+            SEC_USER_AGENT。中芯国际官网的委托可独立检查。
+          </p>
+        )}
       {mandates?.length === 0 && (
         <p className="text-muted-foreground mt-4 text-base leading-7">
           还没有跟踪委托。选一家公司，交代 Milo 在后续披露里帮你核对什么。
