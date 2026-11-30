@@ -11,6 +11,8 @@ import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import { ArrowUp, Square } from "lucide-react";
 import {
   type ChangeEvent,
+  Children,
+  isValidElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -23,6 +25,18 @@ import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
 
 const ipv4Host = /^[\d.]+$/u;
 const trailingDot = /\.$/u;
+const ledgerAuthLabel = "在这台电脑授权同花顺";
+
+function linkText(children: ReactNode): string {
+  return Children.toArray(children)
+    .map((child) => {
+      if (isValidElement<{ children?: ReactNode }>(child)) {
+        return linkText(child.props.children);
+      }
+      return typeof child === "string" ? child : "";
+    })
+    .join("");
+}
 
 function SourceLink({
   href,
@@ -31,12 +45,11 @@ function SourceLink({
   href?: string | undefined;
   children?: ReactNode;
 }) {
-  if (children === "在这台电脑授权同花顺") {
-    return href === "/api/ledger/connect" ? (
-      <a href={href}>{children}</a>
-    ) : (
-      children
-    );
+  if (href === "/api/ledger/connect") {
+    return <a href={href}>{ledgerAuthLabel}</a>;
+  }
+  if (linkText(children).trim() === ledgerAuthLabel) {
+    return children;
   }
   if (!href?.startsWith("https://")) {
     return children;
