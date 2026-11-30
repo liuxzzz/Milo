@@ -59,6 +59,24 @@ test("one owner's private mobile origin and direct desktop access", (t) => {
       request({ host: "localhost:3000", "x-forwarded-for": "100.64.2.3" })
     )
   );
+
+  const authority = `${host}:8443`;
+  const customPort = {
+    ...mobile,
+    host: authority,
+    "x-forwarded-host": authority,
+    origin: `https://${authority}`,
+  };
+  process.env.MILO_MOBILE_ORIGIN = customPort.origin;
+  assert.doesNotThrow(() => assertOwnerRequest(request(customPort)));
+  assert.doesNotThrow(() => assertOwnerRequest(request(customPort), true));
+  assert.throws(() => assertOwnerRequest(request(mobile)));
+  assert.throws(() =>
+    assertOwnerRequest(request({ ...customPort, "x-forwarded-host": host }))
+  );
+  assert.throws(() =>
+    assertOwnerRequest(request({ ...customPort, origin }), true)
+  );
 });
 
 test("standalone Compose validates the externally published loopback authority", (t) => {

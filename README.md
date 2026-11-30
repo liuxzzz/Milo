@@ -73,7 +73,16 @@ Local development and the Docker installation above use the same default ports. 
 
 ## On your phone
 
-Sign in to Tailscale on both devices as the same owner. Authorize any ledger on the host computer first. In the host’s local `.env`, set `MILO_MOBILE_ORIGIN=https://your-host.your-tailnet.ts.net` and `MILO_MOBILE_OWNER` to your Tailscale login. Restart Milo, then run `tailscale serve --bg http://127.0.0.1:3000` (substitute your Web port if needed). Open the private HTTPS address on your phone and add it to the home screen. Keep the Web listener on loopback and use Serve as its trusted proxy. The host must be reachable to read or update mandates. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+Install Tailscale on the host and phone, sign in with the same account, and connect both devices. On the host, run one of the following commands. Replace `3000` with your local Milo Web port if needed.
+
+| Private HTTPS port | Command on the host |
+| --- | --- |
+| 443 (default) | `tailscale serve --bg http://127.0.0.1:3000` |
+| 8443 (example) | `tailscale serve --bg --https=8443 http://127.0.0.1:3000` |
+
+In the host’s local `.env`, set `MILO_MOBILE_ORIGIN` to the HTTPS origin printed by Serve, for example `https://your-host.your-tailnet.ts.net:8443`, without a trailing slash. Set `MILO_MOBILE_OWNER` to your Tailscale login. From the repository root, run `docker compose up -d web` to apply the new settings. For a native install, restart the Web process.
+
+Open that HTTPS address on the connected phone and add it to the home screen. Keep the Web listener on loopback. The host must be online to read or update mandates. To import holdings, authorize the ledger on the host first. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 
 ## Code quality
 

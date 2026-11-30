@@ -73,7 +73,16 @@ Agent 服务默认运行在 `127.0.0.1:4111`，仅提供健康检查。首页对
 
 ## 在手机上使用
 
-主机和手机登录同一个人的 Tailscale。先在电脑上完成账本授权。在主机本地的 `.env` 设置 `MILO_MOBILE_ORIGIN=https://你的主机名.你的网络.ts.net` 和 `MILO_MOBILE_OWNER=你的Tailscale登录名`。重启 Milo，再运行 `tailscale serve --bg http://127.0.0.1:3000`。用手机打开该 HTTPS 地址，可以添加到主屏幕。使用自定义端口时替换 3000。Web 仅监听回环地址，Serve 为受信任的私网代理。手机离线时要等重新连上主机再查看或修改委托。[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+在主机和手机上安装 Tailscale，登录同一账号并连接。在主机上任选下面一条命令。如果 Milo Web 使用其他本机端口，将命令中的 `3000` 换成实际端口。
+
+| 手机访问的 HTTPS 端口 | 主机命令 |
+| --- | --- |
+| 443（默认） | `tailscale serve --bg http://127.0.0.1:3000` |
+| 8443（示例） | `tailscale serve --bg --https=8443 http://127.0.0.1:3000` |
+
+在主机的 `.env` 中，把 `MILO_MOBILE_ORIGIN` 设为 Serve 输出的 HTTPS 地址，保留自定义端口并去掉末尾的斜杠，例如 `https://your-host.your-tailnet.ts.net:8443`。将 `MILO_MOBILE_OWNER` 设为本人的 Tailscale 登录名。在仓库根目录运行 `docker compose up -d web` 使配置生效。原生安装则重启 Web 进程。
+
+用已连接的手机打开该 HTTPS 地址，可以添加到主屏幕。Web 保持监听本机回环地址。查看或修改委托时，手机需要连得上主机。首次导入持仓时，先在主机上授权账本。[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 
 ## 工程检查
 

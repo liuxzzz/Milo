@@ -129,12 +129,15 @@ export function assertOwnerRequest(request: Request, write = false) {
     return;
   }
   const origin = process.env.MILO_MOBILE_ORIGIN;
+  const mobileUrl = origin ? URL.parse(origin) : null;
   const owner = process.env.MILO_MOBILE_OWNER;
   const { headers } = request;
   const host = headers.get("host")?.toLowerCase();
   if (
-    !(owner && host?.endsWith(".ts.net")) ||
-    origin !== `https://${host}` ||
+    !(owner && mobileUrl?.hostname.endsWith(".ts.net")) ||
+    mobileUrl.protocol !== "https:" ||
+    mobileUrl.origin !== origin ||
+    mobileUrl.host !== host ||
     headers.get("x-forwarded-proto") !== "https" ||
     headers.get("x-forwarded-host")?.toLowerCase() !== host ||
     headers.has("tailscale-funnel-request") ||
@@ -143,7 +146,7 @@ export function assertOwnerRequest(request: Request, write = false) {
     throw forbidden();
   }
   if (write) {
-    assertOrigin(request, origin, true);
+    assertOrigin(request, mobileUrl.origin, true);
   }
 }
 

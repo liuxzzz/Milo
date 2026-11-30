@@ -6,10 +6,14 @@ RUN npm install --global pnpm@10.34.9
 WORKDIR /app
 
 FROM base AS build
+ENV npm_config_store_dir=/pnpm/store
+COPY pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# Keep completed downloads when a registry request interrupts the build.
+RUN --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked pnpm fetch --frozen-lockfile
 COPY . .
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked pnpm install --prefer-offline --frozen-lockfile
 RUN pnpm build
-RUN pnpm --filter @milo/agent-service deploy --prod --legacy /output/agent
+RUN --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked pnpm --filter @milo/agent-service deploy --prod --legacy /output/agent
 
 FROM node:24.22.3-bookworm-slim AS agent
 ENV NODE_ENV=production
