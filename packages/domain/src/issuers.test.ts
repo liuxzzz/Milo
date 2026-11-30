@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { issuerName, matchHoldingIssuer, supportedIssuers } from "./issuers.js";
+import {
+  issuerName,
+  matchHoldingIssuer,
+  matchQuestionIssuer,
+  supportedIssuers,
+} from "./issuers.js";
 
 const stock = { externalId: "fund_key:example", currency: null };
 const position = (
@@ -157,4 +162,62 @@ test("supported names and custom CIKs display consistently with the directory", 
     issuerName({ source: "sec", issuerId: "0000000421" }),
     "CIK 0000000421"
   );
+});
+
+test("a single explicit company can prefill a mandate draft from the owner's words", () => {
+  for (const [question, id] of [
+    ["每周核对中芯国际的毛利率和产能利用率。", "688981"],
+    ["SMIC的毛利率怎么样？", "688981"],
+    ["中芯國際（HKEX:981）的季度业绩", "688981"],
+    ["跟踪沪 688981 / 港 00981 的毛利率", "688981"],
+    ["核对台積電、TSMC两种写法指的这家公司的财报", "0001046179"],
+    ["How did TSMC's revenue change?", "0001046179"],
+    ["看 2330.TW 的分红", "0001046179"],
+    ["关注臺股2330的收入", "0001046179"],
+    ["Nvidia Corporation 的营收", "0001045810"],
+    ["NVDA 的营收", "0001045810"],
+    ["对比中芯国际与上季度的毛利率", "688981"],
+    ["跟踪 AAPL", "0000320193"],
+    ["苹果公司的库存怎么样？", "0000320193"],
+    ["Apple’s gross margin", "0000320193"],
+    ["跟踪苹果的财报", "0000320193"],
+    ["ＳＭＩＣ本期与上季相比如何？", "688981"],
+  ]) {
+    assert.equal(matchQuestionIssuer(question ?? "")?.issuerId, id, question);
+  }
+});
+
+test("ambiguous names, overlapping words, bare numbers and competing companies leave issuer selection open", () => {
+  for (const question of [
+    "关注中芯",
+    "Which semiconductor company grew revenue?",
+    "苹果价格涨了吗？",
+    "Check apple juice inventory",
+    "毛利率为 2330 或 981",
+    "688981",
+    "TRACE COSMIC earnings",
+    "Pineapple Inc profits",
+    "tesmcorp",
+    "brávNVDA",
+    "aapl results",
+    "X_AAPL",
+    "AAPL.NE",
+    "NYSE:AAPL",
+    "2330.HK",
+    "0981.SZ",
+    "比较台积电和中芯国际的毛利率",
+    "Compare Nvidia with Apple Inc.",
+    "比较中芯国际和华虹的毛利率",
+    "比较华虹与中芯国际的营收",
+    "比较中芯国际的毛利率和华虹半导体的毛利率",
+    "Compare SMIC’s revenue to Intel’s revenue",
+    "苹果（NYSE:AAPL）的营收",
+    "TSMC.foo earnings",
+    "SMIC versus Intel results",
+    "Intel vs. SMIC operating cash flow",
+    "看中芯国际主题ETF",
+    "NASDAQ:NVDA leveraged ETP",
+  ]) {
+    assert.equal(matchQuestionIssuer(question), null, question);
+  }
 });

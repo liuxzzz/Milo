@@ -43,11 +43,13 @@ const statements = new Map(
     (metric) => [metric, smicStatement(report, metric)] as const
   )
 );
-// These independent references come from pages 1 and 5 of the pinned edition.
+// Independent reference values from the pinned quarterly release.
 const anchors = {
   grossMargin: ["29.9%", "第 1 页"],
   revenue: ["3,190.0", "第 1 页"],
   utilization: ["97.3%", "第 5 页"],
+  netProfit: ["650.925 百万美元", "第 4 页"],
+  operatingCashFlow: ["1,182.208 百万美元", "第 8 页"],
 };
 for (const [metric, statement] of statements) {
   if (!anchors[metric].every((part) => statement.includes(part))) {

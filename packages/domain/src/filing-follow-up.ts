@@ -9,6 +9,7 @@ const metrics = {
   revenue: { label: "营业收入", english: "revenue" },
   inventory: { label: "存货", english: "inventory" },
   cash: { label: "现金及现金等价物", english: "cash and cash equivalents" },
+  netProfit: { label: "合并本期净利润", english: "consolidated net profit" },
   operatingCashFlow: {
     label: "经营活动现金流量净额",
     english: "operating cash flow",
@@ -55,7 +56,7 @@ labels.set("营收", "revenue");
 // Both filing sources publish one deterministic numeric observation per line. A
 // quoted management explanation, a thesis, or a missing-data note is not one.
 const observationLine =
-  /^(?:(?<comparison>同比|环比)[：:]\s*)?(?<label>毛利率|产能利用率|存货|营收|营业收入|现金及现金等价物|经营活动现金流量净额)（(?<period>[1-4]Q\d{2}|\d{4}-\d{2}-\d{2}(?: 至 \d{4}-\d{2}-\d{2})?)）为\s*-?\d[\d,]*(?:\.\d+)?\s*(?<unit>%|百万美元|[A-Z]{3})(?=[，。]|$)/u;
+  /^(?:(?<comparison>同比|环比)[：:]\s*)?(?<label>毛利率|产能利用率|存货|营收|营业收入|现金及现金等价物|合并本期净利润|经营活动现金流量净额)（(?<period>[1-4]Q\d{2}|\d{4}-\d{2}-\d{2}(?: 至 \d{4}-\d{2}-\d{2})?)）为\s*-?\d[\d,]*(?:\.\d+)?\s*(?<unit>%|百万美元|[A-Z]{3})(?=[，。]|$)/u;
 const smicComparison =
   /^，(?<prior>上季|去年同期)（[1-4]Q\d{2}）为\s*-?\d[\d,]*(?:\.\d+)?\s*(?:%|百万美元)，(?<basis>环比|同比)(?:增加|减少|持平)/u;
 const secComparison =

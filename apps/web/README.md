@@ -1,6 +1,6 @@
 # Milo Web 组件
 
-使用 Next.js App Router、Tailwind CSS v4、assistant-ui、Magic UI 与 shadcn/ui。首页 `/` 是唯一业务页面。用户可以用电脑或手机创建长期投资委托，查看带原文链接的披露记录，导入和查看当前持仓，也可以在页内编辑问题草稿。旧业务地址会跳转到首页。
+使用 Next.js App Router、Tailwind CSS v4、assistant-ui、Magic UI 与 shadcn/ui。首页 `/` 是唯一业务页面。用户可以用电脑或手机创建长期投资委托，查看带原文链接的披露记录，导入和查看当前持仓，也可以把自己写下的问题带入委托确认表单。旧业务地址会跳转到首页。
 
 ## 选择顺序
 
@@ -21,7 +21,7 @@ Agent 聊天专用组件使用 assistant-ui。普通 UI 先查 Magic UI 是否�
 
 依赖固定为 `@assistant-ui/react` 0.15.36 与 `@assistant-ui/react-markdown` 0.14.26。当前仅接入前端组件，使用 `useExternalStoreRuntime`，并设置 `isSendDisabled: true`。
 
-输入框支持编辑本页草稿，模型发送与远端会话持久化待接入。「导入当前持仓」直接调用 Web 业务接口。同花顺授权完成后回到首页继续导入，结果按来源账本展示在对话中。
+输入框在本页保留草稿。选择「用这个问题新建委托」可以带入原话，能识别唯一公司时会预选发行人。只有保存委托才会启动跟踪。「导入当前持仓」直接调用 Web 业务接口。同花顺授权完成后回到首页继续导入，结果按来源账本展示在对话中。
 
 后续聊天数据由独立的 Mastra 服务提供，Web 继续通过服务端调用 Agent 服务，不将 Agent runtime 引入浏览器。当前接入不依赖 Assistant Cloud。
 

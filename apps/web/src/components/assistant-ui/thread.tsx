@@ -10,9 +10,9 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
+import { matchQuestionIssuer } from "@milo/domain";
 import {
   ArrowDown,
-  ArrowUp,
   ArrowUpRight,
   ChevronDown,
   CircleAlert,
@@ -45,9 +45,8 @@ import { cn } from "@/lib/utils";
 // https://www.assistant-ui.com/docs/primitives/composer
 
 const suggestedQuestions = [
-  "长期持有一家公司，应该持续关注哪些变化？",
-  "研究半导体行业，可以从哪些指标开始？",
-  "阅读一份财报，如何区分事实与投资判断？",
+  "中芯国际这季的营收、净利润和经营现金流，和上季比怎么变了？",
+  "台积电最近一份财报中，库存同比增加了吗？",
 ] as const;
 
 function preventSubmission(event: FormEvent<HTMLFormElement>) {
@@ -147,13 +146,56 @@ function AssistantMessage() {
   );
 }
 
-function QuestionComposer() {
+function QuestionComposer({
+  compact,
+  onTrack,
+}: {
+  compact: boolean;
+  onTrack: StartMandate;
+}) {
   const aui = useAui();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const inputId = useId();
   const descriptionId = useId();
   const suggestionsId = useId();
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const text = useAuiState((state) => state.composer.text);
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const show = expanded ?? (!compact || text.length > 0);
+  const tooLong = text.length > 2000;
+  const open = useCallback(() => {
+    setExpanded(true);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
+  const collapse = useCallback(() => {
+    setExpanded(false);
+    requestAnimationFrame(() => toggleRef.current?.focus());
+  }, []);
+  const handOff = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const question = aui.composer.getState().text;
+      if (!question.trim() || question.length > 2000) {
+        return;
+      }
+      onTrack(
+        {
+          origin: "question-draft",
+          issuer: matchQuestionIssuer(question),
+          question,
+          onCreated: () => {
+            if (aui.composer.getState().text === question) {
+              aui.composer.setText("");
+              setExpanded(null);
+              setShowSuggestions(false);
+            }
+          },
+        },
+        event.currentTarget
+      );
+    },
+    [aui, onTrack]
+  );
   const toggleSuggestions = useCallback(
     () => setShowSuggestions((shown) => !shown),
     []
@@ -168,59 +210,89 @@ function QuestionComposer() {
     [aui]
   );
 
+  if (!show) {
+    return (
+      <Button
+        aria-expanded={false}
+        className="my-2 min-h-11 px-2"
+        onClick={open}
+        ref={toggleRef}
+        type="button"
+        variant="ghost"
+      >
+        {text.length ? "继续编辑问题草稿" : "写下投资问题"}
+        <ArrowUpRight aria-hidden="true" className="size-4" />
+      </Button>
+    );
+  }
+
   return (
     <ComposerPrimitive.Root
-      className="border-input bg-background focus-within:border-ring rounded-2xl border p-3 transition-colors sm:p-4"
+      className="border-input bg-background focus-within:border-ring mt-3 rounded-xl border p-3 transition-colors sm:p-4"
       onSubmit={preventSubmission}
     >
-      <label className="sr-only" htmlFor={inputId}>
-        你的投资问题
+      <label className="block px-2 text-sm font-medium" htmlFor={inputId}>
+        你想从下一份财报核对什么？
       </label>
       <ComposerPrimitive.Input
         addAttachmentOnPaste={false}
         aria-describedby={descriptionId}
+        aria-invalid={tooLong}
         className="placeholder:text-muted-foreground block max-h-48 min-h-20 w-full resize-none bg-transparent px-2 py-2 text-base leading-7 outline-none"
         id={inputId}
-        placeholder="写下你想研究的公司、行业或持仓…"
+        placeholder="例如：中芯国际这季的毛利率和上季相比怎么样？"
         ref={inputRef}
         rows={2}
         submitMode="none"
       />
-      <div className="mt-3 flex items-center gap-2">
+      <p
+        className="text-muted-foreground px-2 text-xs leading-5"
+        id={descriptionId}
+      >
+        {tooLong
+          ? "问题超过 2000 个字符，请缩短后继续。"
+          : "草稿仅在本页保留。下一步确认公司和检查频率。"}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button
-          aria-controls={suggestionsId}
-          aria-expanded={showSuggestions}
-          className="text-muted-foreground min-h-11 px-2 font-normal"
-          onClick={toggleSuggestions}
+          className="min-h-11"
+          disabled={!text.trim() || tooLong}
+          onClick={handOff}
           type="button"
-          variant="ghost"
         >
-          示例问题
-          <ChevronDown
-            aria-hidden="true"
-            className={cn("size-4", showSuggestions && "rotate-180")}
-          />
+          用这个问题新建委托
         </Button>
-        <span
-          className="text-muted-foreground ml-auto text-right text-xs leading-5"
-          id={descriptionId}
-        >
-          对话暂未开放，草稿仅在本页保留
-        </span>
-        <ComposerPrimitive.Send asChild disabled>
+        {text.length === 0 && (
           <Button
-            aria-label="发送暂不可用"
-            className="size-11 rounded-full"
-            disabled
-            size="icon"
+            aria-controls={suggestionsId}
+            aria-expanded={showSuggestions}
+            className="text-muted-foreground min-h-11 px-2 font-normal"
+            onClick={toggleSuggestions}
+            type="button"
+            variant="ghost"
           >
-            <ArrowUp aria-hidden="true" className="size-5" />
+            示例问题
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("size-4", showSuggestions && "rotate-180")}
+            />
           </Button>
-        </ComposerPrimitive.Send>
+        )}
+        {compact ? (
+          <Button
+            aria-expanded={true}
+            className="text-muted-foreground ml-auto min-h-11 px-2"
+            onClick={collapse}
+            type="button"
+            variant="ghost"
+          >
+            收起草稿
+          </Button>
+        ) : null}
       </div>
       <div
         className="mt-3 border-t pt-2"
-        hidden={!showSuggestions}
+        hidden={!showSuggestions || text.length > 0}
         id={suggestionsId}
       >
         {suggestedQuestions.map((question) => (
@@ -252,6 +324,13 @@ export function MiloThread() {
     mandates.current?.start(context, button);
   }, []);
 
+  const renderComposer = useCallback(
+    (compact: boolean) => (
+      <QuestionComposer compact={compact} onTrack={startMandate} />
+    ),
+    [startMandate]
+  );
+
   return (
     <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
       <ThreadPrimitive.Viewport
@@ -272,7 +351,11 @@ export function MiloThread() {
               个人投资 Agent
             </span>
           </header>
-          <MandateWorkspace onThesis={openThesis} ref={mandates} />
+          <MandateWorkspace
+            onThesis={openThesis}
+            ref={mandates}
+            renderComposer={renderComposer}
+          />
           <ThesisWorkspace onTrack={startMandate} ref={theses} />
           <InvestmentProfile />
           <section
@@ -284,25 +367,25 @@ export function MiloThread() {
             </h2>
             <LedgerHoldings onThesis={openThesis} onTrack={startMandate} />
           </section>
-          <section
-            aria-label="投资问题草稿"
-            className="border-border mt-8 border-t pt-6 sm:mt-10"
-          >
-            <h2 className="mb-3 text-xl font-medium tracking-tight">
-              问题草稿
-            </h2>
-            <ThreadPrimitive.Messages>
-              {({ message }) => {
-                if (message.role === "user") {
-                  return <UserMessage />;
-                }
-                if (message.role === "assistant") {
-                  return <AssistantMessage />;
-                }
-                return null;
-              }}
-            </ThreadPrimitive.Messages>
-            {!isEmpty && (
+          {!isEmpty && (
+            <section
+              aria-label="对话记录"
+              className="border-border mt-8 border-t pt-6 sm:mt-10"
+            >
+              <h2 className="mb-3 text-xl font-medium tracking-tight">
+                对话记录
+              </h2>
+              <ThreadPrimitive.Messages>
+                {({ message }) => {
+                  if (message.role === "user") {
+                    return <UserMessage />;
+                  }
+                  if (message.role === "assistant") {
+                    return <AssistantMessage />;
+                  }
+                  return null;
+                }}
+              </ThreadPrimitive.Messages>
               <div className="flex justify-center py-3">
                 <ThreadPrimitive.ScrollToBottom asChild>
                   <Button className="min-h-11" type="button" variant="outline">
@@ -311,9 +394,8 @@ export function MiloThread() {
                   </Button>
                 </ThreadPrimitive.ScrollToBottom>
               </div>
-            )}
-            <QuestionComposer />
-          </section>
+            </section>
+          )}
         </div>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>

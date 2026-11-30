@@ -23,6 +23,12 @@ export {
 export {
   issuerName,
   matchHoldingIssuer,
+  matchQuestionIssuer,
   type SupportedIssuer,
   supportedIssuers,
 } from "./issuers.js";
+export {
+  requestedSmicCashMetrics,
+  type SmicCashMetric,
+  unsupportedSmicMetrics,
+} from "./smic-cash-profit.js";

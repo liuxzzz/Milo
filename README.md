@@ -22,7 +22,7 @@ docker compose up --build -d --wait
 
 [Open the source build on the host](http://localhost:3000)
 
-1. Open the homepage, select **新建委托** (new mandate), and choose **中芯国际** (SMIC, Shanghai 688981 / Hong Kong 00981). Enter the question above and choose daily or weekly checks. SMIC’s public earnings releases are available without credentials.
+1. Write your investment question on the homepage, or choose **示例问题** (examples). Select **用这个问题新建委托** (use this question), review the company, question and daily or weekly cadence, then select **保存委托** (save) to start tracking. SMIC’s public earnings releases are available without credentials.
 2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. You can also leave a question for subsequent disclosures, such as whether utilization improved. When a later filing arrives, Milo shows your previous assessment and checks the follow-up against the new evidence.
 3. To personalize research, save your horizon and criteria under **我的投资原则**. Ask the mandate to apply your criteria, or name the indicators you want it to check. You can pause or end tracking at any time.
 
@@ -30,7 +30,7 @@ In the current source build, open **披露收件箱** (filing inbox) to see resu
 
 **v0.1.0 trial for Apple Silicon Macs.** Start Docker Desktop, download and extract the trial archive, then run `./Start-Milo.command` in the extracted folder. It loads the bundled images. Use `./Stop-Milo.command` to stop the trial and keep your data. [Download the v0.1.0 trial](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [Release notes and checksum](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [Open the trial on the host](http://localhost:3330)
 
-The v0.1.0 archive can answer a year-over-year question with a quarter-over-quarter figure. Use the current source build above to verify comparison periods and use the filing inbox.
+The v0.1.0 archive can answer a year-over-year question with a quarter-over-quarter figure. Use the current source build above to start from a question, track earnings and operating cash flow, verify comparison periods, and use the filing inbox.
 
 Watched the demo, got stuck during setup, or tried your own question? Pick the step you reached. [Share trial feedback on GitHub](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
 
@@ -38,10 +38,12 @@ You can start with your own view before any filing arrives. Under **我的投资
 
 | Source | Company and evidence | Setup |
 | --- | --- | --- |
-| SMIC investor relations | Quarterly earnings releases for SMIC. Milo checks gross margin, revenue and capacity utilization against the preceding quarter where the PDF supplies comparable figures. | Available by default. [SMIC earnings releases](https://www.smics.com/en/site/company_financialSummary) |
+| SMIC investor relations | Quarterly earnings releases for SMIC. Milo checks revenue, consolidated profit for the period, net operating cash flow, gross margin and capacity utilization. Each comparison identifies the periods and reports missing figures. | Available by default. [SMIC earnings releases](https://www.smics.com/en/site/company_financialSummary) |
 | US SEC | SEC-reporting issuers such as TSMC, NVIDIA and Apple. Enter the issuer’s CIK or select a listed company. Milo checks the filing index and available XBRL figures for the question. | Set `SEC_USER_AGENT` in your local `.env` to the application name and a reachable contact email. Apply the change with your original startup command, or restart the host-native services. |
 
-Optional read-only Tonghuashun import adds a holdings view with concentration by account and currency. Choose **发起跟踪** on a holding to start a research mandate. Confirm the suggested company or select an issuer, enter your question and cadence, then save. The mandate request contains the filing source, issuer, question, cadence and a retry identifier. Account identifiers, quantities and position values stay in the holdings view. Initial authorization happens on the host computer. Verification with an owner’s live ledger is pending. The app interface uses Simplified Chinese, and the free-form conversation composer supports local drafts.
+Optional read-only Tonghuashun import adds a holdings view with concentration by account and currency. Choose **发起跟踪** on a holding to start a research mandate. Confirm the suggested company or select an issuer, enter your question and cadence, then save. The mandate request contains the filing source, issuer, question, cadence and a retry identifier. Account identifiers, quantities and position values stay in the holdings view. Initial authorization happens on the host computer. Verification with an owner’s live ledger is pending. The app interface uses Simplified Chinese.
+
+In Q3 2026, SMIC’s revenue rose 6.14% from Q2. Consolidated profit fell from $733.219 million to $650.925 million, and net operating cash flow fell from $2,522.116 million to $1,182.208 million. Ask about all three in one mandate to compare those movements. The cash-flow summary gives figures for the current and preceding quarters. [Operating results, page 4](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=4) · [Cash flow, page 8](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=8)
 
 ## Try a research workflow from the terminal
 

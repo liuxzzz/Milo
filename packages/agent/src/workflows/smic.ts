@@ -5,6 +5,7 @@ import {
   investmentPreferencesSchema,
   smicFilingEvidenceSchema,
 } from "@milo/contracts";
+import { unsupportedSmicMetrics } from "@milo/domain";
 import { z } from "zod";
 import type { createResearchAgent } from "../agents/index.js";
 import {
@@ -18,7 +19,9 @@ import { hasSmicPeriod } from "./smic-comparison.js";
 import { smicExplanation } from "./smic-explanation.js";
 import {
   matchSmicMetrics,
+  type SmicMetric,
   smicCatalog,
+  smicMovements,
   smicStatement,
 } from "./smic-metrics.js";
 
@@ -37,6 +40,41 @@ const output = z.object({
   hasMore: z.boolean(),
 });
 const chineseQuarter = ["一", "二", "三", "四"];
+
+const earningsMeasures = [
+  ["revenue", "营收"],
+  ["netProfit", "合并净利润"],
+  ["operatingCashFlow", "经营活动现金流量净额"],
+] as const;
+const directionText = { up: "上升", down: "下降", flat: "持平" } as const;
+
+function summarizeEarnings(
+  report: SmicReport,
+  metrics: SmicMetric[],
+  scope: string
+) {
+  const measures = earningsMeasures
+    .filter(([metric]) => metrics.includes(metric))
+    .map(([metric, label]) => ({
+      label,
+      changes: smicMovements(report, metric, scope),
+    }));
+  if (measures.length < 2) {
+    return [];
+  }
+  return (["quarter", "year"] as const).flatMap((basis) => {
+    const observations = measures.flatMap(({ label, changes }) => {
+      const change = changes.find((entry) => entry.basis === basis);
+      return change ? [label + directionText[change.direction]] : [];
+    });
+    if (observations.length !== measures.length) {
+      return [];
+    }
+    return [
+      `与${basis === "quarter" ? "上季" : "去年同期"}相比，${observations.join("，")}。`,
+    ];
+  });
+}
 
 export function createSmicReview(
   client: Pick<
@@ -63,32 +101,39 @@ export function createSmicReview(
       }
       const inspect = async (selected: SmicReport[], question: string) => {
         const explicit = matchSmicMetrics(question);
-        const metrics =
-          explicit.length || !usesOwnerCriteria(question)
-            ? explicit
-            : matchSmicMetrics(inputData.investmentProfile?.criteria ?? "");
-        const scope =
-          !explicit.length &&
+        const explicitGaps = unsupportedSmicMetrics(question);
+        const criteria = inputData.investmentProfile?.criteria ?? "";
+        const delegate =
+          !(explicit.length || explicitGaps.length) &&
           usesOwnerCriteria(question) &&
-          !hasSmicPeriod(question)
-            ? inputData.investmentProfile?.criteria || question
-            : question;
+          criteria.length > 0;
+        const metrics = delegate ? matchSmicMetrics(criteria) : explicit;
+        const gaps = delegate ? unsupportedSmicMetrics(criteria) : explicitGaps;
+        const scope =
+          delegate && !hasSmicPeriod(question) ? criteria : question;
         const inspected = await inspectQuestion(selected, question, {
-          agent,
+          agent: !metrics.length && gaps.length ? undefined : agent,
           profile: inputData.investmentProfile,
           signal: abortSignal,
           catalog: smicCatalog,
           metrics,
           statement: (report, metric) => smicStatement(report, metric, scope),
-          missing:
-            "本次公告可核对季度营收、毛利率和产能利用率。尚未找到能核对当前委托的指标，请阅读原文。",
+          missing: gaps.length
+            ? ""
+            : "尚未找到能直接回答当前委托的指标，请核对公告原文。",
         });
-        if (!asksForExplanation(question)) {
-          return inspected;
-        }
         return inspected.map(({ report, summary }) => ({
           report,
-          summary: `${summary}\n${smicExplanation(report, question)}`,
+          summary: [
+            ...summarizeEarnings(report, metrics, scope),
+            summary,
+            gaps.length ? `本次未核对${gaps.join("、")}，请查阅公告原文。` : "",
+            asksForExplanation(question)
+              ? smicExplanation(report, question)
+              : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
         }));
       };
       const inspected = await inspect(reports, inputData.question);

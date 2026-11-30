@@ -21,7 +21,13 @@ export interface HoldingMandateContext {
 
 export type MandateContext =
   | HoldingMandateContext
-  | { issuer: IssuerTarget; question: string };
+  | { issuer: IssuerTarget; question: string }
+  | {
+      origin: "question-draft";
+      issuer: IssuerTarget | null;
+      question: string;
+      onCreated: () => void;
+    };
 export type StartMandate = (
   context: MandateContext,
   button: HTMLButtonElement
@@ -44,6 +50,9 @@ function draftDescription(context: MandateContext | null) {
   if (!context) {
     return "选择公司，写下你想在下一份披露中核对的问题。";
   }
+  if ("origin" in context) {
+    return "已带入你的问题草稿。确认跟踪公司和检查频率后，保存委托即可开始跟踪。";
+  }
   if ("question" in context) {
     return "来自已保存的投资理由。确认问题与频率后，保存委托即可开始跟踪。";
   }
@@ -62,12 +71,13 @@ export function MandateForm({
   secConfigured,
 }: FormProps) {
   const baseId = useId();
-  const thesis = context && "question" in context ? context : null;
+  const initialQuestion =
+    context && "question" in context ? context.question : "";
   const [issuer, setIssuer] = useState(() =>
     initialIssuerChoice(context?.issuer)
   );
   const isSmic = issuer.startsWith("smic:");
-  const [questionDraft, setQuestionDraft] = useState(thesis?.question ?? "");
+  const [questionDraft, setQuestionDraft] = useState(initialQuestion);
   const usingExample = useRef<boolean>(false);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const updateQuestion = useCallback(
@@ -160,7 +170,7 @@ export function MandateForm({
         {isSmic ? (
           <p className="text-muted-foreground mt-2 text-sm leading-6">
             跟踪中芯国际官网的季度未经审计业绩公告。Milo
-            可核对营收、毛利率与产能利用率，其他问题可查阅原文。
+            可核对营收、净利润（集团合并口径）、经营活动现金流量净额、毛利率和产能利用率。
           </p>
         ) : null}
         {issuer !== "" && !isSmic && secConfigured === false && (

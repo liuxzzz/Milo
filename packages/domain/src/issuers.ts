@@ -158,3 +158,127 @@ export function matchHoldingIssuer(
     )?.issuer ?? null
   );
 }
+
+const aliases = new Map<string, SupportedIssuer>();
+for (const { issuer, names } of directory) {
+  for (const name of names) {
+    aliases.set(name, issuer);
+  }
+}
+
+const latinWord = String.raw`[\p{Script=Latin}\p{M}\p{N}_]`;
+const latinName = /^[A-Z]/u;
+const regexSpecial = /[.*+?^${}()|[\]\\]/gu;
+const namePattern = new RegExp(
+  [...aliases.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => {
+      const literal = name.replace(regexSpecial, "\\$&");
+      return latinName.test(name)
+        ? `(?<!${latinWord})${literal}(?!${latinWord})`
+        : literal;
+    })
+    .join("|"),
+  "giu"
+);
+const listingToken =
+  /[\p{Script=Latin}\p{M}\p{N}_]+(?:[.:][\p{Script=Latin}\p{M}\p{N}_]+)*/gu;
+const chineseMarket = /(?<market>港股?|沪股?|滬股?|台股|臺股)\s*(?<code>\d+)/gu;
+const marketSeparator = /[.:]/u;
+const knownCodes = new Set<string>(
+  directory.flatMap(({ listings }) =>
+    listings.flatMap(({ symbols }) => [...symbols])
+  )
+);
+const upperTicker = /^[A-Z]+$/u;
+const ambiguousApple = /^(?:APPLE|苹果|蘋果)$/u;
+const companyContext =
+  /财报|財報|季报|季報|年报|年報|营收|營收|收入|营业|净利|淨利|利润|利潤|毛利|现金流|現金流|每股|回购|市盈率|股价|股價|股票|披露|\b(?:earnings|filings?|revenue|profit|margins?|cash flow|shares?|stock|dividends?|quarterly results|annual report)\b/iu;
+// Delimit detected issuers so a comparison with an unlisted company stays manual.
+const mention = "◆";
+const joiner = String.raw`(?:与|與|及|和|跟|对比|對比|、|\b(?:vs|versus|and|against|with)\b\.?)`;
+const precedingPeer =
+  /(?:与|與|及|和|跟|、|\b(?:vs|versus|and|against|with)\b\.?)\s*$/iu;
+const followingPeer = new RegExp(`^\\s*${joiner}\\s*`, "iu");
+const comparisonPeriod =
+  /^(?:上(?:一|个|個)?[季期年月]|前[季期年月]|去[年季]|过往|过去|過去|\d|(?:the )?(?:last|prior|previous|preceding|same|fiscal|q[1-4]|fy\d*)\b)/iu;
+const compare =
+  /比较|比較|对比|對比|相比|相較|相较|\b(?:compare[ds]?|comparison|versus|vs|against|contrast)\b/iu;
+const otherPossessor =
+  /(?:[和与與及跟、]|\b(?:to|and|with|against|versus|vs)\b\.?)\s*(?<peer>[\p{L}\p{N}.-]{1,40})(?:的(?:收[益入]|[毛净淨]利|财报|財報|营收|營收|现金流|現金流)|['’]s\b)/giu;
+
+function hasUnresolvedPeer(marked: string) {
+  if (compare.test(marked)) {
+    for (const peer of marked.matchAll(otherPossessor)) {
+      if (!comparisonPeriod.test(peer.groups?.peer ?? "")) {
+        return true;
+      }
+    }
+  }
+  const words = marked.split(mention);
+  return words.some((part, index) => {
+    const link = followingPeer.exec(part);
+    if (index > 0 && link) {
+      const peer = part.slice(link[0].length).trim();
+      return peer.length > 0 && !comparisonPeriod.test(peer);
+    }
+    return index < words.length - 1 && precedingPeer.test(part);
+  });
+}
+const instrument =
+  /(?:主题|主題|杠杆|槓桿|反向)?ETF\b|\b(?:ETP|leveraged|inverse)\b/iu;
+
+export function matchQuestionIssuer(question: string): SupportedIssuer | null {
+  const text = question.normalize("NFKC").trim().replace(whitespace, " ");
+  if (!text || text.includes(mention) || instrument.test(text)) {
+    return null;
+  }
+  const issuers = new Set<SupportedIssuer>();
+  const mark = (issuer: SupportedIssuer) => {
+    issuers.add(issuer);
+    return mention;
+  };
+  const markets = text.replace(
+    chineseMarket,
+    (_, market: string, code: string) => {
+      if (market.startsWith("港")) {
+        return `HK:${code}`;
+      }
+      return `${market.startsWith("沪") || market.startsWith("滬") ? "SH" : "TW"}:${code}`;
+    }
+  );
+  let conflictingMarket = false;
+  const tickers = markets.replace(listingToken, (token) => {
+    const qualified = token.toUpperCase();
+    const match = directory.find(({ listings }) =>
+      listings.some(
+        (listing) =>
+          hasMarket(qualified, listing) ||
+          (upperTicker.test(token) &&
+            listing.symbols.some((code) => code === token))
+      )
+    );
+    if (match) {
+      return mark(match.issuer);
+    }
+    const parts = qualified.split(marketSeparator);
+    if (
+      parts.length > 1 &&
+      parts.some((part) => knownCodes.has(part) || aliases.has(part))
+    ) {
+      conflictingMarket = true;
+    }
+    return token;
+  });
+  const marked = tickers.replace(namePattern, (raw: string) => {
+    const name = raw.toUpperCase();
+    const issuer = aliases.get(name);
+    return issuer && (!ambiguousApple.test(name) || companyContext.test(text))
+      ? mark(issuer)
+      : raw;
+  });
+  const [candidate] = issuers;
+  return issuers.size === 1 && !conflictingMarket && !hasUnresolvedPeer(marked)
+    ? (candidate ?? null)
+    : null;
+}

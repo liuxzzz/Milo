@@ -181,3 +181,58 @@ test("missing or indirect observations, other subjects and explicit replacement 
     assert.ok(x.kind === "clarify" && x.candidates.length === 1, question);
   }
 });
+
+test("SMIC consolidated profit and operating cash flow can ground an individual metric, with explicit choices for mixed evidence", () => {
+  const profit =
+    "合并本期净利润（3Q26）为 650.925 百万美元，上季（2Q26）为 733.219 百万美元，环比减少 82.294 百万美元（11.22%）。来源：公告第 4 页，季度经营业绩表。";
+  const cash =
+    "经营活动现金流量净额（3Q26）为 1,182.208 百万美元，上季（2Q26）为 2,522.116 百万美元，环比减少 1,339.908 百万美元（53.13%）。来源：公告第 8 页，现金流量表。";
+  const cn = groundFilingFollowUp("这个指标有改善吗？", { summary: profit });
+  assert.ok(cn.kind === "resolved");
+  assert.deepEqual(cn.candidate, {
+    metric: "netProfit",
+    label: "合并本期净利润",
+    periods: ["3Q26"],
+    bases: ["quarter"],
+  });
+  assert.equal(cn.resolvedQuestion, "合并本期净利润有改善吗（环比）？");
+  const en = groundFilingFollowUp("Did this metric improve?", {
+    summary: profit,
+  });
+  assert.ok(en.kind === "resolved");
+  assert.equal(
+    en.resolvedQuestion,
+    "Did consolidated net profit improve (quarter over quarter)?"
+  );
+  const changedBasis = groundFilingFollowUp("这个指标同比有改善吗？", {
+    summary: cash,
+  });
+  assert.ok(changedBasis.kind === "resolved");
+  assert.deepEqual(changedBasis.candidate, {
+    metric: "operatingCashFlow",
+    label: "经营活动现金流量净额",
+    periods: ["3Q26"],
+    bases: ["quarter"],
+  });
+  assert.equal(
+    changedBasis.resolvedQuestion,
+    "经营活动现金流量净额同比有改善吗？"
+  );
+  const multiple = groundFilingFollowUp("这个指标呢？", {
+    summary: profit,
+    followUpSummary: cash,
+  });
+  assert.ok(multiple.kind === "clarify");
+  assert.deepEqual(
+    multiple.candidates.map((candidate) => candidate.metric),
+    ["netProfit", "operatingCashFlow"]
+  );
+  for (const wrong of [
+    profit.replace("合并本期净利润", "归母净利润"),
+    profit.replace("650.925 百万美元", "650.925%"),
+    "合并本期净利润：公告未提取到可核对金额。",
+  ]) {
+    const outcome = groundFilingFollowUp("这个指标呢？", { summary: wrong });
+    assert.ok(outcome.kind === "clarify" && outcome.candidates.length === 0);
+  }
+});

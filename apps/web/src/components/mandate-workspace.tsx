@@ -13,6 +13,7 @@ import {
 import { ExternalLink, Plus, RefreshCw } from "lucide-react";
 import {
   type MouseEvent,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
@@ -230,7 +231,9 @@ export interface MandateWorkspaceHandle {
 export function MandateWorkspace({
   ref,
   onThesis,
+  renderComposer,
 }: {
+  renderComposer?: (compact: boolean) => ReactNode;
   ref: Ref<MandateWorkspaceHandle>;
   onThesis: OpenIssuerThesis;
 }) {
@@ -365,7 +368,7 @@ export function MandateWorkspace({
   const openForm = useCallback(
     (context: MandateContext | null, trigger: HTMLButtonElement) => {
       if (editor) {
-        setExistingDraft(editor.trigger !== trigger);
+        setExistingDraft(true);
       } else {
         setEditor({ context, trigger });
         setExistingDraft(false);
@@ -382,7 +385,11 @@ export function MandateWorkspace({
     setEditor(null);
     const trigger = editor?.trigger;
     requestAnimationFrame(() => {
-      if (trigger?.isConnected && trigger.getClientRects().length > 0) {
+      if (
+        trigger?.isConnected &&
+        !trigger.disabled &&
+        trigger.getClientRects().length > 0
+      ) {
         trigger.focus();
       } else {
         createButton.current?.focus();
@@ -422,12 +429,21 @@ export function MandateWorkspace({
           mandate,
           ...(current ?? []).filter((item) => item.id !== mandate.id),
         ]);
+        if (editor?.context && "origin" in editor.context) {
+          editor.context.onCreated();
+        }
         setNotice("委托已保存。");
+        const savedForm = titleRef.current?.closest("form");
         setEditor(null);
-        requestAnimationFrame(() => createButton.current?.focus());
+        requestAnimationFrame(() => {
+          const focused = document.activeElement;
+          if (focused === document.body || savedForm?.contains(focused)) {
+            createButton.current?.focus();
+          }
+        });
       });
     },
-    [perform]
+    [editor, perform]
   );
 
   const replaceMandate = useCallback((updated: Mandate) => {
@@ -504,6 +520,7 @@ export function MandateWorkspace({
             {editing ? "取消新建" : "新建委托"}
           </Button>
         </div>
+        {renderComposer?.(mandates?.length !== 0)}
         <div className="mt-4 empty:hidden" id="mandate-form">
           {editor ? (
             <MandateForm
