@@ -6,28 +6,34 @@
 
 Give Milo a question to revisit when a company publishes new results. For example, “Track SMIC’s gross margin and capacity utilization. How did they change from the previous quarter?” Your computer saves the mandate and the evidence. Open the source on desktop or phone, record your own assessment, and return to it when the next report arrives.
 
+This 29-second replay shows an investor asking Milo to check utilization in the next SMIC filing. The new finding takes them to page 5, where utilization rose from 93.7% to 97.3%. It uses two published reports and compresses the wait between quarters. [Q2 release](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [Q3, page 5](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=5)
+
+[Start Milo on your computer](#try-your-first-mandate) · [Connect your phone to that computer](#on-your-phone)
+
+<img src="docs/media/smic-follow-up-demo.gif" width="320" alt="The SMIC mandate on a mobile viewport shows the Q3 gross-margin finding, the prior Q2 assessment, and the separately sourced utilization follow-up." />
+
 ## Try your first mandate
 
-Download the source for the version you are reading (on GitHub, choose **Code → Download ZIP**), then extract it. On a computer with Docker Compose, open a terminal in the extracted folder containing `compose.yaml` and run:
+**Apple Silicon Mac.** Start Docker Desktop, download and extract the trial archive, then run `./Start-Milo.command` in the extracted folder. It loads the bundled images. Use `./Stop-Milo.command` to stop the trial and keep your data. [Download the v0.1.0 trial](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [Release notes and checksum](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [Open the trial on the host](http://localhost:3330)
+
+**Building from source?** Download the source for the version you are reading (**Code → Download ZIP** on GitHub). In the extracted folder containing `compose.yaml`, run:
 
 ```bash
 docker compose up --build -d --wait
 ```
 
-1. Open the homepage, select **新建委托** (new mandate), and choose **中芯国际** (SMIC, Shanghai 688981 / Hong Kong 00981). Enter the question above and choose daily or weekly checks. SMIC’s public earnings releases are available without credentials. [Open Milo](http://localhost:3000)
+[Open the source build on the host](http://localhost:3000)
+
+1. Open the homepage, select **新建委托** (new mandate), and choose **中芯国际** (SMIC, Shanghai 688981 / Hong Kong 00981). Enter the question above and choose daily or weekly checks. SMIC’s public earnings releases are available without credentials.
 2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. You can also leave a question for subsequent disclosures, such as whether utilization improved. When a later filing arrives, Milo shows your previous assessment and checks the follow-up against the new evidence.
 3. To personalize research, save your horizon and criteria under **我的投资原则**. Ask the mandate to apply your criteria, or name the indicators you want it to check. You can pause or end tracking at any time.
 
 You can start with your own view before any filing arrives. Under **我的投资理由** (my investment thesis), choose an issuer and write why you hold it and what you want to check. Turn that question into a mandate when you are ready. Each new finding keeps the thesis version on file when Milo collected it. The issuer picker also lists companies you have written about, including custom SEC issuers. [See a filing alongside the original thesis on mobile](docs/media/mobile-investment-thesis.png)
 
-In this 29-second replay on a mobile viewport, the investor marked the second-quarter evidence as insufficient and asked Milo to check utilization in later filings. After tracking resumed, Milo fetched the third-quarter release. Gross margin rose from 25.3% to 29.9% (page 1). The separate follow-up found utilization rose from 93.7% to 97.3% (page 5). The waiting time is compressed. Both sources remain accessible. [Q2 release](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [Q3 release](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
-
-<img src="docs/media/smic-follow-up-demo.gif" width="320" alt="The SMIC mandate on a mobile viewport shows the Q3 gross-margin finding, the prior Q2 assessment, and the separately sourced utilization follow-up." />
-
 | Source | Company and evidence | Setup |
 | --- | --- | --- |
 | SMIC investor relations | Quarterly earnings releases for SMIC. Milo checks gross margin, revenue and capacity utilization against the preceding quarter where the PDF supplies comparable figures. | Available by default. [SMIC earnings releases](https://www.smics.com/en/site/company_financialSummary) |
-| US SEC | SEC-reporting issuers such as TSMC, NVIDIA and Apple. Enter the issuer’s CIK or select a listed company. Milo checks the filing index and available XBRL figures for the question. | Set `SEC_USER_AGENT` in your local `.env` to the application name and a reachable contact email. Run `docker compose up -d` to apply the change, or restart the host-native services. |
+| US SEC | SEC-reporting issuers such as TSMC, NVIDIA and Apple. Enter the issuer’s CIK or select a listed company. Milo checks the filing index and available XBRL figures for the question. | Set `SEC_USER_AGENT` in your local `.env` to the application name and a reachable contact email. Apply the change with your original startup command, or restart the host-native services. |
 
 Optional read-only Tonghuashun import adds a holdings view with concentration by account and currency. Choose **发起跟踪** on a holding to start a research mandate. Confirm the suggested company or select an issuer, enter your question and cadence, then save. The mandate request contains the filing source, issuer, question, cadence and a retry identifier. Account identifiers, quantities and position values stay in the holdings view. Initial authorization happens on the host computer. Verification with an owner’s live ledger is pending. The app interface uses Simplified Chinese, and the free-form conversation composer supports local drafts.
 
@@ -75,16 +81,28 @@ Local development and the Docker installation above use the same default ports. 
 
 ## On your phone
 
-Install Tailscale on the host and phone, sign in with the same account, and connect both devices. On the host, run one of the following commands. Replace `3000` with your local Milo Web port if needed.
+Install Tailscale on the host and phone, sign in with the same account, and connect both devices. On the host, run one of the following commands. Use `3330` in place of `3000` for the trial archive, or substitute your configured Web port.
 
 | Private HTTPS port | Command on the host |
 | --- | --- |
 | 443 (default) | `tailscale serve --bg http://127.0.0.1:3000` |
 | 8443 (example) | `tailscale serve --bg --https=8443 http://127.0.0.1:3000` |
 
-In the host’s local `.env`, set `MILO_MOBILE_ORIGIN` to the HTTPS origin printed by Serve, for example `https://your-host.your-tailnet.ts.net:8443`, without a trailing slash. Set `MILO_MOBILE_OWNER` to your Tailscale login. From the repository root, run `docker compose up -d web` to apply the new settings. For a native install, restart the Web process.
+In the host’s local `.env`, set `MILO_MOBILE_ORIGIN` to the HTTPS origin printed by Serve, for example `https://your-host.your-tailnet.ts.net:8443`, without a trailing slash. Set `MILO_MOBILE_OWNER` to your Tailscale login. For a source build, run `docker compose up -d web` in the repository root to apply the settings. For the trial archive, run its `./Start-Milo.command` again. For a native install, restart the Web process.
 
 Open that HTTPS address on the connected phone and add it to the home screen. Keep the Web listener on loopback. The host must be online to read or update mandates. To import holdings, authorize the ledger on the host first. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+
+## Build the Apple Silicon trial archive
+
+From a Git checkout, maintainers can build a trial for an Apple Silicon Mac. Use Python 3.8+, Git, Docker Buildx with Linux ARM64 support, Docker API 1.49+ and Compose 2.24.4+. The output path must be new.
+
+```sh
+revision=$(git rev-parse HEAD)
+python3 scripts/apple-silicon-trial.py build --rev "$revision" --output ../Milo-Apple-Silicon.tar.gz
+python3 scripts/apple-silicon-trial.py verify --rev "$revision" --archive ../Milo-Apple-Silicon.tar.gz
+```
+
+The archive includes the selected commit’s source, its AGPL license, the two application images, PostgreSQL 17 and start/stop scripts. The verifier uses the local Git objects and Compose CLI, and prints the archive’s SHA-256. When distributing a build, provide its full commit ID and checksum with the download.
 
 ## Code quality
 

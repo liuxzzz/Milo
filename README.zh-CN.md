@@ -6,28 +6,34 @@
 
 把一个想长期核对的问题交给 Milo。比如「中芯国际这季的毛利率和产能利用率，跟上季相比有什么变化？」你的电脑会保存委托，定期检查公司的公开披露。手机和电脑都能打开财报原文、留下自己的判断，下次披露时再回看当时的依据。
 
+这段 29 秒的回放里，投资者在中芯国际二季报旁留下「下次核对产能利用率」。三季报到来，Milo 找到第 5 页的两期数字：93.7% 和 97.3%。回放使用两份公开公告，压缩了跨季等待时间。[二季报原文](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [三季报第 5 页](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=5)
+
+[在电脑上启动 Milo](#创建第一条委托) · [用手机连接这台电脑](#在手机上使用)
+
+<img src="docs/media/smic-follow-up-demo.gif" width="320" alt="手机视口中的中芯国际委托。三季报毛利率、基于二季报确认的判断和本期产能利用率复查结果各自标出依据。" />
+
 ## 创建第一条委托
 
-先下载当前版本源码并解压。在 GitHub 页面可选择 **Code → Download ZIP**。在装有 Docker Compose 的电脑上，用终端进入含有 `compose.yaml` 的解压目录，启动 Milo。
+**Apple Silicon Mac** 用户先启动 Docker Desktop，下载并完整解压试用包，在解压目录执行 `./Start-Milo.command` 加载随包镜像。用 `./Stop-Milo.command` 可以停止试用并保留数据。[下载 v0.1.0 试用包](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [发行说明与校验值](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [在这台电脑上打开试用版](http://localhost:3330)
+
+**从源码启动**时，在 GitHub 选择当前版本的 **Code → Download ZIP**，解压后进入含有 `compose.yaml` 的目录，运行：
 
 ```bash
 docker compose up --build -d --wait
 ```
 
-1. 打开首页，点击「新建委托」，选择「中芯国际（沪 688981 / 港 00981）」，写下上面的问题，选择每天或每周检查。查询中芯国际官网的季度业绩公告无需凭据。[打开 Milo](http://localhost:3000)
+[在这台电脑上打开源码版](http://localhost:3000)
+
+1. 打开首页，点击「新建委托」，选择「中芯国际（沪 688981 / 港 00981）」，写下上面的问题，选择每天或每周检查。查询中芯国际官网的季度业绩公告无需凭据。
 2. 保持主机运行，等待首次检查。在结果里打开原始 PDF，对照页码和两期数字，再点「记录我的判断」写下结论。还可以补一句「以后也帮我核对产能利用率」。下一次收到发布日期更晚的披露时，Milo 会列出你当时的判断，用新资料单独核对这条问题。
 3. 需要按自己的习惯研究时，在「我的投资原则」保存投资期限和标准。创建委托时可直接点名指标，也可交代「按我的投资原则核对」。委托可随时暂停或结束。
 
 如果你已经有自己的判断，可以先在「我的投资理由」选择公司，写下为什么愿意持有它，以及哪一个问题值得复查。保存后可用这个问题新建跟踪委托。每份新收录的公告都会保留收录时你写下的那一版。再次打开「选择公司」，可以找回先前写过理由的公司，包括自己填写 CIK 的公司。[查看手机上的财报和当时的投资理由](docs/media/mobile-investment-thesis.png)
 
-这段 29 秒的演示在手机尺寸页面上回放两期历史披露，并压缩了等待时间。在二季报上记录「证据不足」并交代核对产能利用率，恢复跟踪后，后台读取到三季报。原委托查到毛利率从 25.3% 升至 29.9%（第 1 页），复查问题查到产能利用率从 93.7% 升至 97.3%（第 5 页）。两份原始公告均可回看。[二季报原文](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [三季报原文](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
-
-<img src="docs/media/smic-follow-up-demo.gif" width="320" alt="手机视口中的中芯国际委托。三季报毛利率、基于二季报确认的判断和本期产能利用率复查结果各自标出依据。" />
-
 | 披露来源 | 支持范围 | 启用方式 |
 | --- | --- | --- |
 | 中芯国际投资者关系官网 | 中芯国际的季度业绩公告。Milo 从 PDF 核对毛利率、营收和产能利用率，有同口径数字时计算环比变化。 | 默认可用。[中芯国际季度业绩](https://www.smics.com/en/site/company_financialSummary) |
-| 美国 SEC | 台积电、英伟达、苹果等在 SEC 披露的发行人。选择列表中的公司或填写 CIK，按问题检查申报目录及可用的 XBRL 财务数据。 | 在本机 `.env` 中填写 `SEC_USER_AGENT`，包含应用名称和可联系的邮箱。用 `docker compose up -d` 应用配置，原生开发模式则重启服务。 |
+| 美国 SEC | 台积电、英伟达、苹果等在 SEC 披露的发行人。选择列表中的公司或填写 CIK，按问题检查申报目录及可用的 XBRL 财务数据。 | 在本机 `.env` 中填写 `SEC_USER_AGENT`，包含应用名称和可联系的邮箱。用原先的启动命令应用配置，原生开发模式则重启服务。 |
 
 可选的同花顺只读连接用于导入当前持仓，按账本和币种查看集中度。点持仓行的「发起跟踪」即可新建委托。核对预选公司，或手动选择实际发布公告的公司，再填写问题和频率并保存。委托请求只携带披露来源、公司标识、问题、频率和用于重试去重的请求编号。首次授权在主机上完成，真实账户的首次导入仍待用户验收。自由对话输入支持本地草稿。
 
@@ -75,16 +81,28 @@ Agent 服务默认运行在 `127.0.0.1:4111`，仅提供健康检查。首页对
 
 ## 在手机上使用
 
-在主机和手机上安装 Tailscale，登录同一账号并连接。在主机上任选下面一条命令。如果 Milo Web 使用其他本机端口，将命令中的 `3000` 换成实际端口。
+在主机和手机上安装 Tailscale，登录同一账号并连接。在主机上任选下面一条命令。试用包将命令中的 `3000` 换成 `3330`；自定义端口时换成实际的 Web 端口。
 
 | 手机访问的 HTTPS 端口 | 主机命令 |
 | --- | --- |
 | 443（默认） | `tailscale serve --bg http://127.0.0.1:3000` |
 | 8443（示例） | `tailscale serve --bg --https=8443 http://127.0.0.1:3000` |
 
-在主机的 `.env` 中，把 `MILO_MOBILE_ORIGIN` 设为 Serve 输出的 HTTPS 地址，保留自定义端口并去掉末尾的斜杠，例如 `https://your-host.your-tailnet.ts.net:8443`。将 `MILO_MOBILE_OWNER` 设为本人的 Tailscale 登录名。在仓库根目录运行 `docker compose up -d web` 使配置生效。原生安装则重启 Web 进程。
+在主机的 `.env` 中，把 `MILO_MOBILE_ORIGIN` 设为 Serve 输出的 HTTPS 地址，保留自定义端口并去掉末尾的斜杠，例如 `https://your-host.your-tailnet.ts.net:8443`。将 `MILO_MOBILE_OWNER` 设为本人的 Tailscale 登录名。源码版在仓库根目录运行 `docker compose up -d web` 使配置生效。试用包在解压目录重新运行 `./Start-Milo.command`。原生安装则重启 Web 进程。
 
 用已连接的手机打开该 HTTPS 地址，可以添加到主屏幕。Web 保持监听本机回环地址。查看或修改委托时，手机需要连得上主机。首次导入持仓时，先在主机上授权账本。[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+
+## 构建 Apple Silicon 试用包
+
+维护者可以从 Git 工作区为 Apple Silicon Mac 构建试用包。需要 Python 3.8+、Git、支持 Linux ARM64 的 Docker Buildx、Docker API 1.49+ 和 Compose 2.24.4+。请选择尚未使用的输出文件名。
+
+```sh
+revision=$(git rev-parse HEAD)
+python3 scripts/apple-silicon-trial.py build --rev "$revision" --output ../Milo-Apple-Silicon.tar.gz
+python3 scripts/apple-silicon-trial.py verify --rev "$revision" --archive ../Milo-Apple-Silicon.tar.gz
+```
+
+压缩包内含对应提交的源码、AGPL 许可证、两个应用镜像、PostgreSQL 17 以及启停脚本。核验命令使用本地 Git 对象和 Compose CLI，输出整包 SHA-256。分发时将完整提交编号和校验值与下载文件一起提供。
 
 ## 工程检查
 
