@@ -139,6 +139,7 @@ test("ordinary reads and holdings refresh use the normal agent; missing IDs and 
     tools,
     async (available) => {
       await call(available, { field: "horizon", value: "五年" });
+      await call(available, { field: "horizon", value: "投资期限" });
       return falseClaim;
     }
   );

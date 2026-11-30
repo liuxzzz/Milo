@@ -20,6 +20,8 @@ const receipt = z.object({
   field: z.enum(["horizon", "criteria"]),
   status: z.enum(["saved", "already_applied"]),
 });
+const placeholder =
+  /^(?:我的|my )?(?:(?:投资|投資|investment )?(?:期限|原则|原則|偏好|风格|horizon|criteria|principles?|preferences?)|这个|这条|刚才的|this|that)[。.!！]?$/iu;
 const clarify = "请告诉我要记住的投资原则或投资期限，以及要保存的具体内容。";
 const unavailable = "未能核实这次偏好保存的结果。请查询当前投资偏好，或重试。";
 
@@ -59,7 +61,12 @@ export async function handleChatPreferenceCommand(
       " 若缺少明确的字段或内容，询问用户。每轮只能保存一项。",
     inputSchema,
     execute: (input, context) => {
-      if (execution || !quotedPreference(turn, input.value)) {
+      if (
+        execution ||
+        input.value === turn.userText.trim() ||
+        placeholder.test(input.value) ||
+        !quotedPreference(turn, input.value)
+      ) {
         return Promise.resolve({ status: "needs_clarification" });
       }
       edit = input;
