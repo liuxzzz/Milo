@@ -39,3 +39,16 @@ assert.ok(
 process.stdout.write(
   "PASS Local owner access and investment mandate storage\n"
 );
+
+const inbox = await fetch(new URL("/api/filing-inbox", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(inbox.status, 200, "Local owner could not open the filing inbox");
+const page = await inbox.json();
+assert.ok(
+  Array.isArray(page.entries) &&
+    page.entries.every((entry) => entry.isRead === false) &&
+    (page.nextCursor === null || typeof page.nextCursor === "string"),
+  "Unexpected response from the unread filing inbox"
+);
+process.stdout.write("PASS Local owner filing inbox\n");

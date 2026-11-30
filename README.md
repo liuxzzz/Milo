@@ -14,13 +14,7 @@ This 29-second replay shows an investor asking Milo to check utilization in the 
 
 ## Try your first mandate
 
-**Apple Silicon Mac.** Start Docker Desktop, download and extract the trial archive, then run `./Start-Milo.command` in the extracted folder. It loads the bundled images. Use `./Stop-Milo.command` to stop the trial and keep your data. [Download the v0.1.0 trial](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [Release notes and checksum](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [Open the trial on the host](http://localhost:3330)
-
-The v0.1.0 archive can answer a year-over-year question with a quarter-over-quarter figure. For questions about comparison periods, use the current source build below. Its findings identify the periods used and report when the requested comparison is unavailable.
-
-Watched the demo, got stuck during setup, or tried your own question? Pick the step you reached. [Share trial feedback on GitHub](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
-
-**Building from source?** Download the source for the version you are reading (**Code → Download ZIP** on GitHub). In the extracted folder containing `compose.yaml`, run:
+**Current version.** Start Docker and download the source for the version you are reading (**Code → Download ZIP** on GitHub). In the extracted folder containing `compose.yaml`, run:
 
 ```bash
 docker compose up --build -d --wait
@@ -31,6 +25,14 @@ docker compose up --build -d --wait
 1. Open the homepage, select **新建委托** (new mandate), and choose **中芯国际** (SMIC, Shanghai 688981 / Hong Kong 00981). Enter the question above and choose daily or weekly checks. SMIC’s public earnings releases are available without credentials.
 2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. You can also leave a question for subsequent disclosures, such as whether utilization improved. When a later filing arrives, Milo shows your previous assessment and checks the follow-up against the new evidence.
 3. To personalize research, save your horizon and criteria under **我的投资原则**. Ask the mandate to apply your criteria, or name the indicators you want it to check. You can pause or end tracking at any time.
+
+In the current source build, open **披露收件箱** (filing inbox) to see results from all your mandates. Expand an entry to review the question and its source, then mark it as read when you are done. Your phone and computer share this reading state. Reports collected before the upgrade appear under **全部** (all) and can be added to the reading queue.
+
+**v0.1.0 trial for Apple Silicon Macs.** Start Docker Desktop, download and extract the trial archive, then run `./Start-Milo.command` in the extracted folder. It loads the bundled images. Use `./Stop-Milo.command` to stop the trial and keep your data. [Download the v0.1.0 trial](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [Release notes and checksum](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [Open the trial on the host](http://localhost:3330)
+
+The v0.1.0 archive can answer a year-over-year question with a quarter-over-quarter figure. Use the current source build above to verify comparison periods and use the filing inbox.
+
+Watched the demo, got stuck during setup, or tried your own question? Pick the step you reached. [Share trial feedback on GitHub](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
 
 You can start with your own view before any filing arrives. Under **我的投资理由** (my investment thesis), choose an issuer and write why you hold it and what you want to check. Turn that question into a mandate when you are ready. Each new finding keeps the thesis version on file when Milo collected it. The issuer picker also lists companies you have written about, including custom SEC issuers. [See a filing alongside the original thesis on mobile](docs/media/mobile-investment-thesis.png)
 

@@ -12,6 +12,10 @@ import {
 } from "@milo/contracts";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  focusDecisionDraft,
+  useFilingDecisions,
+} from "@/components/filing-decision-state";
 import { FilingQuestion, FilingSummary } from "@/components/filing-summary";
 import { FollowUpQuestion } from "@/components/follow-up-question";
 import { FilingThesis } from "@/components/thesis-text";
@@ -29,7 +33,7 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeStyle: "short",
 });
 
-function DecisionText({
+export function DecisionText({
   decision,
 }: {
   decision: Pick<
@@ -172,7 +176,6 @@ async function writeDecision(
 interface FilingProps {
   filing: Mandate["findings"][number];
   mandateId: string;
-  onSaved: (context: ReviewContext) => void;
   reviewContext: ReviewContext | null;
   status: Mandate["status"];
 }
@@ -180,9 +183,8 @@ interface FilingProps {
 export function FilingDecisions({
   filing,
   mandateId,
-  reviewContext,
+  reviewContext: serverContext,
   status,
-  onSaved,
 }: FilingProps) {
   const id = useId();
   const [editing, setEditing] = useState(false);
@@ -196,7 +198,11 @@ export function FilingDecisions({
       ? "已填入整项委托当前的复查问题。改写会替换它，清空并保存会结束这项额外复查。"
       : "填入的问题将用于这项委托后续的新披露。";
   const submitLabel = pending ? "正在保存…" : saveLabel(original, next);
-  const [saved, setSaved] = useState<FilingDecision | null>(null);
+  const { local, reviewContext, onSaved } = useFilingDecisions(
+    mandateId,
+    serverContext
+  );
+  const saved = local?.byFiling[filing.accession];
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const lastSubmit = useRef<{ fields: string; requestId: string } | null>(null);
@@ -212,12 +218,22 @@ export function FilingDecisions({
   const entryLabel = editing ? "取消记录" : recordLabel;
   useEffect(() => () => active.current?.abort(), []);
   const toggle = useCallback(() => {
+    const other = document.querySelector<HTMLFormElement>(
+      `form[data-milo-decision-draft="${mandateId}/${filing.accession}"]`
+    );
+    if (
+      !editing &&
+      other &&
+      focusDecisionDraft(other.parentElement ?? document)
+    ) {
+      return;
+    }
     setEditing((previous) => !previous);
     setBase(reviewContext);
     setQuestion(reviewContext?.followUpQuestion ?? "");
     setError("");
     setNotice("");
-  }, [reviewContext]);
+  }, [editing, filing.accession, mandateId, reviewContext]);
   const refreshConflict = useCallback(
     async (signal: AbortSignal) => {
       const context = await latestReviewContext(mandateId, signal);
@@ -279,7 +295,6 @@ export function FilingDecisions({
         }
         if (!controller.signal.aborted) {
           lastSubmit.current = null;
-          setSaved(decision);
           setEditing(false);
           setNotice("判断已保存。");
           requestAnimationFrame(() => toggleButton.current?.focus());
@@ -340,7 +355,11 @@ export function FilingDecisions({
       </Button>
       <div id={`${id}-form`}>
         {editing ? (
-          <form className="mt-2" data-milo-decision-draft="" onSubmit={submit}>
+          <form
+            className="mt-2"
+            data-milo-decision-draft={`${mandateId}/${filing.accession}`}
+            onSubmit={submit}
+          >
             <fieldset className="grid min-w-0 gap-3" disabled={pending}>
               <div>
                 <label className="text-sm" htmlFor={`${id}-assessment`}>

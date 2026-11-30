@@ -7,6 +7,7 @@ export {
   listFilingDecisions,
   recordFilingDecision,
 } from "./filing-decisions.js";
+export { listFilingInbox, setFilingRead } from "./filing-inbox.js";
 export {
   readInvestmentProfile,
   saveInvestmentProfile,

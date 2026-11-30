@@ -14,13 +14,7 @@
 
 ## 创建第一条委托
 
-**Apple Silicon Mac** 用户先启动 Docker Desktop，下载并完整解压试用包，在解压目录执行 `./Start-Milo.command` 加载随包镜像。用 `./Stop-Milo.command` 可以停止试用并保留数据。[下载 v0.1.0 试用包](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [发行说明与校验值](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [在这台电脑上打开试用版](http://localhost:3330)
-
-v0.1.0 试用包可能用环比数字回答同比问题。要核对同比或环比，请使用下面的当前源码版。结果会列出比较期间，缺少对应数据时会说明。
-
-只看了演示、启动遇到问题，或已经试了自己的研究问题？选一下你试到哪一步就可以提交。[在 GitHub 反馈试用进度](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
-
-**从源码启动**时，在 GitHub 选择当前版本的 **Code → Download ZIP**，解压后进入含有 `compose.yaml` 的目录，运行：
+**当前版本**。启动 Docker，随后在 GitHub 选择 **Code → Download ZIP**，解压后进入含有 `compose.yaml` 的目录，运行：
 
 ```bash
 docker compose up --build -d --wait
@@ -31,6 +25,14 @@ docker compose up --build -d --wait
 1. 打开首页，点击「新建委托」，选择「中芯国际（沪 688981 / 港 00981）」，写下上面的问题，选择每天或每周检查。查询中芯国际官网的季度业绩公告无需凭据。
 2. 保持主机运行，等待首次检查。在结果里打开原始 PDF，对照页码和两期数字，再点「记录我的判断」写下结论。还可以补一句「以后也帮我核对产能利用率」。下一次收到发布日期更晚的披露时，Milo 会列出你当时的判断，用新资料单独核对这条问题。
 3. 需要按自己的习惯研究时，在「我的投资原则」保存投资期限和标准。创建委托时可直接点名指标，也可交代「按我的投资原则核对」。委托可随时暂停或结束。
+
+用当前源码版打开首页的「披露收件箱」，可以一起查收各项委托的结果。展开一条披露，核对当时的问题和原文，再决定是否标为已阅。手机与电脑共用阅读状态。升级前的报告可在「全部」里找到，也可以手动放回待阅。
+
+**v0.1.0 试用包（Apple Silicon Mac）**。启动 Docker Desktop，下载并完整解压试用包，在解压目录执行 `./Start-Milo.command` 加载随包镜像。用 `./Stop-Milo.command` 可以停止试用并保留数据。[下载 v0.1.0 试用包](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [发行说明与校验值](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [在这台电脑上打开试用版](http://localhost:3330)
+
+v0.1.0 试用包可能用环比数字回答同比问题。核对比较期间或使用披露收件箱时，请使用上面的当前源码版。
+
+只看了演示、启动遇到问题，或已经试了自己的研究问题？选一下你试到哪一步就可以提交。[在 GitHub 反馈试用进度](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
 
 如果你已经有自己的判断，可以先在「我的投资理由」选择公司，写下为什么愿意持有它，以及哪一个问题值得复查。保存后可用这个问题新建跟踪委托。每份新收录的公告都会保留收录时你写下的那一版。再次打开「选择公司」，可以找回先前写过理由的公司，包括自己填写 CIK 的公司。[查看手机上的财报和当时的投资理由](docs/media/mobile-investment-thesis.png)
 

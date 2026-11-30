@@ -1,22 +1,16 @@
 "use client";
 
-import type { Mandate, MandateAction, ReviewContext } from "@milo/contracts";
+import type { Mandate, MandateAction } from "@milo/contracts";
 import { issuerName } from "@milo/domain";
-import { ExternalLink } from "lucide-react";
 import { type MouseEvent, useCallback, useState } from "react";
-import {
-  FilingDecisions,
-  FollowUpReview,
-  filingPublisher,
-  MandateDecisionHistory,
-} from "@/components/filing-decisions";
-import { FilingQuestion, FilingSummary } from "@/components/filing-summary";
+import { useFilingDecisions } from "@/components/filing-decision-state";
+import { MandateDecisionHistory } from "@/components/filing-decisions";
+import { FilingEvidence } from "@/components/filing-evidence";
 import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import {
   MandateQuestionEditor,
   type ReviseQuestion,
 } from "@/components/mandate-question-editor";
-import { FilingThesis } from "@/components/thesis-text";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -68,18 +62,10 @@ export function MandateCard({
   onRevise,
   secConfigured,
 }: CardProps) {
-  const [revision, setRevision] = useState(0);
-  const [savedContext, setSavedContext] = useState<ReviewContext | null>(null);
-  const onDecisionSaved = useCallback((context: ReviewContext) => {
-    setSavedContext(context);
-    setRevision((value) => value + 1);
-  }, []);
-  const reviewContext =
-    savedContext &&
-    (!mandate.reviewContext ||
-      savedContext.createdAt > mandate.reviewContext.createdAt)
-      ? savedContext
-      : mandate.reviewContext;
+  const { local, reviewContext } = useFilingDecisions(
+    mandate.id,
+    mandate.reviewContext
+  );
   const [confirming, setConfirming] = useState(false);
   const stop = useCallback(
     () => onAction(mandate.id, "stop"),
@@ -166,31 +152,7 @@ export function MandateCard({
                   发布于 <time dateTime={item.filedOn}>{item.filedOn}</time> ·{" "}
                   {item.form} · {item.title}
                 </summary>
-                <FilingQuestion question={item.questionAtReview} />
-                <FilingSummary
-                  filing={item}
-                  question={item.questionAtReview ?? ""}
-                  text={item.summary}
-                />
-                <a
-                  className="inline-flex min-h-11 items-center gap-1.5 text-sm underline underline-offset-4"
-                  href={item.url}
-                  referrerPolicy="no-referrer"
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  查看{filingPublisher(item)}原文
-                  <ExternalLink aria-hidden="true" className="size-3.5" />
-                </a>
-                <FilingThesis thesis={item.thesisAtReview} />
-                <FollowUpReview filing={item} />
-                <FilingDecisions
-                  filing={item}
-                  mandateId={mandate.id}
-                  onSaved={onDecisionSaved}
-                  reviewContext={reviewContext}
-                  status={mandate.status}
-                />
+                <FilingEvidence filing={item} mandate={mandate} />
               </details>
             ))}
           </div>
@@ -204,7 +166,10 @@ export function MandateCard({
       >
         查看公司投资理由
       </Button>
-      <MandateDecisionHistory mandateId={mandate.id} revision={revision} />
+      <MandateDecisionHistory
+        mandateId={mandate.id}
+        revision={local?.revision ?? 0}
+      />
       {mandate.status !== "stopped" && (
         <div className="mt-2">
           {confirming ? (

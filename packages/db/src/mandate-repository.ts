@@ -34,10 +34,8 @@ import {
 } from "./decision-context.js";
 import type { createDatabase } from "./index.js";
 import { readInvestmentProfile } from "./investment-profile.js";
-import {
-  readIssuerThesisIdForPublication,
-  toIssuerThesis,
-} from "./issuer-thesis.js";
+import { readIssuerThesisIdForPublication } from "./issuer-thesis.js";
+import { findingSelection, publishedFinding } from "./published-finding.js";
 import {
   filingDecisions,
   mandateFindings,
@@ -75,26 +73,7 @@ async function readMandates(
         limit: 1,
       },
       findings: {
-        columns: {
-          evidence: true,
-          followUpSummary: true,
-          questionAtReview: true,
-        },
-        with: {
-          priorDecision: decisionContextSelection,
-          thesisAtReview: true,
-          decisions: {
-            columns: {
-              id: true,
-              createdAt: true,
-              assessment: true,
-              note: true,
-              followUpQuestion: true,
-            },
-            orderBy: [desc(filingDecisions.sequence)],
-            limit: 1,
-          },
-        },
+        ...findingSelection,
         orderBy: [
           desc(mandateFindings.filedOn),
           desc(mandateFindings.accession),
@@ -110,30 +89,7 @@ async function readMandates(
     checkedAt: row.checkedAt?.toISOString() ?? null,
     nextCheckAt: row.nextCheckAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
-    findings: row.findings.map(
-      ({
-        evidence,
-        questionAtReview,
-        decisions: judgments,
-        priorDecision,
-        followUpSummary,
-        thesisAtReview,
-      }) => {
-        const [latest] = judgments;
-        return {
-          ...evidence,
-          questionAtReview,
-          thesisAtReview: thesisAtReview
-            ? toIssuerThesis(thesisAtReview)
-            : null,
-          priorDecision: decisionContext(priorDecision),
-          followUpSummary,
-          latestDecision: latest
-            ? { ...latest, createdAt: latest.createdAt.toISOString() }
-            : null,
-        };
-      }
-    ),
+    findings: row.findings.map(publishedFinding),
   }));
 }
 

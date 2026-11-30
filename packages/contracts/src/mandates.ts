@@ -155,6 +155,14 @@ const publishedFilingSchema = z.union([
   filingEvidenceSchema.extend(findingContext),
   smicFilingEvidenceSchema.extend(findingContext),
 ]);
+const findingFields = {
+  ...findingContext,
+  latestDecision: filingDecisionSchema.nullable().default(null),
+};
+export const mandateFindingSchema = z.union([
+  filingEvidenceSchema.extend(findingFields),
+  smicFilingEvidenceSchema.extend(findingFields),
+]);
 export const filingDecisionResponseSchema = z.object({
   decision: filingDecisionSchema,
 });
@@ -183,18 +191,7 @@ export const mandateSchema = z.object({
   nextCheckAt: z.iso.datetime().nullable(),
   lastCheckFailed: z.boolean(),
   reviewContext: reviewContextSchema.nullable().default(null),
-  findings: z.array(
-    z.union([
-      filingEvidenceSchema.extend({
-        ...findingContext,
-        latestDecision: filingDecisionSchema.nullable().default(null),
-      }),
-      smicFilingEvidenceSchema.extend({
-        ...findingContext,
-        latestDecision: filingDecisionSchema.nullable().default(null),
-      }),
-    ])
-  ),
+  findings: z.array(mandateFindingSchema),
 });
 export const mandateListSchema = z.object({
   mandates: z.array(mandateSchema),

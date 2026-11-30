@@ -20,6 +20,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { FilingDecisionProvider } from "@/components/filing-decision-state";
+import { FilingInbox } from "@/components/filing-inbox";
 import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import { MandateCard } from "@/components/mandate-card";
 import {
@@ -477,84 +479,87 @@ export function MandateWorkspace({
   );
 
   return (
-    <section aria-labelledby="mandates-heading" className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1
-          className="text-[clamp(1.75rem,4vw,2.5rem)] leading-tight font-medium tracking-tight"
-          id="mandates-heading"
-        >
-          跟踪委托
-        </h1>
-        <Button
-          aria-controls="mandate-form"
-          aria-expanded={editing}
-          className="min-h-12"
-          disabled={busy !== null}
-          onClick={toggleForm}
-          ref={createButton}
-          type="button"
-        >
-          <Plus
-            aria-hidden="true"
-            className={editing ? "rotate-45" : undefined}
-          />
-          {editing ? "取消新建" : "新建委托"}
-        </Button>
-      </div>
-      <div className="mt-4 empty:hidden" id="mandate-form">
-        {editor ? (
-          <MandateForm
-            context={editor.context}
-            error={error?.key === "create" ? error.message : null}
-            existingDraft={existingDraft}
-            onCancel={dismissForm}
-            onCreate={save}
-            pending={busy}
-            secConfigured={secConfigured}
-            titleRef={titleRef}
-          />
-        ) : null}
-      </div>
-      {mandates?.length === 0 && (
-        <p className="text-muted-foreground mt-4 text-base leading-7">
-          还没有跟踪委托。选一家公司，交代 Milo 在后续披露里帮你核对什么。
-        </p>
-      )}
-      {(mandates === null || mandates.length === 0) && <FilingExample />}
-      <div className="mt-4 grid gap-5 empty:hidden">
-        {mandates?.map((mandate) => (
-          <MandateCard
-            busy={busy !== null}
-            error={error?.key === mandate.id ? error.message : null}
-            key={mandate.id}
-            mandate={mandate}
-            onAction={change}
-            onRevise={revise}
-            onThesis={onThesis}
-            secConfigured={secConfigured}
-          />
-        ))}
-      </div>
-      {error?.key === "list" && (
-        <p className="text-destructive mt-3 text-sm" role="alert">
-          {error.message}
-        </p>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button
-          className="text-muted-foreground min-h-11 px-2"
-          disabled={busy !== null}
-          onClick={refresh}
-          type="button"
-          variant="ghost"
-        >
-          <RefreshCw aria-hidden="true" />
-          {busy === "list" ? "正在读取委托…" : "刷新委托"}
-        </Button>
-        <span aria-live="polite" className="text-muted-foreground text-sm">
-          {notice}
-        </span>
-      </div>
-    </section>
+    <FilingDecisionProvider>
+      <section aria-labelledby="mandates-heading" className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1
+            className="text-[clamp(1.75rem,4vw,2.5rem)] leading-tight font-medium tracking-tight"
+            id="mandates-heading"
+          >
+            跟踪委托
+          </h1>
+          <Button
+            aria-controls="mandate-form"
+            aria-expanded={editing}
+            className="min-h-12"
+            disabled={busy !== null}
+            onClick={toggleForm}
+            ref={createButton}
+            type="button"
+          >
+            <Plus
+              aria-hidden="true"
+              className={editing ? "rotate-45" : undefined}
+            />
+            {editing ? "取消新建" : "新建委托"}
+          </Button>
+        </div>
+        <div className="mt-4 empty:hidden" id="mandate-form">
+          {editor ? (
+            <MandateForm
+              context={editor.context}
+              error={error?.key === "create" ? error.message : null}
+              existingDraft={existingDraft}
+              onCancel={dismissForm}
+              onCreate={save}
+              pending={busy}
+              secConfigured={secConfigured}
+              titleRef={titleRef}
+            />
+          ) : null}
+        </div>
+        <FilingInbox mandates={mandates} />
+        {mandates?.length === 0 && (
+          <p className="text-muted-foreground mt-4 text-base leading-7">
+            还没有跟踪委托。选一家公司，交代 Milo 在后续披露里帮你核对什么。
+          </p>
+        )}
+        {(mandates === null || mandates.length === 0) && <FilingExample />}
+        <div className="mt-4 grid gap-5 empty:hidden">
+          {mandates?.map((mandate) => (
+            <MandateCard
+              busy={busy !== null}
+              error={error?.key === mandate.id ? error.message : null}
+              key={mandate.id}
+              mandate={mandate}
+              onAction={change}
+              onRevise={revise}
+              onThesis={onThesis}
+              secConfigured={secConfigured}
+            />
+          ))}
+        </div>
+        {error?.key === "list" && (
+          <p className="text-destructive mt-3 text-sm" role="alert">
+            {error.message}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button
+            className="text-muted-foreground min-h-11 px-2"
+            disabled={busy !== null}
+            onClick={refresh}
+            type="button"
+            variant="ghost"
+          >
+            <RefreshCw aria-hidden="true" />
+            {busy === "list" ? "正在读取委托…" : "刷新委托"}
+          </Button>
+          <span aria-live="polite" className="text-muted-foreground text-sm">
+            {notice}
+          </span>
+        </div>
+      </section>
+    </FilingDecisionProvider>
   );
 }

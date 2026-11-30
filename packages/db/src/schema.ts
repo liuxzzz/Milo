@@ -149,6 +149,11 @@ export const mandateFindings = miloSchema.table(
       .references(() => mandates.id, { onDelete: "cascade" }),
     accession: text("accession").notNull(),
     filedOn: text("filed_on").notNull(),
+    collectedAt: timestamp("collected_at", {
+      withTimezone: true,
+      precision: 3,
+    }).defaultNow(),
+    isRead: boolean("is_read").default(false),
     questionAtReview: text("question_at_review").notNull(),
     priorDecisionId: uuid("prior_decision_id").references(
       (): AnyPgColumn => filingDecisions.id
@@ -166,6 +171,20 @@ export const mandateFindings = miloSchema.table(
       row.filedOn,
       row.accession
     ),
+    index("filing_inbox_order").on(
+      row.collectedAt.desc().nullsLast(),
+      row.filedOn.desc(),
+      row.mandateId.desc(),
+      row.accession.desc()
+    ),
+    index("filing_inbox_unread")
+      .on(
+        row.collectedAt.desc().nullsLast(),
+        row.filedOn.desc(),
+        row.mandateId.desc(),
+        row.accession.desc()
+      )
+      .where(sql`${row.isRead} = false`),
   ]
 );
 

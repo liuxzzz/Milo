@@ -27,6 +27,18 @@ export type LedgerHolding = z.infer<typeof ledgerHoldingSchema>;
 export type LedgerAccountList = z.infer<typeof ledgerAccountListSchema>;
 
 export {
+  type FilingInboxCursor,
+  type FilingInboxEntry,
+  type FilingInboxPage,
+  type FilingInboxScope,
+  filingInboxCursorSchema,
+  filingInboxCursorTokenSchema,
+  filingInboxPageSchema,
+  filingInboxScopeSchema,
+  type SetFilingRead,
+  setFilingReadSchema,
+} from "./filing-inbox.js";
+export {
   type InvestmentPreferences,
   type InvestmentProfileSnapshot,
   investmentPreferencesSchema,

@@ -6,6 +6,9 @@ import {
   createMandateSchema,
   enabledMandateSources,
   type FilingEvidence,
+  type FilingInboxCursor,
+  type FilingInboxEntry,
+  type FilingInboxScope,
   mandateSchema,
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
@@ -15,15 +18,18 @@ import {
   createDatabase,
   createMandateRepository,
   listFilingDecisions,
+  listFilingInbox,
   MandateConflictError,
   readInvestmentProfile,
   recordFilingDecision,
   saveInvestmentProfile,
   saveIssuerThesis,
+  setFilingRead,
 } from "./index.js";
 import {
   investmentProfiles,
   issuerThesisRevisions,
+  mandateFindings,
   mandates,
 } from "./schema.js";
 import { migrateTestDatabase } from "./test-migrations.js";
@@ -1024,4 +1030,189 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       assert.deepEqual(history?.entries[0]?.filing.thesisAtReview, initial);
     }
   );
+});
+
+test("filing inbox pages all mandates by collection time and persists owner read state", {
+  skip: connectionString
+    ? false
+    : "Set MILO_TEST_DATABASE_URL to an isolated database.",
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const repo = createMandateRepository(db);
+  const id = randomUUID();
+  const otherId = randomUUID();
+  t.after(async () => {
+    try {
+      await db.delete(mandates).where(inArray(mandates.id, [id, otherId]));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  assert.deepEqual(
+    await repo.list(),
+    [],
+    "Use a test database with no investor mandates."
+  );
+  const draft = {
+    requestId: id,
+    cik: "320193",
+    question: "Track inventory?",
+    cadence: "weekly" as const,
+  };
+  await repo.create(draft);
+  function filing(n: number): FilingEvidence {
+    const accession = `0000320193-26-${String(n).padStart(6, "0")}`;
+    return {
+      accession,
+      filedOn: n % 2 === 0 ? "2026-02-01" : "2026-01-01",
+      form: "10-Q",
+      title: "Fixture",
+      summary: "Inventory by quarter.",
+      url: `https://www.sec.gov/Archives/edgar/data/320193/${accession.replaceAll("-", "")}/example.htm`,
+    };
+  }
+  const known = Array.from({ length: 12 }, (_, i) => filing(i + 1));
+  const shared = filing(1);
+  const claim = await repo.claimDue();
+  assert.ok(claim);
+  assert.equal(claim.id, id);
+  assert.equal(await repo.completeCheck(id, claim.lease, known), true);
+  await repo.create({
+    ...draft,
+    requestId: otherId,
+    question: "Track margins?",
+  });
+  // The old worker provided just these columns when inserting a finding.
+  await database.pool.query(
+    "insert into milo.mandate_findings (mandate_id, accession, filed_on, evidence) values ($1, $2, $3, $4)",
+    [otherId, shared.accession, shared.filedOn, JSON.stringify(shared)]
+  );
+  async function readAll(scope: FilingInboxScope) {
+    let cursor: FilingInboxCursor | null = null;
+    const entries: FilingInboxEntry[] = [];
+    do {
+      // biome-ignore lint/performance/noAwaitInLoops: Each page supplies the next cursor.
+      const page = await listFilingInbox(db, scope, cursor);
+      assert.ok(page.entries.length <= 5);
+      entries.push(...page.entries);
+      if (page.nextCursor) {
+        assert.equal(page.entries.length, 5);
+        assert.notDeepEqual(page.nextCursor, cursor);
+      }
+      cursor = page.nextCursor;
+    } while (cursor);
+    return entries;
+  }
+  const initial = await readAll("unread");
+  assert.equal(initial.length, 13);
+  assert.ok(
+    initial.every((entry) => entry.isRead === false && entry.collectedAt)
+  );
+  const otherShared = initial.find((entry) => entry.mandateId === otherId);
+  assert.equal(otherShared?.filing.questionAtReview, "Track margins?");
+
+  const collectedAt = new Date("2026-11-20T12:34:56.789Z");
+  await db
+    .update(mandateFindings)
+    .set({ collectedAt })
+    .where(inArray(mandateFindings.mandateId, [id, otherId]));
+  // Old records survive an upgrade with both values unknown.
+  const archived = Array.from({ length: 7 }, (_, i) => filing(101 + i));
+  await db.insert(mandateFindings).values(
+    archived.map((item) => ({
+      mandateId: id,
+      accession: item.accession,
+      filedOn: item.filedOn,
+      evidence: item,
+      questionAtReview: draft.question,
+      collectedAt: null,
+      isRead: null,
+    }))
+  );
+  const atKey = { mandateId: id, accession: shared.accession };
+  const marked = { ...atKey, isRead: true };
+  assert.deepEqual(await setFilingRead(db, marked), marked);
+  assert.deepEqual(await setFilingRead(db, marked), marked);
+  assert.equal(
+    await setFilingRead(db, { ...marked, accession: filing(999).accession }),
+    null
+  );
+  await repo.change(otherId, "pause");
+  await repo.change(id, "pause");
+  await repo.change(id, "resume");
+  const replay = await repo.claimDue();
+  assert.ok(replay);
+  assert.equal(await repo.completeCheck(id, replay.lease, [shared]), true);
+  const judgment = await recordFilingDecision(db, otherId, shared.accession, {
+    requestId: randomUUID(),
+    assessment: "keep",
+    note: "Saved judgment, no read marker.",
+  });
+  const all = await readAll("all");
+  const sortByFiled = (
+    a: { mandateId: string; filing: FilingEvidence },
+    b: { mandateId: string; filing: FilingEvidence }
+  ) =>
+    b.filing.filedOn.localeCompare(a.filing.filedOn) ||
+    b.mandateId.localeCompare(a.mandateId) ||
+    b.filing.accession.localeCompare(a.filing.accession);
+  const expected = [
+    ...[
+      ...known.map((item) => ({ mandateId: id, filing: item })),
+      { mandateId: otherId, filing: shared },
+    ].sort(sortByFiled),
+    ...archived
+      .map((item) => ({ mandateId: id, filing: item }))
+      .sort(sortByFiled),
+  ];
+  const key = (item: { mandateId: string; filing: FilingEvidence }) => [
+    item.mandateId,
+    item.filing.accession,
+  ];
+  assert.deepEqual(all.map(key), expected.map(key));
+  assert.ok(
+    all
+      .slice(0, 13)
+      .every((item) => item.collectedAt === collectedAt.toISOString())
+  );
+  assert.ok(
+    all
+      .slice(13)
+      .every((item) => item.collectedAt === null && item.isRead === null)
+  );
+  const sibling = all.find((item) => item.mandateId === otherId);
+  assert.equal(sibling?.isRead, false);
+  assert.deepEqual(sibling?.filing.latestDecision, judgment);
+  const original = all.find(
+    (item) =>
+      item.mandateId === id && item.filing.accession === shared.accession
+  );
+  assert.equal(original?.isRead, true);
+  assert.equal(original.filing.questionAtReview, draft.question);
+  assert.equal(original.filing.latestDecision, null);
+  assert.deepEqual(
+    (await readAll("unread")).map(key),
+    all.filter((entry) => entry.isRead === false).map(key)
+  );
+  const manual = {
+    mandateId: id,
+    accession: filing(101).accession,
+    isRead: false,
+  };
+  assert.deepEqual(await setFilingRead(db, manual), manual);
+  const manuallyUnread = (await readAll("unread")).at(-1);
+  assert.equal(manuallyUnread?.filing.accession, manual.accession);
+  assert.equal(manuallyUnread?.collectedAt, null);
+  // A newly collected January filing ranks ahead of February disclosures.
+  await db
+    .update(mandateFindings)
+    .set({ collectedAt: new Date("2026-11-21T12:34:56.789Z") })
+    .where(eq(mandateFindings.mandateId, otherId));
+  const { entries: latest } = await listFilingInbox(db, "all", null);
+  assert.equal(latest[0]?.mandateId, otherId);
+  assert.equal(latest[0]?.filing.filedOn, "2026-01-01");
+  assert.equal(latest[1]?.filing.filedOn, "2026-02-01");
 });
