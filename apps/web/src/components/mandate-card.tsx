@@ -1,10 +1,11 @@
 "use client";
 
-import type { Mandate, MandateAction } from "@milo/contracts";
+import type { Mandate, MandateAction, ReviewContext } from "@milo/contracts";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useState } from "react";
 import {
   FilingDecisions,
+  FollowUpReview,
   filingPublisher,
   MandateDecisionHistory,
 } from "@/components/filing-decisions";
@@ -29,10 +30,17 @@ interface CardProps {
 
 export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
   const [revision, setRevision] = useState(0);
-  const onDecisionSaved = useCallback(
-    () => setRevision((value) => value + 1),
-    []
-  );
+  const [savedContext, setSavedContext] = useState<ReviewContext | null>(null);
+  const onDecisionSaved = useCallback((context: ReviewContext) => {
+    setSavedContext(context);
+    setRevision((value) => value + 1);
+  }, []);
+  const reviewContext =
+    savedContext &&
+    (!mandate.reviewContext ||
+      savedContext.createdAt > mandate.reviewContext.createdAt)
+      ? savedContext
+      : mandate.reviewContext;
   const [confirming, setConfirming] = useState(false);
   const stop = useCallback(
     () => onAction(mandate.id, "stop"),
@@ -48,6 +56,8 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
     []
   );
   const label = issuerName(mandate);
+  const followUpLabel =
+    mandate.status === "active" ? "下次披露还会核对" : "已确认的复查问题";
   return (
     <article className="border-border min-w-0 border-t pt-5">
       <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
@@ -60,6 +70,12 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
       <h2 className="mt-2 text-lg leading-7 font-medium wrap-anywhere whitespace-pre-wrap">
         {mandate.question}
       </h2>
+      {reviewContext?.followUpQuestion ? (
+        <p className="mt-2 text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
+          <span className="text-muted-foreground">{followUpLabel}　</span>
+          {reviewContext.followUpQuestion}
+        </p>
+      ) : null}
       <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {mandate.checkedAt !== null && (
           <p>
@@ -105,10 +121,13 @@ export function MandateCard({ busy, error, mandate, onAction }: CardProps) {
                   查看{filingPublisher(item)}原文
                   <ExternalLink aria-hidden="true" className="size-3.5" />
                 </a>
+                <FollowUpReview filing={item} />
                 <FilingDecisions
                   filing={item}
                   mandateId={mandate.id}
                   onSaved={onDecisionSaved}
+                  reviewContext={reviewContext}
+                  status={mandate.status}
                 />
               </details>
             ))}

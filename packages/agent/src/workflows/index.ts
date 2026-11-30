@@ -2,12 +2,18 @@ import { createStep, createWorkflow } from "@mastra/core/workflows";
 import { createSecClient, type SecFiling } from "@milo/connectors/sec";
 import {
   filingEvidenceSchema,
+  filingFollowUpSchema,
   investmentPreferencesSchema,
 } from "@milo/contracts";
 import { z } from "zod";
-import { type createResearchAgent, researchEvidence } from "../agents/index.js";
-import { explainFiling, secCatalog } from "./filing-metrics.js";
-import { selectDefaultMetrics, usesOwnerCriteria } from "./metric-selector.js";
+import type { createResearchAgent } from "../agents/index.js";
+import {
+  followUpInput,
+  inspectFollowUp,
+  inspectQuestion,
+} from "./disclosure-question.js";
+import { explainFiling, noSecMetric, secCatalog } from "./filing-metrics.js";
+import { selectDefaultMetrics } from "./metric-selector.js";
 import { createSmicReview } from "./smic.js";
 
 const reviewInput = z.object({
@@ -15,6 +21,7 @@ const reviewInput = z.object({
   question: z.string().min(1).max(2000),
   latestAccession: z.string().nullable(),
   investmentProfile: investmentPreferencesSchema.nullish(),
+  followUp: followUpInput,
 });
 const filingSchema = filingEvidenceSchema
   .omit({ summary: true })
@@ -26,6 +33,7 @@ const selectionSchema = reviewInput.extend({
 });
 const reviewOutput = z.object({
   findings: z.array(filingEvidenceSchema),
+  followUps: z.array(filingFollowUpSchema).optional(),
   hasMore: z.boolean(),
 });
 export type FilingReviewInput = z.infer<typeof reviewInput>;
@@ -94,77 +102,47 @@ export function createFilingReview(
     execute: async ({ inputData, abortSignal }) => {
       const { filings, note, cik, hasMore } = inputData;
       if (!(filings.length && client)) {
-        return { findings: [], hasMore: false };
-      }
-      const metrics = selectDefaultMetrics(
-        inputData.question,
-        inputData.investmentProfile
-      );
-      const facts =
-        metrics.length || agent
-          ? await client.companyFacts(cik, abortSignal)
-          : {};
-      const lookup = (selected: typeof metrics) =>
-        filings.flatMap((filing, index) =>
-          selected
-            .filter((metric) => !metrics.length || metrics.includes(metric))
-            .map((metric) => ({
-              id: `F${index + 1}-${metric}`,
-              statement: explainFiling([metric], filing, facts),
-            }))
-        );
-      let evidence: Awaited<ReturnType<typeof researchEvidence>> = [];
-      if (agent) {
-        try {
-          evidence = await researchEvidence(
-            agent,
-            {
-              question: inputData.question,
-              investmentProfile: usesOwnerCriteria(inputData.question)
-                ? inputData.investmentProfile
-                : null,
-            },
-            lookup,
-            abortSignal,
-            secCatalog
-          );
-        } catch {
-          abortSignal.throwIfAborted();
-        }
-      }
-      const findings = filings.map((filing, index) => {
-        const prefix = `F${index + 1}-`;
-        const picked = evidence.filter((entry) => entry.id.startsWith(prefix));
-        // Explicit indicators must all be covered even when the model only
-        // opens a subset of them. Preserve the user-selected scope.
-        const selected = new Map(
-          picked.map((item) => [item.id, item.statement])
-        );
-        for (const metric of metrics) {
-          const id = prefix + metric;
-          if (!selected.has(id)) {
-            selected.set(id, explainFiling([metric], filing, facts));
-          }
-        }
-        const summary = selected.size
-          ? Array.from(selected.values()).join("\n")
-          : explainFiling([], filing, facts);
         return {
-          accession: filing.accession,
-          filedOn: filing.filedOn,
-          form: filing.form,
-          title: filing.title,
-          url: filing.url,
-          summary: [
-            note,
-            picked.length ? "本机 Agent 已查阅所选披露指标。" : "",
-            summary,
-          ]
-            .filter(Boolean)
-            .join("\n"),
+          findings: [],
+          hasMore: false,
+          ...(inputData.followUp && { followUps: [] }),
         };
-      });
-      return { findings, hasMore };
+      }
+      let companyFacts: ReturnType<typeof client.companyFacts> | undefined;
+      const inspect = async (reports: SecFiling[], question: string) => {
+        const metrics = selectDefaultMetrics(
+          question,
+          inputData.investmentProfile
+        );
+        if (metrics.length || agent) {
+          companyFacts ??= client.companyFacts(cik, abortSignal);
+        }
+        const facts = (await companyFacts) ?? {};
+        return inspectQuestion(reports, question, {
+          agent,
+          profile: inputData.investmentProfile,
+          signal: abortSignal,
+          catalog: secCatalog,
+          metrics,
+          statement: (filing, metric) => explainFiling([metric], filing, facts),
+          missing: noSecMetric,
+        });
+      };
+      const inspected = await inspect(filings, inputData.question);
+      const findings = inspected.map(({ report, summary }) => ({
+        accession: report.accession,
+        filedOn: report.filedOn,
+        form: report.form,
+        title: report.title,
+        url: report.url,
+        summary: [note, summary].filter(Boolean).join("\n"),
+      }));
+      const followUp = await inspectFollowUp(
+        filings,
+        inputData.followUp,
+        inspect
+      );
+      return { findings, hasMore, ...followUp };
     },
   });
   return createWorkflow({

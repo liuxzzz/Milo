@@ -65,6 +65,7 @@ const facts = {
 
 test("a real Mastra workflow selects evidence with a verifiable same-filing comparison", async () => {
   const calls: string[] = [];
+  const followUp = { question: "毛利率是否改善？", afterFiledOn: "2025-03-14" };
   const filingReview = createFilingReview({
     listFilings: (issuer) => {
       calls.push(issuer);
@@ -79,21 +80,109 @@ test("a real Mastra workflow selects evidence with a verifiable same-filing comp
   try {
     const run = await mastra.getWorkflow("filingReview").createRun();
     const outcome = await run.start({
-      inputData: { cik, question, latestAccession: null },
+      inputData: { cik, question, latestAccession: null, followUp },
     });
     assert.ok(outcome.status === "success");
     const [evidence] = outcome.result.findings;
     assert.equal(evidence?.url, filing.url);
     assert.match(evidence?.summary ?? "", amountChange);
     assert.doesNotMatch(evidence?.summary ?? "", otherFilingValue);
+    assert.doesNotMatch(evidence?.summary ?? "", marginChange);
+    assert.deepEqual(
+      outcome.result.followUps?.map((item) => item.accession),
+      [filing.accession]
+    );
+    const summary = outcome.result.followUps?.[0]?.summary ?? "";
+    assert.match(summary, marginChange);
+    assert.doesNotMatch(summary, amountChange);
     assert.deepEqual(calls, [cik, cik]);
     const next = await filingReview.createRun();
     const unchanged = await next.start({
-      inputData: { cik, question, latestAccession: filing.accession },
+      inputData: { cik, question, latestAccession: filing.accession, followUp },
     });
     assert.ok(unchanged.status === "success");
     assert.deepEqual(unchanged.result.findings, []);
+    assert.deepEqual(unchanged.result.followUps, []);
     assert.deepEqual(calls, [cik, cik, cik]);
+  } finally {
+    await mastra.shutdown();
+  }
+});
+
+test("SEC follow-ups open facts only for newer filings and identify missing evidence", async () => {
+  const cursor = {
+    ...filing,
+    accession: "0000000123-25-000002",
+    filedOn: "2025-02-01",
+  };
+  const sameDay = {
+    ...filing,
+    accession: "0000000123-25-000003",
+    filedOn: "2025-03-14",
+  };
+  const earlier = {
+    ...filing,
+    accession: "0000000123-25-000004",
+    filedOn: "2025-03-13",
+  };
+  let factRequests = 0;
+  const wf = createFilingReview({
+    listFilings: () => Promise.resolve([filing, sameDay, earlier, cursor]),
+    companyFacts: () => {
+      factRequests += 1;
+      return Promise.resolve(facts);
+    },
+  });
+  const mastra = new Mastra({ workflows: { wf }, logger: false });
+  try {
+    const run = (followUp: { question: string; afterFiledOn: string } | null) =>
+      wf.createRun().then((r) =>
+        r.start({
+          inputData: {
+            cik,
+            question: "新任独董是谁？",
+            latestAccession: cursor.accession,
+            followUp,
+          },
+        })
+      );
+    const absent = await run(null);
+    assert.ok(absent.status === "success");
+    assert.equal(absent.result.followUps, undefined);
+    const past = await run({
+      question: "只看毛利率",
+      afterFiledOn: filing.filedOn,
+    });
+    assert.ok(past.status === "success");
+    assert.equal(past.result.findings.length, 3);
+    assert.deepEqual(past.result.followUps, []);
+    assert.equal(factRequests, 0);
+
+    const secondary = await run({
+      question: "这期毛利率和现金余额是多少？",
+      afterFiledOn: sameDay.filedOn,
+    });
+    assert.ok(secondary.status === "success");
+    assert.match(secondary.result.findings.at(-1)?.summary ?? "", readOriginal);
+    const answers = secondary.result.followUps;
+    assert.deepEqual(
+      answers?.map(({ accession }) => accession),
+      [filing.accession]
+    );
+    assert.match(answers?.[0]?.summary ?? "", marginChange);
+    assert.match(answers?.[0]?.summary ?? "", unavailable);
+    assert.equal(factRequests, 1);
+
+    const unsupported = await run({
+      question: "董事会有多少人？",
+      afterFiledOn: sameDay.filedOn,
+    });
+    assert.ok(unsupported.status === "success");
+    assert.match(
+      unsupported.result.followUps?.[0]?.summary ?? "",
+      readOriginal
+    );
+    assert.equal(factRequests, 1);
   } finally {
     await mastra.shutdown();
   }

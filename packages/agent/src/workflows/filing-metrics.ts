@@ -234,13 +234,16 @@ function explainMetric(metric: FilingMetric, filing: SecFiling, facts: Facts) {
   return `${description}。与披露中的 ${period(prior)}（${formatValue.format(prior.val)} ${unit}）相比，${change}。XBRL：${reference}。`;
 }
 
+export const noSecMetric =
+  "已找到相关公司的新披露。当前没有可自动核对委托问题的指标，需阅读原文判断。";
+
 export function explainFiling(
   metrics: FilingMetric[],
   filing: SecFiling,
   facts: Facts
 ) {
   if (metrics.length === 0) {
-    return "已找到相关公司的新披露。当前没有可自动核对委托问题的指标，需阅读原文判断。";
+    return noSecMetric;
   }
   return metrics
     .map((metric) => explainMetric(metric, filing, facts))

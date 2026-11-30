@@ -26,7 +26,7 @@ export async function addFilingDecision(
     throw new LedgerHttpError(
       400,
       "invalid_decision",
-      "请选择有效的披露与判断，备注最多 1000 字。"
+      "请选择有效的披露与判断。备注和下次要核对的问题各限 1000 字。"
     );
   }
   const decision = await recordFilingDecision(

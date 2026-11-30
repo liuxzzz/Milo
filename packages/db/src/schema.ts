@@ -8,6 +8,7 @@ import type {
 } from "@milo/contracts";
 import { relations, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigserial,
   boolean,
   check,
@@ -72,6 +73,7 @@ export const mandates = miloSchema.table(
     lastCheckFailed: boolean("last_check_failed").default(false).notNull(),
     latestAccession: text("latest_accession"),
     lease: uuid("lease"),
+    leasedDecisionId: uuid("leased_decision_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   },
   (row) => [
@@ -96,6 +98,10 @@ export const mandateFindings = miloSchema.table(
       .references(() => mandates.id, { onDelete: "cascade" }),
     accession: text("accession").notNull(),
     filedOn: text("filed_on").notNull(),
+    priorDecisionId: uuid("prior_decision_id").references(
+      (): AnyPgColumn => filingDecisions.id
+    ),
+    followUpSummary: text("follow_up_summary"),
     evidence: jsonb("evidence").$type<StoredFilingEvidence>().notNull(),
   },
   (row) => [
@@ -119,6 +125,7 @@ export const filingDecisions = miloSchema.table(
       .$type<FilingDecision["assessment"]>()
       .notNull(),
     note: text("note").notNull(),
+    followUpQuestion: text("follow_up_question").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -142,7 +149,12 @@ export const filingDecisions = miloSchema.table(
 );
 
 export const decisionRelations = relations(filingDecisions, ({ one }) => ({
+  mandate: one(mandates, {
+    fields: [filingDecisions.mandateId],
+    references: [mandates.id],
+  }),
   filing: one(mandateFindings, {
+    relationName: "findingDecisions",
     fields: [filingDecisions.mandateId, filingDecisions.accession],
     references: [mandateFindings.mandateId, mandateFindings.accession],
   }),
@@ -150,9 +162,15 @@ export const decisionRelations = relations(filingDecisions, ({ one }) => ({
 
 export const mandateRelations = relations(mandates, ({ many }) => ({
   findings: many(mandateFindings),
+  decisions: many(filingDecisions),
 }));
 export const findingRelations = relations(mandateFindings, ({ one, many }) => ({
-  decisions: many(filingDecisions),
+  decisions: many(filingDecisions, { relationName: "findingDecisions" }),
+  priorDecision: one(filingDecisions, {
+    relationName: "previousDecision",
+    fields: [mandateFindings.priorDecisionId],
+    references: [filingDecisions.id],
+  }),
   mandate: one(mandates, {
     fields: [mandateFindings.mandateId],
     references: [mandates.id],

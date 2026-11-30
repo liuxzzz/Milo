@@ -15,12 +15,12 @@ docker compose up --build -d --wait
 ```
 
 1. Open the homepage, select **新建委托** (new mandate), and choose **中芯国际** (SMIC, Shanghai 688981 / Hong Kong 00981). Enter the question above and choose daily or weekly checks. SMIC’s public earnings releases are available without credentials. [Open Milo](http://localhost:3000)
-2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. Each revision stays linked to the filing.
+2. Leave the host running for the first check. Open the finding and follow the PDF link to compare the cited figures and pages. Save your assessment under **记录我的判断**. You can also leave a question for subsequent disclosures, such as whether utilization improved. When a later filing arrives, Milo shows your previous assessment and checks the follow-up against the new evidence.
 3. To personalize research, save your horizon and criteria under **我的投资原则**. Ask the mandate to apply your criteria, or name the indicators you want it to check. You can pause or end tracking at any time.
 
-On November 30, 2026, Milo checked SMIC’s November 12 earnings release. Third-quarter gross margin rose from 25.3% to 29.9% and capacity utilization rose from 93.7% to 97.3% compared with the previous quarter. The mobile layout below shows the returned finding and its page references. [SMIC Q3 2026 earnings release (PDF)](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
+In this mobile-viewport replay, the investor marked the second-quarter evidence as insufficient and asked Milo to check utilization in later filings. After tracking resumed, Milo fetched the third-quarter release. Gross margin rose from 25.3% to 29.9% (page 1). The separate follow-up found utilization rose from 93.7% to 97.3% (page 5). Both sources remain accessible. [Q2 release](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf) · [Q3 release](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf)
 
-<img src="docs/media/mobile-smic-live.png" width="320" alt="Milo’s mobile layout showing the SMIC mandate, the third-quarter gross margin and utilization findings, and a link to the source PDF." />
+<img src="docs/media/mobile-follow-up-live.png" width="320" alt="The SMIC mandate on a mobile viewport shows the Q3 gross-margin finding, the prior Q2 assessment, and the separately sourced utilization follow-up." />
 
 | Source | Company and evidence | Setup |
 | --- | --- | --- |
@@ -31,10 +31,11 @@ Optional read-only Tonghuashun import adds a holdings view with concentration by
 
 ## Try a research workflow from the terminal
 
-After installing the development dependencies, either command runs a Mastra workflow without a ledger account, database or model.
+With the development dependencies installed, these examples run without a ledger account, database or model.
 
 | Command | Input and output |
 | --- | --- |
+| `pnpm demo:follow-up` | Downloads two historical SMIC releases. Replays a gross-margin mandate, an example investor decision, and a follow-up about utilization using the next release. |
 | `pnpm demo:smic` | Downloads SMIC’s current earnings release from its investor site and reads the official PDF. Prints the report date, available quarter-over-quarter figures and source URL. Requires internet access. |
 | `pnpm demo:filing` | Replays figures transcribed from TSMC’s 2025 Form 20-F. After dependencies are installed, the replay runs offline. Note 13, page F-35, reports a year-over-year inventory increase of NT$240.7 million, about 0.08%. [TSMC 2025 Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm) |
 

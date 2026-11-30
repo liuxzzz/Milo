@@ -68,7 +68,7 @@ export function mandateErrorResponse(error: unknown) {
   }
   if (error instanceof MandateConflictError) {
     return ledgerJson(
-      { error: { code: "mandate_conflict", message: error.message } },
+      { error: { code: error.code, message: error.message } },
       409
     );
   }

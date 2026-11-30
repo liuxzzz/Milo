@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import {
   type CreateMandate,
   createMandateSchema,
+  type FilingFollowUp,
   type FilingSource,
+  filingFollowUpSchema,
   type Mandate,
   type MandateAction,
+  type ReviewContext,
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
 } from "@milo/contracts";
@@ -20,13 +23,24 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import {
+  decisionContext,
+  decisionContextSelection,
+  readDecisionContext,
+} from "./decision-context.js";
 import type { createDatabase } from "./index.js";
 import { readInvestmentProfile } from "./investment-profile.js";
 import { filingDecisions, mandateFindings, mandates } from "./schema.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 
-export class MandateConflictError extends Error {}
+export class MandateConflictError extends Error {
+  readonly code: string;
+  constructor(message: string, code = "mandate_conflict") {
+    super(message);
+    this.code = code;
+  }
+}
 
 async function readMandates(
   database: Pick<Database, "query">,
@@ -35,17 +49,29 @@ async function readMandates(
   const rows = await database.query.mandates.findMany({
     where: id ? eq(mandates.id, id) : undefined,
     orderBy: [desc(mandates.createdAt), desc(mandates.id)],
-    columns: { lease: false, leaseExpiresAt: false, latestAccession: false },
+    columns: {
+      leasedDecisionId: false,
+      lease: false,
+      leaseExpiresAt: false,
+      latestAccession: false,
+    },
     with: {
+      decisions: {
+        ...decisionContextSelection,
+        orderBy: [desc(filingDecisions.sequence)],
+        limit: 1,
+      },
       findings: {
-        columns: { evidence: true },
+        columns: { evidence: true, followUpSummary: true },
         with: {
+          priorDecision: decisionContextSelection,
           decisions: {
             columns: {
               id: true,
               createdAt: true,
               assessment: true,
               note: true,
+              followUpQuestion: true,
             },
             orderBy: [desc(filingDecisions.sequence)],
             limit: 1,
@@ -59,21 +85,26 @@ async function readMandates(
       },
     },
   });
-  return rows.map((row) => ({
+  return rows.map(({ decisions, ...row }) => ({
     ...row,
+    reviewContext: decisionContext(decisions[0]),
     cik: row.source === "sec" ? row.issuerId : null,
     checkedAt: row.checkedAt?.toISOString() ?? null,
     nextCheckAt: row.nextCheckAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
-    findings: row.findings.map(({ evidence, decisions }) => {
-      const [latest] = decisions;
-      return {
-        ...evidence,
-        latestDecision: latest
-          ? { ...latest, createdAt: latest.createdAt.toISOString() }
-          : null,
-      };
-    }),
+    findings: row.findings.map(
+      ({ evidence, decisions: judgments, priorDecision, followUpSummary }) => {
+        const [latest] = judgments;
+        return {
+          ...evidence,
+          priorDecision: decisionContext(priorDecision),
+          followUpSummary,
+          latestDecision: latest
+            ? { ...latest, createdAt: latest.createdAt.toISOString() }
+            : null,
+        };
+      }
+    ),
   }));
 }
 
@@ -98,6 +129,38 @@ function belongsToMandate(
     issuer?.padStart(10, "0") === mandate.issuerId &&
     accession === item.accession.replaceAll("-", "")
   );
+}
+
+function followUpMap(
+  followUps: readonly FilingFollowUp[],
+  evidence: readonly StoredFilingEvidence[]
+) {
+  const valid = new Set(evidence.map((item) => item.accession));
+  const summaries = new Map<string, string>();
+  for (const input of followUps) {
+    const { accession, summary } = filingFollowUpSchema.parse(input);
+    if (!valid.has(accession) || summaries.has(accession)) {
+      throw new Error("Unexpected follow-up result for this filing batch.");
+    }
+    summaries.set(accession, summary);
+  }
+  return summaries;
+}
+
+function publicationContext(
+  item: StoredFilingEvidence,
+  review: ReviewContext | null,
+  summaries: ReadonlyMap<string, string>
+) {
+  if (!review || item.filedOn <= review.filedOn) {
+    return { priorDecisionId: null, followUpSummary: null };
+  }
+  return {
+    priorDecisionId: review.decisionId,
+    followUpSummary: review.followUpQuestion
+      ? (summaries.get(item.accession) ?? null)
+      : null,
+  };
 }
 
 function activeLease(id: string, lease: string) {
@@ -193,14 +256,20 @@ export function createMandateRepository(database: Database) {
         if (!claim) {
           return null;
         }
+        const reviewContext = await readDecisionContext(tx, claim.id);
         const lease = randomUUID();
         await tx
           .update(mandates)
-          .set({ lease, leaseExpiresAt: sql`now() + interval '5 minutes'` })
+          .set({
+            lease,
+            leasedDecisionId: reviewContext?.decisionId ?? null,
+            leaseExpiresAt: sql`now() + interval '5 minutes'`,
+          })
           .where(eq(mandates.id, claim.id));
         const { profile: investmentProfile } = await readInvestmentProfile(tx);
         return {
           ...claim,
+          reviewContext,
           cik: claim.source === "sec" ? claim.issuerId : null,
           lease,
           investmentProfile,
@@ -211,11 +280,13 @@ export function createMandateRepository(database: Database) {
       id: string,
       lease: string,
       findings: readonly StoredFilingEvidence[],
-      hasMore = false
+      hasMore = false,
+      followUps: readonly FilingFollowUp[] = []
     ) {
       const evidence = findings.map((item) =>
         storedFilingEvidenceSchema.parse(item)
       );
+      const summaries = followUpMap(followUps, evidence);
       return database.transaction(async (tx) => {
         // The conditional update takes a lock shared with user state changes.
         // A paused, stopped, or superseded run cannot publish its findings.
@@ -235,7 +306,11 @@ export function createMandateRepository(database: Database) {
               : {}),
           })
           .where(activeLease(id, lease))
-          .returning({ issuerId: mandates.issuerId, source: mandates.source });
+          .returning({
+            issuerId: mandates.issuerId,
+            source: mandates.source,
+            leasedDecisionId: mandates.leasedDecisionId,
+          });
         if (!mandate) {
           return false;
         }
@@ -243,10 +318,14 @@ export function createMandateRepository(database: Database) {
           throw new Error("Filing does not belong to this mandate.");
         }
         if (evidence.length) {
+          const review = mandate.leasedDecisionId
+            ? await readDecisionContext(tx, id, mandate.leasedDecisionId)
+            : null;
           await tx
             .insert(mandateFindings)
             .values(
               evidence.map((item) => ({
+                ...publicationContext(item, review, summaries),
                 mandateId: id,
                 accession: item.accession,
                 filedOn: item.filedOn,

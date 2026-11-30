@@ -1,6 +1,6 @@
 import { Mastra } from "@mastra/core/mastra";
 import { PostgresStore } from "@mastra/pg";
-import type { StoredFilingEvidence } from "@milo/contracts";
+import type { FilingFollowUp, StoredFilingEvidence } from "@milo/contracts";
 import { Pool } from "pg";
 import { createResearchAgent } from "./agents/index.js";
 import { tools } from "./tools/index.js";
@@ -120,7 +120,11 @@ interface ReviewRun<Input> {
   abortController: AbortController;
   start: (options: { inputData: Input }) => Promise<{
     status: string;
-    result?: { findings: StoredFilingEvidence[]; hasMore: boolean };
+    result?: {
+      findings: StoredFilingEvidence[];
+      hasMore: boolean;
+      followUps?: FilingFollowUp[] | undefined;
+    };
   }>;
 }
 

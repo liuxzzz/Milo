@@ -41,8 +41,12 @@ test("SMIC compares the same metric and exact periods with a page reference", ()
   );
 });
 test("SMIC workflow honors owner's explicit quarterly question and delegated principles", async () => {
+  const directoryCursors: (string | null)[] = [];
   const wf = createSmicReview({
-    review: () => Promise.resolve({ reports: [report], hasMore: false }),
+    review: (cursor) => {
+      directoryCursors.push(cursor);
+      return Promise.resolve({ reports: [report], hasMore: false });
+    },
   });
   const m = new Mastra({ workflows: { wf }, logger: false });
   const base = {
@@ -52,16 +56,33 @@ test("SMIC workflow honors owner's explicit quarterly question and delegated pri
     investmentProfile: { horizon: "多年", criteria: "核对毛利率和产能利用率" },
   };
   try {
-    const run = (question: string) =>
-      wf.createRun().then((r) => r.start({ inputData: { ...base, question } }));
-    const q = await run("这季营收变了吗？");
+    const run = (
+      question: string,
+      followUp?: { question: string; afterFiledOn: string }
+    ) =>
+      wf
+        .createRun()
+        .then((r) => r.start({ inputData: { ...base, question, followUp } }));
+    const q = await run("这季营收变了吗？", {
+      question: "下期产能利用率有改善吗？",
+      afterFiledOn: "2026-08-13",
+    });
     assert.ok(q.status === "success");
     const [first] = q.result.findings;
     assert.equal(first?.source, "smic");
     assert.ok(first?.summary.includes("3,190.0"));
-    assert.ok(!first.summary.includes("毛利率"));
+    assert.ok(!first.summary.includes("利用率"));
+    const [answer] = q.result.followUps ?? [];
+    assert.equal(answer?.accession, report.accession);
+    assert.ok(
+      answer?.summary.includes("97.3%") &&
+        answer.summary.includes("公告第 5 页")
+    );
+    assert.ok(!answer.summary.includes("3,190.0"));
+    assert.deepEqual(directoryCursors, [null]);
     const p = await run("按我的投资原则核对最新披露");
     assert.ok(p.status === "success");
+    assert.equal(p.result.followUps, undefined);
     const [personalized] = p.result.findings;
     assert.ok(
       personalized?.summary.includes("29.9%") &&
@@ -74,6 +95,69 @@ test("SMIC workflow honors owner's explicit quarterly question and delegated pri
     );
   } finally {
     await m.shutdown();
+  }
+});
+
+test("SMIC follow-ups skip same-day and older disclosures and report gaps in the later PDF", async () => {
+  const sameDay = {
+    ...report,
+    filedOn: "2026-08-13",
+    quarter: 2 as const,
+    accession: "smic-2026q2-47def3df22eaaa2b",
+  };
+  const older = {
+    ...report,
+    filedOn: "2026-05-13",
+    quarter: 1 as const,
+    accession: "smic-2026q1-47def3df22eaaa2b",
+  };
+  let reads = 0;
+  const wf = createSmicReview({
+    review: (cursor) => {
+      reads += 1;
+      return Promise.resolve({
+        reports:
+          cursor === report.accession
+            ? []
+            : [older, sameDay, { ...report, pages: report.pages.slice(0, 1) }],
+        hasMore: false,
+      });
+    },
+  });
+  const mastra = new Mastra({ workflows: { wf }, logger: false });
+  try {
+    const run = (question: string, latestAccession: string | null) =>
+      wf.createRun().then((r) =>
+        r.start({
+          inputData: {
+            source: "smic",
+            issuerId: "688981",
+            latestAccession,
+            question: "只看营收",
+            followUp: { question, afterFiledOn: sameDay.filedOn },
+          },
+        })
+      );
+    const missing = await run("产能利用率呢？", null);
+    assert.ok(missing.status === "success");
+    assert.equal(missing.result.findings.length, 3);
+    assert.deepEqual(
+      missing.result.followUps?.map(({ accession }) => accession),
+      [report.accession]
+    );
+    assert.ok(missing.result.followUps?.[0]?.summary.includes("未提取到"));
+    assert.ok(missing.result.findings[2]?.summary.includes("3,190.0"));
+    const unsupported = await run("客户名单怎么变了？", null);
+    assert.ok(
+      unsupported.status === "success" &&
+        unsupported.result.followUps?.[0]?.summary.includes("尚未找到")
+    );
+    const noNewReports = await run("产能利用率呢？", report.accession);
+    assert.ok(noNewReports.status === "success");
+    assert.deepEqual(noNewReports.result.followUps, []);
+    assert.equal(reads, 3);
+  } finally {
+    await mastra.shutdown();
   }
 });
 

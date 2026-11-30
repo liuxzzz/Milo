@@ -100,13 +100,48 @@ export const createFilingDecisionSchema = z.strictObject({
   requestId: z.uuid(),
   assessment,
   note: decisionNote.default(""),
+  followUpQuestion: decisionNote.optional(),
+  expectedPriorDecisionId: z.uuid().nullable().optional(),
 });
 export const filingDecisionSchema = z.object({
   id: z.uuid(),
   assessment,
   note: decisionNote,
+  followUpQuestion: decisionNote.default(""),
   createdAt: z.iso.datetime(),
 });
+export const reviewContextSchema = filingDecisionSchema
+  .omit({ id: true })
+  .extend({
+    decisionId: z.uuid(),
+    accession: filingIdentifierSchema,
+    filedOn: z.iso.date(),
+    title: filingEvidenceSchema.shape.title,
+    url: z.union([
+      filingEvidenceSchema.shape.url,
+      smicFilingEvidenceSchema.shape.url,
+    ]),
+  });
+export type ReviewContext = z.infer<typeof reviewContextSchema>;
+const followUpSummary = z
+  .string()
+  .trim()
+  .min(1)
+  .max(12_000)
+  .refine((text) => !text.includes("\u0000"));
+export const filingFollowUpSchema = z.strictObject({
+  accession: filingIdentifierSchema,
+  summary: followUpSummary,
+});
+export type FilingFollowUp = z.infer<typeof filingFollowUpSchema>;
+const findingContext = {
+  priorDecision: reviewContextSchema.nullable().default(null),
+  followUpSummary: followUpSummary.nullable().default(null),
+};
+const publishedFilingSchema = z.union([
+  filingEvidenceSchema.extend(findingContext),
+  smicFilingEvidenceSchema.extend(findingContext),
+]);
 export const filingDecisionResponseSchema = z.object({
   decision: filingDecisionSchema,
 });
@@ -114,13 +149,13 @@ export const filingDecisionTimelineSchema = z.object({
   entries: z.array(
     z.object({
       decision: filingDecisionSchema,
-      filing: storedFilingEvidenceSchema,
+      filing: publishedFilingSchema,
     })
   ),
   nextCursor: z.string().nullable(),
 });
 export type FilingDecision = z.infer<typeof filingDecisionSchema>;
-export type CreateFilingDecision = z.infer<typeof createFilingDecisionSchema>;
+export type CreateFilingDecision = z.input<typeof createFilingDecisionSchema>;
 export const mandateSchema = z.object({
   id: mandateIdSchema,
   source: filingSourceSchema,
@@ -133,12 +168,15 @@ export const mandateSchema = z.object({
   checkedAt: z.iso.datetime().nullable(),
   nextCheckAt: z.iso.datetime().nullable(),
   lastCheckFailed: z.boolean(),
+  reviewContext: reviewContextSchema.nullable().default(null),
   findings: z.array(
     z.union([
       filingEvidenceSchema.extend({
+        ...findingContext,
         latestDecision: filingDecisionSchema.nullable().default(null),
       }),
       smicFilingEvidenceSchema.extend({
+        ...findingContext,
         latestDecision: filingDecisionSchema.nullable().default(null),
       }),
     ])

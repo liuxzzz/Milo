@@ -41,7 +41,16 @@ Investors can record a judgment and optional note against a filing already
 published for that mandate. Every confirmed assessment is appended. The recent
 filing view includes its latest assessment. The mandate timeline returns all
 assessments newest-first with the original filing and cursor-based pagination.
-Replaying a request ID preserves the original judgment and rejects changed input.
+A decision can set the question to research when a later disclosure appears.
+Omitting the question carries the most recent one forward across the mandate.
+An empty question clears it. Clients can send `expectedPriorDecisionId` to
+detect a concurrent edit. Replaying a request ID returns its original judgment.
+
+The worker claims the current judgment together with its originating filing.
+Saving a new judgment invalidates an in-flight check so a new worker can pick
+up the change. A later-dated filing records the judgment used and the answer
+to its follow-up question when available. Previously published findings retain
+their original link and answer. The source evidence stays in a separate field.
 
 An optional investment profile records the owner's stated horizon and research
 criteria. Each worker claim reads the then-current profile on the local system.

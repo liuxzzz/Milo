@@ -12,6 +12,7 @@
     "db:migrate": "dotenv -e .env -- pnpm --filter @milo/db db:migrate",
     "db:studio": "dotenv -e .env -- pnpm --filter @milo/db db:studio",
     "demo:filing": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/filing-replay.ts",
+    "demo:follow-up": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/follow-up-replay.ts",
     "demo:smic": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/smic-live.ts",
     "dev": "pnpm build:packages && dotenv -e .env -- pnpm -r --parallel dev",
     "dev:agent": "pnpm build:packages && dotenv -e .env -- pnpm --filter '@milo/agent-service...' --parallel dev",

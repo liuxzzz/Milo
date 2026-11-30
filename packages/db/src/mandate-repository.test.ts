@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
+  createFilingDecisionSchema,
   createMandateSchema,
   enabledMandateSources,
   type FilingEvidence,
@@ -22,6 +23,7 @@ import {
 import { investmentProfiles, mandates } from "./schema.js";
 import { migrateTestDatabase } from "./test-migrations.js";
 
+const noPriorReview = { priorDecision: null, followUpSummary: null };
 const connectionString = process.env.MILO_TEST_DATABASE_URL;
 test("mandate persistence, work claims and publication on PostgreSQL", {
   skip: connectionString
@@ -168,7 +170,10 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         assert.ok(decision);
         assert.deepEqual(
           await listFilingDecisions(database.db, nativeId, null),
-          { entries: [{ filing, decision }], nextCursor: null }
+          {
+            entries: [{ filing: { ...filing, ...noPriorReview }, decision }],
+            nextCursor: null,
+          }
         );
         const latest = (await repo.list()).find((m) => m.id === nativeId);
         assert.equal(
@@ -256,7 +261,9 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
       new Date(checked.checkedAt).getTime(),
     7 * 24 * 3600 * 1000
   );
-  assert.deepEqual(checked.findings, [{ ...evidence, latestDecision: null }]);
+  assert.deepEqual(checked.findings, [
+    { ...evidence, ...noPriorReview, latestDecision: null },
+  ]);
   assert.equal(await repo.claimDue(), null);
   // Reactivation schedules another check; a read-only replay of "resume" does
   // not interrupt an already claimed run.
@@ -289,7 +296,11 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   assert.equal(failed.checkedAt, beforeFailure.checkedAt);
   assert.deepEqual(
     failed.findings,
-    [newer, evidence].map((item) => ({ ...item, latestDecision: null }))
+    [newer, evidence].map((item) => ({
+      ...item,
+      ...noPriorReview,
+      latestDecision: null,
+    }))
   );
   assert.equal(await repo.claimDue(), null);
   await t.test(
@@ -360,7 +371,12 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         BigInt(firstPage.nextCursor)
       );
       assert.deepEqual(nextPage, {
-        entries: [{ decision: firstDecision, filing: evidence }],
+        entries: [
+          {
+            decision: firstDecision,
+            filing: { ...evidence, ...noPriorReview },
+          },
+        ],
         nextCursor: null,
       });
       await repo.change(id, "pause");
@@ -390,4 +406,233 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   assert.equal(ended?.nextCheckAt, null);
   assert.deepEqual(ended, await repo.change(id, "stop"));
   await assert.rejects(repo.change(id, "resume"), MandateConflictError);
+  await t.test(
+    "the next disclosure uses the investor's current instruction and preserves its source",
+    async (reviewTest) => {
+      const ownerId = randomUUID();
+      const owner = await repo.create({ ...input, requestId: ownerId });
+      reviewTest.after(() =>
+        database.db.delete(mandates).where(eq(mandates.id, ownerId))
+      );
+      assert.equal(owner.reviewContext, null);
+      const firstJob = await repo.claimDue();
+      assert.ok(firstJob?.id === ownerId);
+      assert.equal(firstJob.reviewContext, null);
+      await repo.completeCheck(ownerId, firstJob.lease, [evidence], true);
+      const obsoleteJob = await repo.claimDue();
+      assert.ok(obsoleteJob);
+      const request = {
+        requestId: randomUUID(),
+        assessment: "revisit" as const,
+        note: "What might change my view?",
+        followUpQuestion: "Compare cash flow",
+        expectedPriorDecisionId: null,
+      };
+      const post = (
+        draft: Parameters<typeof recordFilingDecision>[3],
+        filing = evidence
+      ) => recordFilingDecision(database.db, ownerId, filing.accession, draft);
+      assert.equal(
+        createFilingDecisionSchema.safeParse({
+          ...request,
+          followUpQuestion: "x".repeat(1001),
+        }).success,
+        false
+      );
+      const saved = await post(request);
+      assert.ok(saved);
+      assert.equal(await repo.failCheck(ownerId, obsoleteJob.lease), false);
+      assert.equal(
+        await repo.completeCheck(ownerId, obsoleteJob.lease, []),
+        false
+      );
+      const claimed = await repo.claimDue();
+      assert.ok(claimed?.reviewContext);
+      assert.deepEqual(claimed.reviewContext, {
+        decisionId: saved.id,
+        createdAt: saved.createdAt,
+        assessment: saved.assessment,
+        note: saved.note,
+        followUpQuestion: request.followUpQuestion,
+        accession: evidence.accession,
+        filedOn: evidence.filedOn,
+        title: evidence.title,
+        url: evidence.url,
+      });
+      // A simultaneous edit from a second device loses its optimistic write.
+      const edits = ["mobile", "desktop"].map((note) =>
+        post({
+          requestId: randomUUID(),
+          expectedPriorDecisionId: saved.id,
+          assessment: "keep",
+          note,
+        })
+      );
+      const results = await Promise.allSettled(edits);
+      const succeeded = results.find((result) => result.status === "fulfilled");
+      const conflicted = results.find((result) => result.status === "rejected");
+      assert.ok(succeeded?.value);
+      assert.ok(conflicted?.reason instanceof MandateConflictError);
+      assert.equal(conflicted.reason.code, "decision_changed");
+      const current = succeeded.value;
+      assert.equal(current.followUpQuestion, request.followUpQuestion);
+      assert.equal(await repo.completeCheck(ownerId, claimed.lease, []), false);
+      const research = await repo.claimDue();
+      assert.ok(research?.reviewContext);
+      assert.equal(research.reviewContext.decisionId, current.id);
+      // A retry, or a judgment on a different mandate for the same disclosure,
+      // must not fence the job or move either schedule.
+      assert.deepEqual(await post(request), saved);
+      await assert.rejects(
+        post({ ...request, followUpQuestion: "different" }),
+        MandateConflictError
+      );
+      await recordFilingDecision(database.db, id, evidence.accession, {
+        requestId: randomUUID(),
+        assessment: "revisit",
+        note: "Separate mandate",
+        followUpQuestion: "Unrelated",
+      });
+      assert.equal(
+        (await repo.list()).find((m) => m.id === id)?.nextCheckAt,
+        null
+      );
+      assert.equal(await repo.claimDue(), null);
+      const batch = [
+        "2026-06-01",
+        evidence.filedOn,
+        "2026-08-01",
+        "2026-08-02",
+      ].map((filedOn, index) => ({
+        ...secFixture(`0000320193-26-00001${index}`),
+        filedOn,
+      }));
+      const [before, sameDate, after, unaddressed] = batch;
+      assert.ok(before && sameDate && after && unaddressed);
+      const followUp = {
+        accession: after.accession,
+        summary: "Cash flow increased in the later disclosure.",
+      };
+      assert.throws(
+        () =>
+          repo.completeCheck(ownerId, research.lease, batch, false, [
+            { ...followUp, accession: evidence.accession },
+          ]),
+        { message: "Unexpected follow-up result for this filing batch." }
+      );
+      assert.throws(
+        () =>
+          repo.completeCheck(ownerId, research.lease, batch, false, [
+            followUp,
+            followUp,
+          ]),
+        { message: "Unexpected follow-up result for this filing batch." }
+      );
+      assert.equal(
+        await repo.completeCheck(ownerId, research.lease, batch, true, [
+          { ...followUp, accession: before.accession },
+          { ...followUp, accession: sameDate.accession },
+          followUp,
+        ]),
+        true
+      );
+      const read = async () => {
+        const mandate = (await repo.list()).find((m) => m.id === ownerId);
+        assert.ok(mandate);
+        return mandate;
+      };
+      const published = await read();
+      assert.deepEqual(published.reviewContext, research.reviewContext);
+      for (const filing of [before, sameDate]) {
+        assert.deepEqual(
+          published.findings.find((f) => f.accession === filing.accession),
+          { ...filing, ...noPriorReview, latestDecision: null }
+        );
+      }
+      const publication = {
+        ...after,
+        priorDecision: research.reviewContext,
+        followUpSummary: followUp.summary,
+      };
+      assert.deepEqual(
+        published.findings.find((f) => f.accession === after.accession),
+        {
+          ...publication,
+          latestDecision: null,
+        }
+      );
+      assert.deepEqual(
+        published.findings.find((f) => f.accession === unaddressed.accession),
+        {
+          ...unaddressed,
+          priorDecision: research.reviewContext,
+          followUpSummary: null,
+          latestDecision: null,
+        }
+      );
+      const raw = await database.db.query.mandateFindings.findFirst({
+        where: (finding, { and }) =>
+          and(
+            eq(finding.mandateId, ownerId),
+            eq(finding.accession, after.accession)
+          ),
+        columns: { evidence: true },
+      });
+      assert.deepEqual(raw?.evidence, after);
+      await repo.change(ownerId, "pause");
+      const clearedQuestion = await post(
+        {
+          requestId: randomUUID(),
+          assessment: "insufficient",
+          followUpQuestion: "  ",
+          expectedPriorDecisionId: current.id,
+        },
+        after
+      );
+      assert.ok(clearedQuestion);
+      assert.equal(clearedQuestion.followUpQuestion, "");
+      const paused = await read();
+      assert.equal(paused.nextCheckAt, null);
+      assert.equal(paused.reviewContext?.accession, after.accession);
+      assert.equal(await repo.claimDue(), null);
+      await repo.change(ownerId, "resume");
+      const last = await repo.claimDue();
+      assert.ok(last);
+      assert.equal(last.reviewContext?.decisionId, clearedQuestion.id);
+      const newest = {
+        ...secFixture("0000320193-26-000020"),
+        filedOn: "2026-09-01",
+      };
+      assert.equal(
+        await repo.completeCheck(ownerId, last.lease, [after, newest], false, [
+          { ...followUp, summary: "Replayed annotation" },
+          { ...followUp, accession: newest.accession },
+        ]),
+        true
+      );
+      const closed = await repo.change(ownerId, "stop");
+      assert.deepEqual(
+        closed?.findings.find((f) => f.accession === after.accession),
+        {
+          ...publication,
+          latestDecision: clearedQuestion,
+        }
+      );
+      assert.deepEqual(
+        closed?.findings.find((f) => f.accession === newest.accession),
+        {
+          ...newest,
+          priorDecision: last.reviewContext,
+          followUpSummary: null,
+          latestDecision: null,
+        }
+      );
+      const timeline = await listFilingDecisions(database.db, ownerId, null);
+      assert.deepEqual(timeline?.entries[0], {
+        decision: clearedQuestion,
+        filing: publication,
+      });
+      assert.equal((await read()).nextCheckAt, null);
+    }
+  );
 });

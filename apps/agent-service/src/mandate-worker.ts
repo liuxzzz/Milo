@@ -30,17 +30,30 @@ export async function checkNextMandate(
     return false;
   }
   try {
-    const { findings, hasMore } = await review(
+    const prior = claim.reviewContext;
+    const { findings, hasMore, followUps } = await review(
       {
         ...reviewIssuer(claim.source, claim.issuerId),
         question: claim.question,
         latestAccession: claim.latestAccession,
         investmentProfile: claim.investmentProfile,
+        ...(prior?.followUpQuestion && {
+          followUp: {
+            question: prior.followUpQuestion,
+            afterFiledOn: prior.filedOn,
+          },
+        }),
       },
       signal
     );
     signal.throwIfAborted();
-    await repository.completeCheck(claim.id, claim.lease, findings, hasMore);
+    await repository.completeCheck(
+      claim.id,
+      claim.lease,
+      findings,
+      hasMore,
+      followUps
+    );
   } catch {
     // A pause, stop, or lease replacement fences both completion and failure writes.
     await repository.failCheck(claim.id, claim.lease);

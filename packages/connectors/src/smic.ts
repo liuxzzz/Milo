@@ -264,6 +264,22 @@ export function createSmicClient(request: typeof fetch = fetch) {
     };
   };
   return {
+    async readQuarter(year: number, quarter: number, signal: AbortSignal) {
+      const archive = await list(year, signal);
+      const link = archive.find(
+        (item) => item.year === year && item.quarter === quarter
+      );
+      if (!link) {
+        throw new Error(
+          "Requested SMIC quarter is missing from the official archive"
+        );
+      }
+      const report = await read(link, null, signal);
+      if (!report) {
+        throw new Error("Requested SMIC edition could not be read");
+      }
+      return report;
+    },
     async review(cursor: string | null, signal: AbortSignal) {
       const cursorPeriod = cursor && previousEdition.exec(cursor)?.groups;
       if (cursor && !cursorPeriod) {
