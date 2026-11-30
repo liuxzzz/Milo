@@ -19,6 +19,7 @@ import { hasSmicPeriod } from "./smic-comparison.js";
 import { smicExplanation } from "./smic-explanation.js";
 import {
   matchSmicMetrics,
+  needsSmicArchive,
   type SmicMetric,
   smicCatalog,
   smicMovements,
@@ -51,13 +52,14 @@ const directionText = { up: "上升", down: "下降", flat: "持平" } as const;
 function summarizeEarnings(
   report: SmicReport,
   metrics: SmicMetric[],
-  scope: string
+  scope: string,
+  archive?: SmicReport | null
 ) {
   const measures = earningsMeasures
     .filter(([metric]) => metrics.includes(metric))
     .map(([metric, label]) => ({
       label,
-      changes: smicMovements(report, metric, scope),
+      changes: smicMovements(report, metric, scope, archive),
     }));
   if (measures.length < 2) {
     return [];
@@ -76,11 +78,45 @@ function summarizeEarnings(
   });
 }
 
+type SmicClient = ReturnType<typeof createSmicClient>;
+
+function comparisonLookup(
+  findQuarter: SmicClient["findQuarter"] | undefined,
+  signal: AbortSignal
+) {
+  const archiveReads = new Map<string, Promise<SmicReport | null>>();
+  return async (
+    selected: SmicReport[],
+    metrics: SmicMetric[],
+    scope: string
+  ) => {
+    const supporting = new Map<SmicReport, SmicReport | null>();
+    if (findQuarter) {
+      await Promise.all(
+        selected.map(async (report) => {
+          if (
+            !metrics.some((metric) => needsSmicArchive(report, metric, scope))
+          ) {
+            return;
+          }
+          const year = report.year - 1;
+          const key = `${year}q${report.quarter}`;
+          let pending = archiveReads.get(key);
+          if (!pending) {
+            pending = findQuarter(year, report.quarter, signal);
+            archiveReads.set(key, pending);
+          }
+          supporting.set(report, await pending);
+        })
+      );
+    }
+    return supporting;
+  };
+}
+
 export function createSmicReview(
-  client: Pick<
-    ReturnType<typeof createSmicClient>,
-    "review"
-  > = createSmicClient(),
+  client: Pick<SmicClient, "review"> &
+    Partial<Pick<SmicClient, "findQuarter">> = createSmicClient(),
   agent?: ReturnType<typeof createResearchAgent>
 ) {
   const reviewReports = createStep({
@@ -99,6 +135,10 @@ export function createSmicReview(
           ...(inputData.followUp && { followUps: [] }),
         };
       }
+      const supportingFilings = comparisonLookup(
+        client.findQuarter,
+        abortSignal
+      );
       const inspect = async (selected: SmicReport[], question: string) => {
         const explicit = matchSmicMetrics(question);
         const explicitGaps = unsupportedSmicMetrics(question);
@@ -111,13 +151,15 @@ export function createSmicReview(
         const gaps = delegate ? unsupportedSmicMetrics(criteria) : explicitGaps;
         const scope =
           delegate && !hasSmicPeriod(question) ? criteria : question;
+        const supporting = await supportingFilings(selected, metrics, scope);
         const inspected = await inspectQuestion(selected, question, {
           agent: !metrics.length && gaps.length ? undefined : agent,
           profile: inputData.investmentProfile,
           signal: abortSignal,
           catalog: smicCatalog,
           metrics,
-          statement: (report, metric) => smicStatement(report, metric, scope),
+          statement: (report, metric) =>
+            smicStatement(report, metric, scope, supporting.get(report)),
           missing: gaps.length
             ? ""
             : "尚未找到能直接回答当前委托的指标，请核对公告原文。",
@@ -125,7 +167,12 @@ export function createSmicReview(
         return inspected.map(({ report, summary }) => ({
           report,
           summary: [
-            ...summarizeEarnings(report, metrics, scope),
+            ...summarizeEarnings(
+              report,
+              metrics,
+              scope,
+              supporting.get(report)
+            ),
             summary,
             gaps.length ? `本次未核对${gaps.join("、")}，请查阅公告原文。` : "",
             asksForExplanation(question)

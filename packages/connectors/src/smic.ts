@@ -138,7 +138,8 @@ async function readPages(bytes: Uint8Array, signal: AbortSignal) {
       throw new Error("SMIC quarterly PDF exceeds page limit");
     }
     const pageNumbers = Array.from(
-      { length: Math.min(doc.numPages, 8) },
+      // Notes after the financial tables can disclose revisions to earlier figures.
+      { length: doc.numPages },
       (_, i) => i + 1
     );
     return await Promise.all(
@@ -263,20 +264,26 @@ export function createSmicClient(request: typeof fetch = fetch) {
       filedOn: validateDocument(pages, link),
     };
   };
+  const findQuarter = async (
+    year: number,
+    quarter: number,
+    signal: AbortSignal
+  ) => {
+    const archive = await list(year, signal);
+    if (!archive.length || archive.some((item) => item.year !== year)) {
+      throw new Error("Missing archived SMIC quarterly directory");
+    }
+    const link = archive.find((item) => item.quarter === quarter);
+    return link ? read(link, null, signal) : null;
+  };
   return {
+    findQuarter,
     async readQuarter(year: number, quarter: number, signal: AbortSignal) {
-      const archive = await list(year, signal);
-      const link = archive.find(
-        (item) => item.year === year && item.quarter === quarter
-      );
-      if (!link) {
+      const report = await findQuarter(year, quarter, signal);
+      if (!report) {
         throw new Error(
           "Requested SMIC quarter is missing from the official archive"
         );
-      }
-      const report = await read(link, null, signal);
-      if (!report) {
-        throw new Error("Requested SMIC edition could not be read");
       }
       return report;
     },

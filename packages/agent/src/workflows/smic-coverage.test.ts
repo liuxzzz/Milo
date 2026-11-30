@@ -84,3 +84,152 @@ test("the earnings review summarizes comparable measures and names what the mand
     await runtime.shutdown();
   }
 });
+
+const yearAgo: SmicReport = {
+  year: 2025,
+  quarter: 3,
+  filedOn: "2025-11-13",
+  url: "https://smic.cdn.shwebspace.com/uploads/6915b489/ER_EN.pdf",
+  accession: "smic-2025q3-cb942330012a8dc4",
+  pages: [
+    ...new Array<string>(7).fill(""),
+    "Cash Flow Amounts in US$ thousands 3Q25 2Q25 Net cash generated from operating activities 941,112 1,069,672",
+  ],
+};
+
+test("a requested cash-flow comparison shares a supporting filing across personal criteria and eligible follow-ups", async () => {
+  const questions = {
+    cash: "本季经营现金流同比如何？",
+    all: "本季营收、净利润和经营现金流同比和环比如何？",
+  };
+  const reads: number[][] = [];
+  const review = createSmicReview({
+    review: (cursor) =>
+      Promise.resolve({
+        reports: cursor === report.accession ? [] : [report],
+        hasMore: false,
+      }),
+    findQuarter: (year, quarter, signal) => {
+      signal.throwIfAborted();
+      reads.push([year, quarter]);
+      return Promise.resolve(yearAgo);
+    },
+  });
+  const runtime = new Mastra({ workflows: { review }, logger: false });
+  try {
+    const run = async (
+      question: string,
+      afterFiledOn = "2026-08-13",
+      latestAccession: string | null = null
+    ) => {
+      const result = await (await review.createRun()).start({
+        inputData: {
+          source: "smic",
+          issuerId: "688981",
+          question,
+          latestAccession,
+          investmentProfile: { criteria: questions.all, horizon: "多年" },
+          followUp: { question: questions.cash, afterFiledOn },
+        },
+      });
+      assert.ok(result.status === "success");
+      return result.result;
+    };
+    const both = await run("按我的投资原则核对最新披露");
+    assert.deepEqual(reads, [[2025, 3]]);
+    assert.equal(both.hasMore, false);
+    assert.deepEqual(
+      both.findings.map((f) => f.accession),
+      [report.accession]
+    );
+    assert.deepEqual(
+      both.followUps?.map((f) => f.accession),
+      [report.accession]
+    );
+    for (const summary of [
+      both.findings[0]?.summary,
+      both.followUps?.[0]?.summary,
+    ]) {
+      assert.ok(summary);
+      assert.ok(summary.includes("同比增加 241.096 百万美元（25.62%）"));
+      assert.ok(summary.includes("公告第 8 页"));
+      assert.ok(
+        summary.includes(`${yearAgo.url}#page=8 "${yearAgo.accession}"`)
+      );
+    }
+    assert.ok(
+      both.findings[0]?.summary.includes(
+        "与去年同期相比，营收上升，合并净利润上升，经营活动现金流量净额上升。"
+      )
+    );
+    const followOnly = await run("只看营收同比");
+    assert.equal(reads.length, 2);
+    assert.ok(!followOnly.findings[0]?.summary.includes(yearAgo.url));
+    assert.ok(followOnly.followUps?.[0]?.summary.includes(yearAgo.url));
+    const sameDay = await run("经营现金流环比如何？", report.filedOn);
+    assert.deepEqual(sameDay.followUps, []);
+    assert.ok(!sameDay.findings[0]?.summary.includes("去年同期"));
+    const noNew = await run(questions.cash, report.filedOn, report.accession);
+    assert.deepEqual(noNew.findings, []);
+    assert.deepEqual(noNew.followUps, []);
+    await run("2024 年第一季度经营现金流同比", report.filedOn);
+    assert.equal(reads.length, 2);
+  } finally {
+    await runtime.shutdown();
+  }
+});
+
+test("a transient archive failure can be retried at the original cursor; an absent or incompatible filing publishes an explicit gap", async () => {
+  let attempts = 0;
+  const cursors: (string | null)[] = [];
+  const review = createSmicReview({
+    review: (cursor) => {
+      cursors.push(cursor);
+      return Promise.resolve({ reports: [report], hasMore: true });
+    },
+    findQuarter: () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return Promise.reject(new Error("archive temporarily unavailable"));
+      }
+      if (attempts === 2) {
+        return Promise.resolve(yearAgo);
+      }
+      return Promise.resolve(
+        attempts === 3 ? null : { ...yearAgo, pages: ["No comparable row"] }
+      );
+    },
+  });
+  const runtime = new Mastra({ workflows: { review }, logger: false });
+  try {
+    const cursor = "smic-2026q2-3063946fe4c171a4";
+    const read = async () =>
+      (await review.createRun()).start({
+        inputData: {
+          source: "smic",
+          issuerId: "688981",
+          latestAccession: cursor,
+          question: "经营现金流同比如何？",
+        },
+      });
+    assert.equal((await read()).status, "failed");
+    const check = async (expected: string) => {
+      const result = await read();
+      assert.ok(result.status === "success" && result.result.hasMore);
+      assert.deepEqual(
+        result.result.findings.map((f) => f.accession),
+        [report.accession]
+      );
+      const summary = result.result.findings[0]?.summary;
+      assert.ok(summary);
+      assert.ok(summary.includes(expected));
+      assert.equal(summary.includes(yearAgo.url), expected === "25.62%");
+    };
+    await check("25.62%");
+    await check("目录中未找到");
+    await check("未能从归档公告核实");
+    assert.deepEqual(cursors, new Array<string>(4).fill(cursor));
+  } finally {
+    await runtime.shutdown();
+  }
+});

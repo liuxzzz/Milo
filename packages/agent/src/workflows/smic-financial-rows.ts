@@ -65,21 +65,56 @@ export function consolidatedProfit(body: string) {
 
 // This cash-flow summary starts at its own unit and period headers even if
 // the preceding capital-structure table on the same page also names cash.
+const cashHeader = /\bCash Flow Amounts in /iu;
+const operatingLabel = /\boperating activities\b/giu;
 const operatingCashRow =
-  /\bCash Flow Amounts in US\$ thousands (?<period>[1-4]Q\d{2}) (?<previous>[1-4]Q\d{2}) Net cash (?:generated from|used in) operating activities (?<current>\S+) (?<prior>\S+)(?= Net cash (?:used in|generated from) investing activities|$)/iu;
+  /^US\$ thousands (?<periods>[1-4]Q\d{2}(?: [1-4]Q\d{2}){1,2}) Net cash (?:generated from(?:\/\(used in\))?|used in) operating activities (?<amounts>[-\d(), ]+?)(?= Net cash (?:used in|generated from) investing activities|$)/iu;
 
 export function operatingCashFlow(
   page: string,
   currentPeriod: string,
-  previousPeriod: string
+  previousPeriod: string,
+  yearAgo?: string
 ) {
-  const row = operatingCashRow.exec(page)?.groups;
-  if (row?.period !== currentPeriod || row.previous !== previousPeriod) {
+  const tables = page.split(cashHeader).slice(1);
+  if (!tables.length) {
     return;
   }
-  const current = thousandsToMillions(row.current ?? "");
-  const prior = thousandsToMillions(row.prior ?? "");
-  if (current !== undefined && prior !== undefined) {
-    return { current, prior, period: currentPeriod, previous: previousPeriod };
+  const values = new Map<string, string>();
+  for (const table of tables) {
+    const fields = operatingCashRow.exec(table)?.groups;
+    const periods = fields?.periods?.split(" ") ?? [];
+    const amounts = fields?.amounts?.split(" ") ?? [];
+    if (
+      periods[0] !== currentPeriod ||
+      periods.length !== amounts.length ||
+      new Set(periods).size !== periods.length ||
+      Array.from(table.matchAll(operatingLabel)).length !== 1
+    ) {
+      return null;
+    }
+    for (const [index, period] of periods.entries()) {
+      const amount = thousandsToMillions(amounts[index] ?? "");
+      if (
+        ![currentPeriod, previousPeriod, yearAgo].includes(period) ||
+        amount === undefined ||
+        (values.has(period) && values.get(period) !== amount)
+      ) {
+        return null;
+      }
+      values.set(period, amount);
+    }
   }
+  const current = values.get(currentPeriod);
+  if (current !== undefined) {
+    return {
+      current,
+      period: currentPeriod,
+      previous: previousPeriod,
+      prior: values.get(previousPeriod),
+      yearPeriod: yearAgo,
+      yearValue: yearAgo ? values.get(yearAgo) : undefined,
+    };
+  }
+  return null;
 }

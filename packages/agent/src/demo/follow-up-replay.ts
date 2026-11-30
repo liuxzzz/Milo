@@ -6,6 +6,7 @@ import { createSmicReview, type SmicReviewInput } from "../workflows/smic.js";
 // without waiting for the next quarter or writing to an owner's workspace.
 const archive = createSmicClient();
 const smicReview = createSmicReview({
+  findQuarter: archive.findQuarter,
   async review(cursor, signal) {
     const report = await archive.readQuarter(2026, cursor ? 3 : 2, signal);
     return { reports: [report], hasMore: false };

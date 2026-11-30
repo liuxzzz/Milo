@@ -1,4 +1,5 @@
 import type { SmicReport } from "@milo/connectors/smic";
+import { smicFilingEvidenceSchema } from "@milo/contracts";
 import {
   type ComparisonBasis,
   readComparisonBasis,
@@ -225,23 +226,45 @@ function summaryMetricRow(
   };
 }
 
+function cashFlowRows(report: SmicReport) {
+  const periods = smicPeriods(report);
+  const rows: MetricRow[] = [];
+  for (const [index, text] of report.pages.entries()) {
+    const fields = operatingCashFlow(
+      text,
+      periods.current,
+      periods.previous,
+      periods.yearAgo
+    );
+    // A malformed or conflicting cash-flow table cannot be reconciled with another edition.
+    if (fields === null) {
+      return [];
+    }
+    if (fields) {
+      rows.push({
+        current: fields.current,
+        fields,
+        page: index + 1,
+        section: "现金流量表",
+      });
+    }
+  }
+  for (const column of ["current", "prior", "yearValue"]) {
+    const values = rows.flatMap(({ fields }) =>
+      fields[column] === undefined ? [] : [fields[column]]
+    );
+    if (new Set(values).size > 1) {
+      return [];
+    }
+  }
+  return rows;
+}
+
 function metricRows(report: SmicReport, metric: SmicMetric) {
   const periods = smicPeriods(report);
   const rows: MetricRow[] = [];
   if (metric === "operatingCashFlow") {
-    return report.pages.flatMap((text, index) => {
-      const fields = operatingCashFlow(text, periods.current, periods.previous);
-      return fields
-        ? [
-            {
-              current: fields.current,
-              fields,
-              page: index + 1,
-              section: "现金流量表",
-            },
-          ]
-        : [];
-    });
+    return cashFlowRows(report);
   }
   if (metric === "netProfit") {
     return report.pages.flatMap((text, index) => {
@@ -265,10 +288,51 @@ function metricRows(report: SmicReport, metric: SmicMetric) {
   return rows;
 }
 
+// A historical standalone figure may no longer be comparable after a restatement.
+const revisedFigures =
+  /\b(?:restated|restatement|revised|re-presented|as adjusted|(?<!may be )reclassified|reclassification)\b/iu;
+function identifiesOriginalReport(report: SmicReport) {
+  const schema = smicFilingEvidenceSchema.shape;
+  return (
+    Number.isInteger(report.quarter) &&
+    report.quarter >= 1 &&
+    report.quarter <= 4 &&
+    schema.accession.safeParse(report.accession).success &&
+    report.accession.startsWith(`smic-${report.year}q${report.quarter}-`) &&
+    schema.url.safeParse(report.url).success &&
+    schema.filedOn.safeParse(report.filedOn).success &&
+    report.filedOn >=
+      new Date(Date.UTC(report.year, report.quarter * 3, 0))
+        .toISOString()
+        .slice(0, 10) &&
+    !report.pages.some((page) => revisedFigures.test(page))
+  );
+}
+
+function archiveCashRow(report: SmicReport, archive: SmicReport) {
+  if (
+    archive.year !== report.year - 1 ||
+    archive.quarter !== report.quarter ||
+    archive.filedOn >= report.filedOn ||
+    archive.url === report.url ||
+    !identifiesOriginalReport(archive)
+  ) {
+    return;
+  }
+  return cashFlowRows(archive)[0];
+}
+
+function comparisonEvidence(row: MetricRow, value: string, citation = "") {
+  const prior = Number(value.replaceAll(",", ""));
+  const delta = Number(row.current.replaceAll(",", "")) - prior;
+  return { row, value, prior, delta, citation };
+}
+
 function verifiedComparisons(
   report: SmicReport,
   metric: SmicMetric,
-  question: string
+  question: string,
+  archive?: SmicReport | null
 ) {
   const scopedQuestion = smicMetricQuestion(question, metric);
   const fullComparisons = smicComparisons(report, question);
@@ -285,9 +349,7 @@ function verifiedComparisons(
       if (value === undefined) {
         return [];
       }
-      const prior = Number(value.replaceAll(",", ""));
-      const delta = Number(row.current.replaceAll(",", "")) - prior;
-      return [{ row, value, prior, delta }];
+      return [comparisonEvidence(row, value)];
     });
     const [first] = matches;
     const conflict =
@@ -296,16 +358,48 @@ function verifiedComparisons(
       matches.some(
         (m) => m.value !== first.value || m.row.current !== first.row.current
       );
-    return { basis, target, evidence: conflict ? undefined : first };
+    const [current] = rows;
+    const needsArchive =
+      basis === "year" &&
+      metric === "operatingCashFlow" &&
+      !!current &&
+      !matches.length &&
+      identifiesOriginalReport(report);
+    let evidence = conflict ? undefined : first;
+    if (needsArchive && archive) {
+      const archived = archiveCashRow(report, archive);
+      if (archived) {
+        const url = new URL(archive.url).href
+          .replaceAll("(", "%28")
+          .replaceAll(")", "%29");
+        const citation = `\n去年同期原文：[${target} ${archived.section}，第 ${archived.page} 页](${url}#page=${archived.page} "${archive.accession}")`;
+        evidence = comparisonEvidence(current, archived.current, citation);
+      }
+    }
+    return { basis, target, evidence, needsArchive };
   });
+}
+
+export function needsSmicArchive(
+  report: SmicReport,
+  metric: SmicMetric,
+  question: string
+) {
+  return (
+    metric === "operatingCashFlow" &&
+    verifiedComparisons(report, metric, question).some(
+      (comparison) => comparison.needsArchive
+    )
+  );
 }
 
 export function smicMovements(
   report: SmicReport,
   metric: SmicMetric,
-  question: string
+  question: string,
+  archive?: SmicReport | null
 ): { basis: ComparisonBasis; direction: "up" | "down" | "flat" }[] {
-  return verifiedComparisons(report, metric, question).flatMap(
+  return verifiedComparisons(report, metric, question, archive).flatMap(
     ({ basis, evidence }) => {
       if (!evidence) {
         return [];
@@ -324,9 +418,10 @@ export function smicMovements(
 export function smicStatement(
   report: SmicReport,
   metric: SmicMetric,
-  question = ""
+  question = "",
+  archive?: SmicReport | null
 ): string {
-  const comparisons = verifiedComparisons(report, metric, question);
+  const comparisons = verifiedComparisons(report, metric, question, archive);
   const { current } = smicPeriods(report);
   if (!comparisons.length) {
     return `${names[metric]}：本份公告是 ${current} 的季度业绩，当前依据不足以核对所问期间或比较基准。`;
@@ -334,12 +429,17 @@ export function smicStatement(
   const unit =
     metric === "grossMargin" || metric === "utilization" ? "%" : " 百万美元";
   return comparisons
-    .map(({ basis: comparison, target, evidence }) => {
+    .map(({ basis: comparison, target, evidence, needsArchive }) => {
       const { prior: label, basis } = comparisonLabels[comparison];
       if (evidence) {
         const { row, value, delta, prior } = evidence;
         const change = compareValues(metric, delta, prior, comparison);
-        return `${names[metric]}（${current}）为 ${row.current}${unit}，${label}（${target}）为 ${value}${unit}，${change}。来源：公告第 ${row.page} 页，${row.section}。`;
+        return `${names[metric]}（${current}）为 ${row.current}${unit}，${label}（${target}）为 ${value}${unit}，${change}。来源：公告第 ${row.page} 页，${row.section}。${evidence.citation}`;
+      }
+      if (needsArchive && archive !== undefined) {
+        return archive === null
+          ? `${names[metric]}：本期（${current}）公告缺少去年同期数，官方年度目录中未找到${target}公告，无法计算同比。`
+          : `${names[metric]}：本期（${current}）公告缺少去年同期数；未能从归档公告核实同口径的${target}数值，无法计算同比。`;
       }
       return `${names[metric]}：本次公告未提取到本期（${current}）与${label}（${target}）可核对的${basis}数值，请核对原文。`;
     })

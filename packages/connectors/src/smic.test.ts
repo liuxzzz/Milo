@@ -58,3 +58,41 @@ test("an intervening missing quarter stops catch-up before downloading later fil
     "https://www.smics.com/en/site/company_financialSummary",
   ]);
 });
+
+test("an absent comparison quarter is distinct from a failed or misdirected archive lookup", async () => {
+  const { signal } = new AbortController();
+  const archiveUrl =
+    "https://www.smics.com/en/site/company_financialSummary?year=2025";
+  const official = page(link).replace("2026", "2025");
+  const urls: string[] = [];
+  const client = createSmicClient((url) => {
+    urls.push(String(url));
+    return Promise.resolve(new Response(official));
+  });
+  assert.equal(await client.findQuarter(2025, 2, signal), null);
+  await assert.rejects(client.readQuarter(2025, 2, signal), {
+    message: "Requested SMIC quarter is missing from the official archive",
+  });
+  assert.deepEqual(urls, [archiveUrl, archiveUrl]);
+  await Promise.all(
+    [
+      new Response(null, { status: 503 }),
+      new Response(page(link)),
+      new Response('<section id="page_slide_0"></section>'),
+      new Response(
+        page("https://unrelated.example/ER_EN.pdf").replace("2026", "2025")
+      ),
+    ].map((response) => {
+      const failed = createSmicClient(() => Promise.resolve(response));
+      return assert.rejects(failed.findQuarter(2025, 3, signal));
+    })
+  );
+  const invalidPdf = createSmicClient((url) =>
+    Promise.resolve(
+      new Response(String(url) === archiveUrl ? official : "invalid PDF")
+    )
+  );
+  await assert.rejects(invalidPdf.findQuarter(2025, 3, signal), {
+    message: "SMIC release is not a PDF document",
+  });
+});

@@ -4,6 +4,7 @@ import type { SmicReport } from "@milo/connectors/smic";
 import { requestedSmicCashMetrics, unsupportedSmicMetrics } from "@milo/domain";
 import {
   matchSmicMetrics,
+  needsSmicArchive,
   smicMovements,
   smicStatement,
 } from "./smic-metrics.js";
@@ -51,6 +52,152 @@ const q2: SmicReport = {
     "Cash Flow Amounts in US$ thousands 2Q26 1Q26 Net cash generated from operating activities 2,522,116 684,985 Net cash used in investing activities (2,271,242) (1,696,597)",
   ],
 };
+const q3Archive: SmicReport = {
+  year: 2025,
+  quarter: 3,
+  filedOn: "2025-11-13",
+  accession: "smic-2025q3-cb942330012a8dc4",
+  url: "https://smic.cdn.shwebspace.com/uploads/6915b489/ER_EN.pdf",
+  pages: [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "Cash Flow Amounts in US$ thousands 3Q25 2Q25 Net cash generated from operating activities 941,112 1,069,672",
+  ],
+};
+const q2Archive: SmicReport = {
+  year: 2025,
+  quarter: 2,
+  filedOn: "2025-08-07",
+  accession: "smic-2025q2-234f4e517bf54734",
+  url: "https://smic.cdn.shwebspace.com/uploads/689f075f/ER_EN.pdf",
+  pages: [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "Cash Flow Amounts in US$ thousands 2Q25 1Q25 Net cash generated from/(used in) operating activities 1,069,672 (160,415) Net cash used in investing activities",
+  ],
+};
+const cashMetric = "operatingCashFlow";
+
+test("year-over-year cash flow uses verified p8 figures from both releases, including the mixed-sign Q2 label", () => {
+  assert.equal(needsSmicArchive(q3, cashMetric, "同比和环比"), true);
+  assert.equal(needsSmicArchive(q3, cashMetric, "环比"), false);
+  assert.equal(needsSmicArchive(q3, "netProfit", "同比"), false);
+  assert.equal(needsSmicArchive(q3, cashMetric, "预测明年同比"), false);
+  assert.equal(
+    needsSmicArchive(q3, cashMetric, "营收同比、经营现金流环比"),
+    false
+  );
+  assert.equal(
+    smicStatement(q3, cashMetric, "同比", q3Archive),
+    '经营活动现金流量净额（3Q26）为 1,182.208 百万美元，去年同期（3Q25）为 941.112 百万美元，同比增加 241.096 百万美元（25.62%）。来源：公告第 8 页，现金流量表。\n去年同期原文：[3Q25 现金流量表，第 8 页](https://smic.cdn.shwebspace.com/uploads/6915b489/ER_EN.pdf#page=8 "smic-2025q3-cb942330012a8dc4")'
+  );
+  assert.deepEqual(smicMovements(q3, cashMetric, "同比和环比", q3Archive), [
+    { basis: "quarter", direction: "down" },
+    { basis: "year", direction: "up" },
+  ]);
+  assert.ok(
+    smicStatement(q2, cashMetric, "同比", q2Archive).includes(
+      "1,452.444 百万美元（135.78%）"
+    )
+  );
+  const losses = {
+    ...q3Archive,
+    pages: q3Archive.pages.map((page) => page.replace("941,112", "(941,112)")),
+  };
+  const result = smicStatement(q3, cashMetric, "同比", losses);
+  assert.ok(
+    result.includes("同比增加 2,123.32 百万美元。") && !result.includes("%")
+  );
+  assert.ok(
+    smicStatement(q3, cashMetric, "同比", null).includes(
+      "官方年度目录中未找到3Q25公告"
+    )
+  );
+  assert.ok(smicStatement(q3, cashMetric, "同比").includes("本次公告未提取到"));
+});
+
+test("archival cash flow cannot override a direct column or resolve conflicting or restated editions", () => {
+  const direct = {
+    ...q3,
+    pages: [
+      q3Cash
+        .replace(
+          "3Q26 2Q26 Net cash generated",
+          "3Q26 2Q26 3Q25 Net cash generated"
+        )
+        .replace("1,182,208 2,522,116", "1,182,208 2,522,116 950,000"),
+    ],
+  };
+  assert.equal(needsSmicArchive(direct, cashMetric, "同比"), false);
+  const current = smicStatement(direct, cashMetric, "同比", q3Archive);
+  assert.ok(
+    current.includes("950 百万美元") && !current.includes("去年同期原文")
+  );
+  const conflicting = q3Cash.replace("1,182,208", "1,182,209");
+  for (const pages of [
+    [q3Cash, conflicting],
+    [`${q3Cash} ${conflicting}`],
+    [`${q3Cash} Net cash generated from operating activities 950,000 820,000`],
+    [
+      ...q3.pages,
+      "Items that may be reclassified to profit or loss in subsequent periods.",
+      "Prior year operating cash flows have been restated.",
+    ],
+    [
+      q3Cash.replace(
+        "US$ thousands 3Q26 2Q26 Net cash",
+        "RMB thousands 3Q26 2Q26 Net cash"
+      ),
+    ],
+  ]) {
+    const suspect = { ...q3, pages };
+    assert.equal(needsSmicArchive(suspect, cashMetric, "同比"), false);
+    assert.deepEqual(smicMovements(suspect, cashMetric, "同比", q3Archive), []);
+  }
+  for (const invalid of [
+    q2Archive,
+    { ...q3Archive, year: 2024 },
+    { ...q3Archive, accession: q3.accession },
+    { ...q3Archive, url: "https://example.org/file.pdf" },
+    { ...q3Archive, filedOn: "2025-07-31" },
+    { ...q3Archive, filedOn: q3.filedOn },
+    {
+      ...q3Archive,
+      pages: [...q3Archive.pages, "", "Revised comparative figures."],
+    },
+    {
+      ...q3Archive,
+      pages: [
+        ...q3Archive.pages,
+        ...q3Archive.pages.map((page) => page.replace("941,112", "970,000")),
+      ],
+    },
+    {
+      ...q3Archive,
+      pages: q3Archive.pages.map((page) =>
+        page.replace("3Q25 2Q25", "2Q25 1Q25")
+      ),
+    },
+  ]) {
+    assert.ok(
+      smicStatement(q3, cashMetric, "同比", invalid).includes(
+        "未能从归档公告核实同口径"
+      )
+    );
+    assert.deepEqual(smicMovements(q3, cashMetric, "同比", invalid), []);
+  }
+});
+
 test("profits and operating cash come from the requested quarter, metric and labeled column", () => {
   assert.equal(
     smicStatement(q3, "netProfit"),

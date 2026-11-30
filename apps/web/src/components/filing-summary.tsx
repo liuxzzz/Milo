@@ -1,41 +1,13 @@
 import type { StoredFilingEvidence } from "@milo/contracts";
 import { readComparisonBasis, requestedSmicCashMetrics } from "@milo/domain";
-import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { filingCitations } from "./filing-citations";
 
-const pageCitation = /公告[ \t]*第[ \t]*(?<page>[1-9]\d*)[ \t]*页/gu;
 const labeledComparison = /(?:同比|环比)：/u;
 const cashMeasure = {
   netProfit: "合并本期净利润",
   operatingCashFlow: "经营活动现金流量净额",
 } as const;
-
-function linkCitations(text: string, filing: StoredFilingEvidence) {
-  if (!("source" in filing) || filing.source !== "smic") {
-    return text;
-  }
-  const parts: ReactNode[] = [];
-  let cursor = 0;
-  for (const match of text.matchAll(pageCitation)) {
-    const [citation, page] = match;
-    parts.push(
-      text.slice(cursor, match.index),
-      <a
-        aria-label={`${citation}，${filing.title}原文（PDF，新标签页）`}
-        className="focus-visible:outline-ring rounded-sm whitespace-nowrap underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-        href={`${filing.url}#page=${page}`}
-        key={match.index}
-        referrerPolicy="no-referrer"
-        rel="noreferrer"
-        target="_blank"
-      >
-        {citation}
-      </a>
-    );
-    cursor = match.index + citation.length;
-  }
-  parts.push(text.slice(cursor));
-  return parts;
-}
 
 export function FilingQuestion({
   question,
@@ -107,7 +79,31 @@ export function FilingSummary({
         </p>
       ))}
       <p className="text-sm leading-6 wrap-anywhere whitespace-pre-wrap">
-        {linkCitations(text, filing)}
+        {filingCitations(text, filing).map((part) => {
+          if (typeof part === "string") {
+            return part;
+          }
+          const description = part.archivedAccession
+            ? "去年同期业绩公告"
+            : filing.title;
+          return (
+            <a
+              aria-label={`${part.label}，${description}原文（PDF，新标签页）`}
+              className={cn(
+                "focus-visible:outline-ring rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2",
+                !part.archivedAccession && "whitespace-nowrap"
+              )}
+              href={part.href}
+              key={part.offset}
+              referrerPolicy="no-referrer"
+              rel="noreferrer"
+              target="_blank"
+              title={part.archivedAccession}
+            >
+              {part.label}
+            </a>
+          );
+        })}
       </p>
     </>
   );
