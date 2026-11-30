@@ -16,6 +16,8 @@
 
 **Apple Silicon Mac** 用户先启动 Docker Desktop，下载并完整解压试用包，在解压目录执行 `./Start-Milo.command` 加载随包镜像。用 `./Stop-Milo.command` 可以停止试用并保留数据。[下载 v0.1.0 试用包](https://github.com/liuxzzz/Milo/releases/download/v0.1.0/Milo-v0.1.0-Apple-Silicon.tar.gz) · [发行说明与校验值](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) · [在这台电脑上打开试用版](http://localhost:3330)
 
+只看了演示、启动遇到问题，或已经试了自己的研究问题？选一下你试到哪一步就可以提交。[在 GitHub 反馈试用进度](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
+
 **从源码启动**时，在 GitHub 选择当前版本的 **Code → Download ZIP**，解压后进入含有 `compose.yaml` 的目录，运行：
 
 ```bash

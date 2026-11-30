@@ -1,18 +1,22 @@
-name: Investment workflow feedback / 投资委托反馈
-description: Describe a public filing or an investment research task you tried.
-title: "[Workflow] "
+name: Milo trial feedback / Milo 试用反馈
+description: Share how far you got or a filing question you tried. / 反馈试用进度或实际核对的财报问题。
+title: "[Workflow] Milo trial feedback / Milo 试用反馈"
 body:
-  - type: textarea
-    id: intent
+  - type: dropdown
+    id: stage
     attributes:
-      label: What did you ask Milo to follow? / 希望跟踪什么？
-      description: A public company and research question are enough. Keep account IDs, positions, credentials and private files on your own device.
+      label: How far did you get? / 你试到了哪一步？
+      options:
+        - Watched the demo only / 只看了演示
+        - Downloaded Milo, haven't tried starting it yet / 已下载，还没尝试启动
+        - Tried to install or start Milo and got stuck / 安装或启动时遇到问题
+        - Opened my own workspace / 打开了自己的工作区
+        - Saved a mandate for my own question / 为自己的问题保存了委托
+        - Checked a finding against the original filing in my workspace / 在自己的工作区对照公告原文核对了结果
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: What happened and what would have helped? / 实际结果与期望
-      description: If a finding was incomplete, a link to the public filing and section is helpful.
-    validations:
-      required: true
+      label: What did you try, or where did you get stuck? / 你核对了什么，或卡在哪一步？
+      description: You can share an error, a research question or a public filing link and page. Keep account details, holdings and credentials private. / 可以写下报错、研究问题或公告链接和页码。请勿公开账户信息、持仓或凭据。
