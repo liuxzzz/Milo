@@ -63,6 +63,9 @@ const configurationSchema = z.object({
     .string()
     .refine((value) => value === "" || isSecConfigured(value))
     .optional(),
+  DEEPSEEK_API_KEY: z.string().trim().optional(),
+  DEEPSEEK_MODEL: z.string().trim().max(150).optional(),
+  MILO_CHAT_TOKEN: z.string().trim().optional(),
   MILO_OLLAMA_MODEL: z.string().trim().max(150).optional(),
   MASTRA_SCHEMA: z
     .string()
@@ -86,6 +89,13 @@ export const parseServiceConfig = (environment: NodeJS.ProcessEnv) => {
   }
 
   return {
+    chatToken: result.data.MILO_CHAT_TOKEN || undefined,
+    chatModel: result.data.DEEPSEEK_API_KEY
+      ? {
+          apiKey: result.data.DEEPSEEK_API_KEY,
+          model: result.data.DEEPSEEK_MODEL || "deepseek-flash",
+        }
+      : undefined,
     filingReview: {
       ...(result.data.SEC_USER_AGENT
         ? { userAgent: result.data.SEC_USER_AGENT }

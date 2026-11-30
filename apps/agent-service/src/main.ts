@@ -1,10 +1,11 @@
-import { createAgentRuntime } from "@milo/agent";
+import { createAgentRuntime, createDeepSeekChat } from "@milo/agent";
 import { enabledMandateSources } from "@milo/contracts";
 import {
   assertLocalDatabaseTarget,
   createDatabase,
   createMandateRepository,
 } from "@milo/db";
+import { createChatTools } from "./chat-tools.js";
 import { parseServiceConfig } from "./config.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
@@ -13,7 +14,47 @@ const main = async () => {
   const config = parseServiceConfig(process.env);
   assertLocalDatabaseTarget(config.databaseUrl);
   const runtime = createAgentRuntime(config);
-  const server = createHealthServer({ checkReady: runtime.checkReady });
+  const logger = runtime.mastra.getLogger();
+  const database = createDatabase({
+    connectionString: config.databaseUrl,
+    onPoolError: () =>
+      logger.error("An idle mandate database connection failed"),
+  });
+  const conversation =
+    config.chatModel && config.chatToken
+      ? createDeepSeekChat(config.chatModel)
+      : undefined;
+  const shutdownChat = new AbortController();
+  const server = createHealthServer({
+    checkReady: runtime.checkReady,
+    chatToken: config.chatToken,
+    shutdownSignal: shutdownChat.signal,
+    chat: conversation
+      ? ({ messages }, signal, requestId) => {
+          const last = messages.at(-1);
+          if (last?.role !== "user") {
+            throw new Error("Missing user message");
+          }
+          const tools = createChatTools(
+            database.db,
+            runtime.review,
+            !!config.filingReview.userAgent,
+            signal,
+            {
+              userText: last.content,
+              recentUserTexts: messages
+                .slice(0, -1)
+                .filter((m) => m.role === "user")
+                .map((m) => m.content),
+              ...(requestId ? { requestId } : {}),
+            }
+          );
+          return conversation.reply(messages, tools, signal);
+        }
+      : undefined,
+  });
+  const closeResources = () =>
+    Promise.all([database.close(), runtime.stop(), conversation?.close()]);
 
   try {
     await runtime.start();
@@ -25,21 +66,15 @@ const main = async () => {
       });
     });
   } catch (error) {
-    await runtime.stop();
+    await closeResources();
     throw error;
   }
 
-  const logger = runtime.mastra.getLogger();
   logger.info("Milo agent service listening", {
     host: config.host,
     port: config.port,
   });
 
-  const database = createDatabase({
-    connectionString: config.databaseUrl,
-    onPoolError: () =>
-      logger.error("An idle mandate database connection failed"),
-  });
   const stopWorker = startMandateWorker(
     createMandateRepository(database.db),
     runtime.review,
@@ -50,7 +85,7 @@ const main = async () => {
     try {
       await stopWorker();
     } finally {
-      await Promise.all([database.close(), runtime.stop()]);
+      await closeResources();
     }
   };
   let shutdownStarted = false;
@@ -59,6 +94,7 @@ const main = async () => {
       return;
     }
     shutdownStarted = true;
+    shutdownChat.abort();
 
     const deadline = setTimeout(() => {
       logger.error("Agent service shutdown deadline exceeded");

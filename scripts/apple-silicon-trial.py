@@ -73,6 +73,8 @@ GUIDE = """# Milo 本地试用包 · Apple Silicon
 
 服务就绪后打开 http://localhost:3330 。默认使用独立的 `milo-trial` 项目。Web、Agent 和 PostgreSQL 分别监听本机端口 3330、4412 和 55432。数据库和账本授权保存在试用项目的命名数据卷中。启动使用包内镜像。试用中芯国际委托时需联网读取公开披露。源码、AGPL 许可证和产品说明随包提供。
 
+聊天使用 DeepSeek。首次启动前，在解压目录创建 .env，填写自己的 DEEPSEEK_API_KEY。运行 openssl rand -hex 32，把输出填入同一文件的 MILO_CHAT_TOKEN。DeepSeek 接收当前对话和回答所需的工具结果。密钥供自己的主机使用，分发试用包时请保留包内原有示例配置。
+
 双击 `Stop-Milo.command` 或在终端运行 `./Stop-Milo.command` 可停止试用并保留数据。下次启动会在相同项目中使用原有数据卷。
 
 ## 自定义宿主机端口和试用项目名
@@ -171,6 +173,8 @@ def validate_config(config, role, commit):
                 "MILO_MOBILE_OWNER",
                 "OPENAI_API_KEY",
                 "ANTHROPIC_API_KEY",
+                "DEEPSEEK_API_KEY",
+                "MILO_CHAT_TOKEN",
             )
         ),
         "Image carries nonempty operator configuration: " + role,

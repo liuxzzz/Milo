@@ -5,22 +5,12 @@ import {
 } from "node:http";
 import type { HealthResponse } from "@milo/domain";
 
-interface HealthDependencies {
+import { type ChatDependencies, handleChat } from "./chat-http.js";
+import { sendJson } from "./responses.js";
+
+interface HealthDependencies extends ChatDependencies {
   checkReady: () => Promise<boolean>;
 }
-
-const sendJson = (
-  response: ServerResponse,
-  statusCode: number,
-  body: Record<string, string>
-) => {
-  response.writeHead(statusCode, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
-  response.end(JSON.stringify(body));
-};
 
 const sendHealth = (response: ServerResponse, available: boolean) => {
   const body = {
@@ -34,9 +24,13 @@ const sendHealth = (response: ServerResponse, available: boolean) => {
 const handleRequest = async (
   request: IncomingMessage,
   response: ServerResponse,
-  { checkReady }: HealthDependencies
+  dependencies: HealthDependencies
 ) => {
   const path = request.url?.split("?")[0];
+
+  if (path === "/chat") {
+    return handleChat(request, response, dependencies);
+  }
 
   if (path !== "/health/live" && path !== "/health/ready") {
     sendJson(response, 404, { error: "not_found" });
@@ -55,7 +49,7 @@ const handleRequest = async (
   }
 
   try {
-    const ready = await checkReady();
+    const ready = await dependencies.checkReady();
     sendHealth(response, ready);
   } catch {
     sendHealth(response, false);

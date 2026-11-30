@@ -15,7 +15,6 @@ import { MandateConflictError } from "./mandate-repository.js";
 import { filingDecisions, mandateFindings, mandates } from "./schema.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
-const pageSize = 20;
 
 function toDecision(row: typeof filingDecisions.$inferSelect): FilingDecision {
   const { id, assessment, note, followUpQuestion, createdAt } = row;
@@ -127,7 +126,8 @@ export function recordFilingDecision(
 export async function listFilingDecisions(
   db: Database,
   mandateId: string,
-  before: bigint | null
+  before: bigint | null,
+  pageSize: 5 | 20 = 20
 ) {
   const mandate = await db.query.mandates.findFirst({
     where: eq(mandates.id, mandateId),

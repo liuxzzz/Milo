@@ -262,3 +262,19 @@ export const investmentProfiles = miloSchema.table("investment_profiles", {
   revision: uuid("revision").notNull(),
   profile: jsonb("profile").$type<InvestmentPreferences>(),
 });
+
+export const chatMandateReceipts = miloSchema.table("chat_mandate_receipts", {
+  requestId: uuid("request_id").primaryKey(),
+  commandDigest: text("command_digest").notNull(),
+  outcome: text("outcome")
+    .$type<"changed" | "ambiguous" | "missing" | "stopped">()
+    .notNull(),
+  mandateId: uuid("mandate_id").references(() => mandates.id, {
+    onDelete: "set null",
+  }),
+});
+
+export const chatProfileReceipts = miloSchema.table("chat_profile_receipts", {
+  requestId: uuid("request_id").primaryKey(),
+  editDigest: text("edit_digest").notNull(),
+});

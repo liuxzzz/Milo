@@ -207,6 +207,22 @@ const compare =
 const otherPossessor =
   /(?:[和与與及跟、]|\b(?:to|and|with|against|versus|vs)\b\.?)\s*(?<peer>[\p{L}\p{N}.-]{1,40})(?:的(?:收[益入]|[毛净淨]利|财报|財報|营收|營收|现金流|現金流)|['’]s\b)/giu;
 
+/** Match the entire owner-supplied company name or ticker in an explicit mandate command. */
+export function namedIssuer(name: string): SupportedIssuer | null {
+  const value = normalized(name);
+  return (
+    aliases.get(value) ??
+    directory.find(({ listings }) =>
+      listings.some(
+        (listing) =>
+          listing.symbols.some((symbol) => value === symbol) ||
+          hasMarket(value, listing)
+      )
+    )?.issuer ??
+    null
+  );
+}
+
 function hasUnresolvedPeer(marked: string) {
   if (compare.test(marked)) {
     for (const peer of marked.matchAll(otherPossessor)) {

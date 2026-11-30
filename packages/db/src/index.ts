@@ -10,6 +10,7 @@ export {
 export { listFilingInbox, setFilingRead } from "./filing-inbox.js";
 export {
   readInvestmentProfile,
+  saveChatProfileField,
   saveInvestmentProfile,
 } from "./investment-profile.js";
 export {
@@ -98,3 +99,4 @@ export function createDatabase(options: DatabaseOptions) {
     close: () => pool.end(),
   };
 }
+export { type ChatMandateTarget, changeChatMandate } from "./chat-mandate.js";

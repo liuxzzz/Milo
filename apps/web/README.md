@@ -1,29 +1,8 @@
 # Milo Web 组件
 
-使用 Next.js App Router、Tailwind CSS v4、assistant-ui、Magic UI 与 shadcn/ui。首页 `/` 是唯一业务页面。用户可以用电脑或手机创建长期投资委托，查看带原文链接的披露记录，导入和查看当前持仓，也可以把自己写下的问题带入委托确认表单。旧业务地址会跳转到首页。
+首页只展示 assistant-ui 对话。用户通过同一个输入框查询数据、发起跟踪、继续追问。浏览器将最近的对话发往同源 `POST /api/chat`。Web 校验机主身份并转发给常驻 Agent 服务。DeepSeek API 密钥只配置在 Agent 侧。
 
-## 选择顺序
-
-Agent 聊天专用组件使用 assistant-ui。普通 UI 先查 Magic UI 是否有符合当前交互、无障碍与视觉要求的组件，没有合适组件时使用 shadcn/ui。两者均未覆盖的业务组合，再基于已有组件封装。动效按实际交互需要使用，遵循减少动态效果设置。
-
-| 当前组件 | 来源 | 使用位置 |
-| --- | --- | --- |
-| 聊天线程与输入框 | assistant-ui | 首页对话 |
-| Button | shadcn/ui，Radix Slot | 管理跟踪委托和导入持仓 |
-
-## 手机上使用
-
-首页使用响应式布局，可通过主机配置的私有 HTTPS 地址在手机浏览器打开。iOS Safari 可在分享菜单选择「添加到主屏幕」，Android 浏览器可在菜单中选择安装或添加到主屏幕。启动时仍需连接自己的 Milo 主机。清单和应用图标随仓库提供，持仓与委托请求使用 `no-store`，应用不会将这些数据写入离线缓存。[Next.js PWA 指南](https://nextjs.org/docs/app/guides/progressive-web-apps)
-
-首页可选择中芯国际的公司官网季度业绩，或选择美国 SEC 发行人。中芯国际官网可以直接使用；SEC 需要先在主机配置联系方式。写下跟踪问题与检查频率后，可在手机上查看披露原文、记录个人判断、暂停、恢复或结束委托。首次同花顺授权需在主机完成，手机端随后可查看或更新持仓。
-
-## 聊天 UI 接入范围
-
-依赖固定为 `@assistant-ui/react` 0.15.36 与 `@assistant-ui/react-markdown` 0.14.26。当前仅接入前端组件，使用 `useExternalStoreRuntime`，并设置 `isSendDisabled: true`。
-
-输入框在本页保留草稿。选择「用这个问题新建委托」可以带入原话，能识别唯一公司时会预选发行人。只有保存委托才会启动跟踪。「导入当前持仓」直接调用 Web 业务接口。同花顺授权完成后回到首页继续导入，结果按来源账本展示在对话中。
-
-后续聊天数据由独立的 Mastra 服务提供，Web 继续通过服务端调用 Agent 服务，不将 Agent runtime 引入浏览器。当前接入不依赖 Assistant Cloud。
+手机与桌面使用同一套响应式组件。当前标签页通过 sessionStorage 恢复对话。首次同花顺授权仍需在主机上打开对话中的授权链接，授权完成后会回到首页。
 
 ## 目录与主题
 

@@ -117,6 +117,40 @@ async function readOne(database: Pick<Database, "query">, id: string) {
   return mandate;
 }
 
+export async function changeMandateStatus(
+  tx: Pick<Database, "select" | "update">,
+  id: string,
+  action: MandateAction
+) {
+  const [row] = await tx
+    .select({ status: mandates.status })
+    .from(mandates)
+    .where(eq(mandates.id, id))
+    .for("update");
+  if (!row) {
+    return null;
+  }
+  const status = (
+    { pause: "paused", resume: "active", stop: "stopped" } as const
+  )[action];
+  if (row.status === status) {
+    return status;
+  }
+  if (row.status === "stopped") {
+    throw new MandateConflictError("已结束的委托不能重新启动。");
+  }
+  await tx
+    .update(mandates)
+    .set({
+      status,
+      nextCheckAt: status === "active" ? sql`now()` : null,
+      lease: null,
+      leaseExpiresAt: null,
+    })
+    .where(eq(mandates.id, id));
+  return status;
+}
+
 function assertQuestionChange(
   row: { status: Mandate["status"]; revision: number; question: string },
   draft: ReviseMandateQuestion
@@ -289,33 +323,8 @@ export function createMandateRepository(database: Database) {
     },
     change(id: string, action: MandateAction) {
       return database.transaction(async (tx) => {
-        const [row] = await tx
-          .select({ status: mandates.status })
-          .from(mandates)
-          .where(eq(mandates.id, id))
-          .for("update");
-        if (!row) {
-          return null;
-        }
-        const status = (
-          { pause: "paused", resume: "active", stop: "stopped" } as const
-        )[action];
-        if (row.status === status) {
-          return readOne(tx, id);
-        }
-        if (row.status === "stopped") {
-          throw new MandateConflictError("已结束的委托不能重新启动。");
-        }
-        await tx
-          .update(mandates)
-          .set({
-            status,
-            nextCheckAt: status === "active" ? sql`now()` : null,
-            lease: null,
-            leaseExpiresAt: null,
-          })
-          .where(eq(mandates.id, id));
-        return readOne(tx, id);
+        const status = await changeMandateStatus(tx, id, action);
+        return status ? readOne(tx, id) : null;
       });
     },
     retryCheck(

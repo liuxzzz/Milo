@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     default: "Milo · 开源个人投资 Agent",
     template: "%s · Milo",
   },
-  description: "查看个人持仓，委托 Milo 持续跟踪投资判断与公司披露。",
+  description: "与 Milo 对话，查看个人持仓，核对财报并追问投资问题。",
   appleWebApp: { capable: true, title: "Milo" },
 };
 

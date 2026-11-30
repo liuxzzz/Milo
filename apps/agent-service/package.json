@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@mastra/core": "1.83.0",
     "@milo/agent": "workspace:*",
     "@milo/contracts": "workspace:*",
     "@milo/db": "workspace:*",

@@ -16,6 +16,7 @@ import {
   storedFilingEvidenceSchema,
 } from "@milo/contracts";
 import { eq, inArray, sql } from "drizzle-orm";
+import { changeChatMandate } from "./chat-mandate.js";
 import {
   createDatabase,
   createMandateRepository,
@@ -24,6 +25,7 @@ import {
   MandateConflictError,
   readInvestmentProfile,
   recordFilingDecision,
+  saveChatProfileField,
   saveInvestmentProfile,
   saveIssuerThesis,
   setFilingRead,
@@ -71,6 +73,59 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
     await readInvestmentProfile(database.db),
     { profile: null, revision: null },
     "Use a test database with no investment profile."
+  );
+  await t.test(
+    "chat retries cannot undo a newer preference or erase the other field",
+    async () => {
+      const rollback = new Error("Fixture finished");
+      const request = randomUUID();
+      await assert.rejects(
+        database.db.transaction(async (tx) => {
+          const edit = (editId: string, value: string) =>
+            saveChatProfileField(tx, editId, "criteria", value, "append");
+          assert.equal(await edit(request, "Inspect cash flow"), "saved");
+          assert.equal(
+            await saveChatProfileField(
+              tx,
+              randomUUID(),
+              "horizon",
+              "Five years",
+              "replace"
+            ),
+            "saved"
+          );
+          assert.equal(await edit(randomUUID(), "Check debt"), "saved");
+          assert.deepEqual((await readInvestmentProfile(tx)).profile, {
+            criteria: "Inspect cash flow\nCheck debt",
+            horizon: "Five years",
+          });
+          assert.equal(
+            await saveChatProfileField(
+              tx,
+              randomUUID(),
+              "criteria",
+              "New criterion",
+              "replace"
+            ),
+            "saved"
+          );
+          assert.equal(
+            await edit(request, "Inspect cash flow"),
+            "already_applied"
+          );
+          assert.equal(
+            await edit(request, "Different instruction"),
+            "conflict"
+          );
+          assert.deepEqual((await readInvestmentProfile(tx)).profile, {
+            criteria: "New criterion",
+            horizon: "Five years",
+          });
+          throw rollback;
+        }),
+        (error: unknown) => error === rollback
+      );
+    }
   );
   const input = {
     requestId: id,
@@ -1420,4 +1475,85 @@ test("retrying a failed check changes only its backoff and honors the current le
     code: "mandate_inactive",
   });
   assert.equal((await read()).status, "stopped");
+});
+
+test("chat mandate changes resolve a single issuer atomically and cannot replay over later changes", {
+  skip: connectionString
+    ? false
+    : "Set MILO_TEST_DATABASE_URL to an isolated database.",
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const repo = createMandateRepository(database.db);
+  const issuer = { source: "smic", issuerId: "688981" } as const;
+  const ids = [randomUUID(), randomUUID()] as const;
+  const keys = [
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+  ] as const;
+  t.after(async () => {
+    try {
+      await database.pool.query(
+        "delete from milo.chat_mandate_receipts where request_id = any($1::uuid[])",
+        [keys]
+      );
+      await database.pool.query(
+        "delete from milo.investment_mandates where id = any($1::uuid[])",
+        [ids]
+      );
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  await repo.create({
+    ...issuer,
+    requestId: ids[0],
+    cadence: "daily",
+    question: "经营现金流是否变化？",
+  });
+  const change = (
+    key: string,
+    action: "pause" | "resume" | "stop",
+    target: typeof issuer | { id: string } = issuer
+  ) => changeChatMandate(database.db, key, target, action);
+  const concurrent = await Promise.all([
+    change(keys[0], "pause"),
+    change(keys[0], "pause"),
+  ]);
+  assert.deepEqual(concurrent.map((r) => r.outcome).sort(), [
+    "already_applied",
+    "changed",
+  ]);
+  assert.equal((await repo.change(ids[0], "resume"))?.status, "active");
+  const replay = await change(keys[0], "pause");
+  assert.equal(replay.outcome, "already_applied");
+  assert.equal("mandate" in replay && replay.mandate?.status, "active");
+  assert.equal((await change(keys[0], "stop")).outcome, "conflict");
+  await repo.create({
+    ...issuer,
+    requestId: ids[1],
+    cadence: "weekly",
+    question: "核对净利润。",
+  });
+  const ambiguous = await change(keys[1], "stop");
+  assert.equal(ambiguous.outcome, "ambiguous");
+  assert.equal("candidates" in ambiguous && ambiguous.candidates?.length, 2);
+  assert.equal(
+    (await change(keys[2], "stop", { id: ids[1] })).outcome,
+    "changed"
+  );
+  assert.equal((await change(keys[1], "stop")).outcome, "ambiguous");
+  assert.equal(
+    (await change(keys[3], "resume", { id: ids[1] })).outcome,
+    "stopped"
+  );
+  assert.equal((await change(keys[4], "stop")).outcome, "changed");
+  assert.equal(
+    (await repo.list()).find((m) => m.id === ids[0])?.status,
+    "stopped"
+  );
 });

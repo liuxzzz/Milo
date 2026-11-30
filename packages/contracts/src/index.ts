@@ -27,6 +27,16 @@ export type LedgerHolding = z.infer<typeof ledgerHoldingSchema>;
 export type LedgerAccountList = z.infer<typeof ledgerAccountListSchema>;
 
 export {
+  type ChatRequest,
+  type ChatResponse,
+  chatBodyLimit,
+  chatRequestIdHeader,
+  chatRequestIdSchema,
+  chatRequestSchema,
+  chatResponseSchema,
+} from "./chat.js";
+export { filingCitations } from "./filing-citations.js";
+export {
   type FilingInboxCursor,
   type FilingInboxEntry,
   type FilingInboxPage,

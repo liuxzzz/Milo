@@ -150,3 +150,5 @@ async function executeReview<Input>(
 }
 
 export type AgentRuntime = ReturnType<typeof createAgentRuntime>;
+export { createDeepSeekChat } from "./agents/chat.js";
+export { refreshChatHoldings } from "./tools/refresh-holdings.js";

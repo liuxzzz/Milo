@@ -1,0 +1,148 @@
+import "server-only";
+import {
+  chatBodyLimit,
+  chatRequestIdHeader,
+  chatRequestIdSchema,
+  chatRequestSchema,
+  chatResponseSchema,
+} from "@milo/contracts";
+import { LedgerHttpError } from "../ledger-access";
+
+async function readChatInput(request: Request) {
+  if (
+    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+    "application/json"
+  ) {
+    throw new LedgerHttpError(415, "json_required", "请使用 JSON 发送消息。");
+  }
+  const reader = request.body?.getReader();
+  if (!reader) {
+    throw new LedgerHttpError(400, "empty_request", "请先输入消息。");
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (
+      let part = await reader.read();
+      !part.done;
+      // biome-ignore lint/performance/noAwaitInLoops: Enforce the byte limit before reading the next chunk.
+      part = await reader.read()
+    ) {
+      size += part.value.length;
+      if (size > chatBodyLimit) {
+        await reader.cancel();
+        throw new LedgerHttpError(
+          413,
+          "chat_too_large",
+          "这段对话太长，请缩短消息后再试。"
+        );
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    // JSON errors may contain private parts of the prompt.
+  }
+  const result = chatRequestSchema.safeParse(payload);
+  if (!result.success) {
+    throw new LedgerHttpError(
+      400,
+      "invalid_chat",
+      "消息格式有误，请缩短消息后重新发送。"
+    );
+  }
+  return result.data;
+}
+
+export async function sendOwnerChat(
+  request: Request,
+  send: typeof fetch = fetch
+) {
+  const requestId = request.headers.get(chatRequestIdHeader);
+  if (requestId !== null && !chatRequestIdSchema.safeParse(requestId).success) {
+    throw new LedgerHttpError(
+      400,
+      "invalid_request_id",
+      "这条消息的标识无效，请重新发送。"
+    );
+  }
+  const input = await readChatInput(request);
+  const token = process.env.MILO_CHAT_TOKEN;
+  if (!token) {
+    throw new LedgerHttpError(
+      503,
+      "chat_not_configured",
+      "请在主机配置 DeepSeek 对话服务。"
+    );
+  }
+  const endpoint =
+    process.env.MILO_AGENT_URL ||
+    `http://127.0.0.1:${process.env.AGENT_PORT || "4111"}`;
+  const deadline = AbortSignal.timeout(120_000);
+  const response = await send(new URL("/chat", endpoint), {
+    method: "POST",
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.any([request.signal, deadline]),
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      ...(requestId && { [chatRequestIdHeader]: requestId }),
+    },
+    body: JSON.stringify(input),
+  }).catch(() => null);
+  if (!response) {
+    if (request.signal.aborted) {
+      throw new LedgerHttpError(499, "chat_cancelled", "已停止本次对话。");
+    }
+    if (deadline.aborted) {
+      throw new LedgerHttpError(504, "chat_timeout", "等待回复超时，请重试。");
+    }
+    throw new LedgerHttpError(
+      503,
+      "chat_unavailable",
+      "暂时无法连接主机上的 Agent 服务。"
+    );
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 401 || response.status === 503) {
+      throw new LedgerHttpError(
+        503,
+        "chat_not_configured",
+        "请检查主机上的 DeepSeek 和 Agent 服务配置。"
+      );
+    }
+    if (response.status === 504) {
+      throw new LedgerHttpError(504, "chat_timeout", "等待回复超时，请重试。");
+    }
+    if (response.status === 429) {
+      throw new LedgerHttpError(
+        429,
+        "chat_rate_limited",
+        "服务当前请求较多，请稍后重试。"
+      );
+    }
+    throw new LedgerHttpError(
+      502,
+      "chat_provider_failed",
+      "DeepSeek 本次未能完成回复，请稍后重试。"
+    );
+  }
+  const result = chatResponseSchema.safeParse(
+    await response.json().catch(() => null)
+  );
+  if (!result.success) {
+    throw new LedgerHttpError(
+      502,
+      "invalid_response",
+      "未收到有效回复，请重试。"
+    );
+  }
+  return result.data;
+}

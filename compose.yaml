@@ -46,6 +46,10 @@ services:
       PGUSER: ${POSTGRES_USER:-milo}
       PGPASSWORD: ${POSTGRES_PASSWORD:-milo_local}
       MASTRA_SCHEMA: ${MASTRA_SCHEMA:-mastra}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      MILO_CHAT_TOKEN: ${MILO_CHAT_TOKEN:-}
+      MILO_WEB_URL: http://web:3000
       SEC_USER_AGENT: ${SEC_USER_AGENT:-}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: 4111
@@ -76,6 +80,8 @@ services:
     init: true
     environment:
       MILO_LOOPBACK_PUBLISHED_PORT: ${PORT:-3000}
+      MILO_AGENT_URL: http://agent-service:4111
+      MILO_CHAT_TOKEN: ${MILO_CHAT_TOKEN:-}
       PGHOST: postgres
       PGPORT: 5432
       PGDATABASE: ${POSTGRES_DB:-milo}

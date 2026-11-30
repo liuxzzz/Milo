@@ -24,6 +24,7 @@ export {
   issuerName,
   matchHoldingIssuer,
   matchQuestionIssuer,
+  namedIssuer,
   type SupportedIssuer,
   supportedIssuers,
 } from "./issuers.js";
