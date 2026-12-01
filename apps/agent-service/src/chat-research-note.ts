@@ -30,9 +30,11 @@ const seen =
 const noteTopic =
   /(?:投资理由|投资判断|持有理由|投资逻辑|关注.{0,16}(?:理由|因为)|我的(?:判断|看法)|这份(?:公告|披露)|这次(?:公告|披露)|我(?:改主意|现在更关注|判断|认为)|复查问题|thesis|my assessment)/iu;
 const edit =
-  /(?:记下|记录|记住|记下来|保存|修订|更新|改为|改成|补充|我改主意|我现在更关注|save|record|revise|update)/iu;
-const notEdit =
-  /^(?:请)?(?:对比|比较|查看|回顾|列出|查询|读取|查一下|怎么|如何|如果|假设|假如|不要|别|先别|请别|请不要)|(?:保存过|记录过|记下过|记过|保存的|之前的|历史版本|有哪些|是什么|了吗)[^。]*[。?？]?$/u;
+  /(?:记下|记录|记住|记下来|保存|修订|修改|更新|改为|改成|补充|追加|我改主意|我现在更关注|save|record|revise|update)/iu;
+const asksAboutNote =
+  /^(?:请)?(?:对比|比较|查看|回顾|列出|查询|读取|查一下|怎么|如何|如果|假设|假如|不要|别|先别|请别|请不要)|(?:有哪些|是什么|了吗)[。?？]?$/u;
+const historicalReference = /保存过|记录过|记下过|记过|保存的|之前的|历史版本/u;
+const revisesNote = /修订|修改|更新|改为|改成|补充|追加/u;
 const refersToCurrent =
   /^(?:我(?:现在|改主意)|现在)|这(?:家|项|份|次|条)|刚才|它的|这只|my assessment|this (?:company|filing)/iu;
 const explicitRationale =
@@ -46,6 +48,15 @@ const names = {
   revisit: "需要复查",
   insufficient: "证据不足",
 } as const;
+
+function requestsResearchEdit(text: string) {
+  return (
+    edit.test(text) &&
+    noteTopic.test(text) &&
+    !asksAboutNote.test(text) &&
+    (!historicalReference.test(text) || revisesNote.test(text))
+  );
+}
 
 function renderDraft(draft: Draft, title?: string) {
   const company = issuerName(draft);
@@ -119,7 +130,7 @@ export async function handleResearchNote(
         : "找不到这份披露，未能标记已读。",
     };
   }
-  if (!edit.test(text) || notEdit.test(text) || !noteTopic.test(text)) {
+  if (!requestsResearchEdit(text)) {
     return null;
   }
   if (!turn.requestId) {

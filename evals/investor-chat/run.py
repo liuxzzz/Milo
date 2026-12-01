@@ -141,7 +141,10 @@ def evaluate(t):
         return int(t.sql("select count(*) from milo.issuer_thesis_revisions"))
 
     check(revisions() == 0, "empty investor journal")
-    initial = t.chat("请记下我关注中芯国际的投资理由：产能利用率回升有望改善现金流。")
+    initial = t.chat(
+        "我关注中芯国际，因为产能利用率回升有望改善现金流。帮我记下来。",
+        expect_tool="draft_investment_judgment",
+    )
     check(
         initial.get("draftId") and revisions() == 0,
         "owner's words stay in a draft until confirmed",
@@ -251,7 +254,7 @@ def evaluate(t):
         "revisions and original evidence can be recovered from a fresh conversation",
     )
     repair = t.chat(
-        "修订我对中芯国际的投资理由：继续核对现金流与利润的差异。", filing=ref
+        "修订我之前保存的中芯国际投资理由：继续核对现金流与利润的差异。", filing=ref
     )
     check(bool(repair.get("draftId")), "draft for a recoverable write failure")
     t.sql("""CREATE FUNCTION milo.reject_eval_revision() RETURNS trigger LANGUAGE plpgsql AS
@@ -327,4 +330,4 @@ if __name__ == "__main__":
         trial.compose("up", "--build", "-d", "--wait")
         evaluate(trial)
     finally:
-        trial.compose("down", "-v", "--remove-orphans")
+        trial.compose("down", "-v", "--remove-orphans", "--rmi", "local")
