@@ -5,7 +5,7 @@ import type {
   ConversationTurn,
   FilingInboxEntry,
 } from "@milo/contracts";
-import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, notExists, sql } from "drizzle-orm";
 import { readChatFiling } from "./filing-inbox.js";
 import type { createDatabase } from "./index.js";
 import {
@@ -235,7 +235,7 @@ export function finishConversationReply(
 }
 
 export function deliverConversationFiling(
-  db: Database,
+  db: Pick<Database, "transaction">,
   id: string,
   format: (entry: FilingInboxEntry) => string
 ) {
@@ -256,20 +256,30 @@ export function deliverConversationFiling(
       })
       .from(mandateFindings)
       // Chat-created mandates use the creation turn ID as their mandate ID. Older mandates have no originating turn.
-      .leftJoin(messages, eq(messages.id, mandateFindings.mandateId))
       .where(
         and(
-          or(isNull(messages.conversationId), eq(messages.conversationId, id)),
+          notExists(
+            tx
+              .select({ id: messages.id })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.id, mandateFindings.mandateId),
+                  ne(messages.conversationId, id)
+                )
+              )
+          ),
           eq(mandateFindings.announcedInChat, false),
           eq(mandateFindings.isRead, false)
         )
       )
       .orderBy(
-        desc(mandateFindings.collectedAt),
+        sql`${mandateFindings.collectedAt} desc nulls last`,
+        desc(mandateFindings.filedOn),
         desc(mandateFindings.accession)
       )
       .limit(1)
-      .for("update", { of: mandateFindings, skipLocked: true });
+      .for("update", { skipLocked: true });
     if (!candidate) {
       return null;
     }
