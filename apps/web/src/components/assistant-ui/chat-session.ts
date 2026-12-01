@@ -6,6 +6,7 @@ import {
   chatRequestIdSchema,
   chatResponseSchema,
 } from "@milo/contracts";
+import { sameFiling } from "./chat-filing";
 
 export const chatTurnKey = "milo.chat.turns.v1";
 export const chatDraftKey = "milo.chat.draft.v1";
@@ -119,7 +120,28 @@ export function chatPayload(turns: ChatTurn[]) {
   if (!last) {
     throw new Error("请先输入问题。");
   }
-  const context = { filing: last.filing, draftId: last.confirmingDraftId };
+  const { filing, confirmingDraftId: draftId } = last;
+  const marker = filing
+    ? turns
+        .map((t) => t.announcement && sameFiling(t.filing, filing))
+        .lastIndexOf(true)
+    : -1;
+  const sinceFiling =
+    marker < 0
+      ? undefined
+      : turns.slice(marker + 1, -1).filter((t) => t.answer && !t.announcement)
+          .length;
+  // Only count completed user turns included in this request, including after transcript trimming.
+  const encode = (history: ChatRequest["messages"]) =>
+    JSON.stringify({
+      filing,
+      draftId,
+      messages: history,
+      turnsSinceFiling:
+        sinceFiling === undefined
+          ? undefined
+          : Math.min(sinceFiling, (history.length - 1) / 2),
+    });
   let messages: ChatRequest["messages"] = [
     { role: "user", content: last.question },
   ];
@@ -142,16 +164,12 @@ export function chatPayload(turns: ChatTurn[]) {
       { role: "assistant", content: answer },
       ...messages,
     ];
-    if (
-      new TextEncoder().encode(
-        JSON.stringify({ ...context, messages: candidate })
-      ).length > chatBodyLimit
-    ) {
+    if (new TextEncoder().encode(encode(candidate)).length > chatBodyLimit) {
       shortened = true;
       break;
     }
     shortened ||= answer !== turn.answer;
     messages = candidate;
   }
-  return { body: JSON.stringify({ ...context, messages }), shortened };
+  return { body: encode(messages), shortened };
 }

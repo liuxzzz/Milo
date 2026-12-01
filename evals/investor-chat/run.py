@@ -316,6 +316,71 @@ def evaluate(t):
         "read acknowledgement survives a new conversation and replay",
     )
 
+    check_issuer_switch(t, ref)
+
+
+def check_issuer_switch(t, ref):
+    apple = [
+        {"role": "user", "content": "接下来我想聊苹果公司 AAPL。"},
+        {"role": "assistant", "content": "我们来聊苹果。"},
+    ]
+    update = "我现在更关注毛利率，帮我记下来。"
+    draft = t.chat(update, apple, filing=ref, turnsSinceFiling=1)
+    check(
+        draft.get("draftId")
+        and "苹果" in draft["text"]
+        and "关联披露" not in draft["text"],
+        "a switch to Apple after a SMIC announcement changes the subject of a personal judgment",
+    )
+    t.chat("确认保存", draftId=draft["draftId"])
+    check(
+        t.sql("""select count(*) from milo.issuer_thesis_revisions r
+          join milo.chat_research_drafts d on d.id = r.id
+          where r.source = 'sec' and r.issuer_id = '0000320193'
+          and r.rationale like '%毛利率%' and d.filing is null""")
+        == "1",
+        "the confirmed Apple revision contains the owner's view and has no SMIC filing attached",
+    )
+    old_client = t.chat(update, apple, filing=ref)
+    check(
+        not old_client.get("draftId") and "哪家" in old_client["text"],
+        "a client without announcement ordering gets a clarification when issuers conflict",
+    )
+    current = t.chat(
+        "我现在想修订投资理由：下一季度核对毛利率。",
+        apple,
+        filing=ref,
+        turnsSinceFiling=0,
+    )
+    check(
+        current.get("draftId")
+        and "中芯国际" in current["text"]
+        and "关联披露" in current["text"],
+        "a newly displayed filing supersedes the earlier company for an immediate follow-up",
+    )
+    explicit = t.chat(
+        "根据这份公告，修订投资理由：我想核对现金流。",
+        apple,
+        filing=ref,
+        turnsSinceFiling=1,
+    )
+    check(
+        explicit.get("draftId")
+        and "中芯国际" in explicit["text"]
+        and "关联披露" in explicit["text"],
+        "an explicit reference to the displayed filing still selects that disclosure",
+    )
+    independent = t.chat(
+        "记下我对中芯国际的投资理由：我关注长期资本投入。",
+        apple,
+        filing=ref,
+        turnsSinceFiling=1,
+    )
+    check(
+        independent.get("draftId") and "关联披露" not in independent["text"],
+        "a separately stated thesis does not acquire a source just because that issuer had a notification",
+    )
+
 
 if __name__ == "__main__":
     trial = Trial()

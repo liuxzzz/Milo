@@ -3,6 +3,7 @@ import { createTool } from "@mastra/core/tools";
 import {
   type ChatRequest,
   type ChatResponse,
+  type IssuerKey,
   issuerKeySchema,
 } from "@milo/contracts";
 import {
@@ -37,6 +38,8 @@ const historicalReference = /保存过|记录过|记下过|记过|保存的|之�
 const revisesNote = /修订|修改|更新|改为|改成|补充|追加/u;
 const refersToCurrent =
   /^(?:我(?:现在|改主意)|现在)|这(?:家|项|份|次|条)|刚才|它的|这只|my assessment|this (?:company|filing)/iu;
+const displayedFiling =
+  /(?:这|這|该|該|刚才的?|上面的?)(?:份|条|次|篇)?(?:公告|披露|季报|财报|报告|委托更新)|(?:this|the displayed) (?:filing|report|disclosure)/iu;
 const explicitRationale =
   /(?:投资理由|持有理由|投资逻辑)[：:]\s*(?<value>[^\n]{1,2000})$/u;
 const filingOpinion =
@@ -146,6 +149,35 @@ export async function handleResearchNote(
   return proposeNote(db, request, turn, id, signal, converse);
 }
 
+function contextualIssuer(
+  turn: ChatTurn,
+  filing: IssuerKey | null,
+  sinceFiling?: number
+) {
+  if (displayedFiling.test(turn.userText)) {
+    return filing;
+  }
+  if (!refersToCurrent.test(turn.userText)) {
+    return null;
+  }
+  const history = turn.recentUserTexts ?? [];
+  const relevant =
+    filing && sinceFiling !== undefined
+      ? history.slice(history.length - sinceFiling)
+      : history;
+  const latest = relevant.map(issuerInText).filter(Boolean).at(-1);
+  // Older clients omit the announcement position. Two different issuers then need clarification.
+  if (
+    filing &&
+    latest &&
+    sinceFiling === undefined &&
+    (filing.source !== latest.source || filing.issuerId !== latest.issuerId)
+  ) {
+    return null;
+  }
+  return latest ?? filing;
+}
+
 async function proposeNote(
   db: Database,
   request: ChatRequest,
@@ -164,18 +196,17 @@ async function proposeNote(
       })
     : null;
   const key =
-    named ??
-    (refersToCurrent.test(text)
-      ? (contextual ??
-        (turn.recentUserTexts ?? []).map(issuerInText).filter(Boolean).at(-1))
-      : null);
+    named ?? contextualIssuer(turn, contextual, request.turnsSinceFiling);
   if (!key) {
     return {
       text: "你想记录哪家公司的判断？请把公司名和想保存的原话放在一起。",
     };
   }
   const linked =
-    filing && filing.source === key.source && filing.issuerId === key.issuerId
+    filing &&
+    filing.source === key.source &&
+    filing.issuerId === key.issuerId &&
+    (!named || displayedFiling.test(text))
       ? filing
       : null;
   const prior = await readResearchDraft(db, id);

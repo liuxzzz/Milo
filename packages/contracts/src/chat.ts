@@ -16,15 +16,23 @@ const chatMessage = z.discriminatedUnion("role", [
   z.strictObject({ role: z.literal("user"), content }),
   z.strictObject({ role: z.literal("assistant"), content }),
 ]);
-export const chatRequestSchema = z.strictObject({
-  filing: chatFilingSchema.optional(),
-  draftId: z.uuid().optional(),
-  messages: z
-    .array(chatMessage)
-    .min(1)
-    .max(24)
-    .refine((messages) => messages.at(-1)?.role === "user"),
-});
+export const chatRequestSchema = z
+  .strictObject({
+    filing: chatFilingSchema.optional(),
+    turnsSinceFiling: z.int().min(0).max(23).optional(),
+    draftId: z.uuid().optional(),
+    messages: z
+      .array(chatMessage)
+      .min(1)
+      .max(24)
+      .refine((messages) => messages.at(-1)?.role === "user"),
+  })
+  .refine(
+    ({ filing, turnsSinceFiling, messages }) =>
+      turnsSinceFiling === undefined ||
+      (Boolean(filing) &&
+        turnsSinceFiling < messages.filter((m) => m.role === "user").length)
+  );
 export const chatResponseSchema = z.strictObject({
   draftId: z.uuid().optional(),
   text: z.string().trim().min(1).max(16_000),

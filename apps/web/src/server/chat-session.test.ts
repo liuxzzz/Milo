@@ -64,6 +64,31 @@ test("proactive updates are assistant-only; a retry keeps its exact disclosure a
   assert.deepEqual(chatRequestSchema.parse(JSON.parse(body)), {
     filing,
     draftId,
+    turnsSinceFiling: 0,
     messages: [{ role: "user", content: "确认保存" }],
   });
+});
+
+test("a company named after a delivery stays newer than that filing when chat history is trimmed", () => {
+  const filing = {
+    mandateId: randomUUID(),
+    accession: "smic-2026q3-47def3df22eaaa2b",
+  };
+  const notice = { ...question("", "委托更新"), announcement: true, filing };
+  const latest = { ...question("我现在更关注毛利率"), filing };
+  const apple = question("接下来聊苹果 AAPL", "好");
+  const payload = (turns: ChatTurn[]) =>
+    chatRequestSchema.parse(JSON.parse(chatPayload(turns).body));
+  assert.equal(payload([apple, notice, latest]).turnsSinceFiling, 0);
+  assert.equal(
+    payload([notice, apple, question("未答"), latest]).turnsSinceFiling,
+    1
+  );
+  const many = Array.from({ length: 20 }, () => apple);
+  const clipped = payload([notice, ...many, latest]);
+  assert.equal(clipped.turnsSinceFiling, 11);
+  assert.equal(clipped.messages.length, 23);
+  assert.ok(
+    !chatRequestSchema.safeParse({ ...clipped, turnsSinceFiling: 12 }).success
+  );
 });
