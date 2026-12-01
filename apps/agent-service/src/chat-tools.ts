@@ -7,6 +7,7 @@ import {
   refreshChatHoldings,
 } from "@milo/agent";
 import {
+  type ChatFiling,
   filingCitations,
   filingInboxCursorSchema,
   type Mandate,
@@ -19,8 +20,9 @@ import {
   listFilingDecisions,
   listFilingInbox,
   MandateConflictError,
+  readChatFiling,
   readInvestmentProfile,
-  readIssuerThesis,
+  researchHistory,
   saveChatProfileField,
 } from "@milo/db";
 import { issuerName, unsupportedSmicMetrics } from "@milo/domain";
@@ -144,7 +146,8 @@ export function createChatTools(
   review: AgentRuntime["review"],
   secConfigured: boolean,
   signal: AbortSignal,
-  turn: ChatTurn
+  turn: ChatTurn,
+  displayedFiling?: ChatFiling
 ) {
   const mandates = createMandateRepository(database);
   async function perform<T>(work: () => Promise<T>) {
@@ -168,6 +171,28 @@ export function createChatTools(
   }
 
   return {
+    ...(displayedFiling && {
+      read_displayed_filing: createTool({
+        id: "read_displayed_filing",
+        description:
+          "用户追问对话中展示的这条委托更新时优先读取，取得这份历史披露、当时的投资理由和复查问题。",
+        inputSchema: emptyInput,
+        execute: () =>
+          perform(async () => {
+            const row = await readChatFiling(database, displayedFiling);
+            return row
+              ? {
+                  company: issuerName(row),
+                  question: row.filing.questionAtReview,
+                  filing: evidence(row.filing),
+                  thesisAtReview: row.filing.thesisAtReview,
+                  followUp: row.filing.followUpSummary,
+                  decision: row.filing.latestDecision,
+                }
+              : { status: "not_found" };
+          }),
+      }),
+    }),
     read_holdings: createTool({
       id: "read_holdings",
       description:
@@ -353,23 +378,21 @@ export function createChatTools(
     }),
     read_investment_thesis: createTool({
       id: "read_investment_thesis",
-      description: "查询本人对具体公司的已保存投资理由、待复核问题及记录时间。",
-      inputSchema: z.strictObject({ issuer: issuerText }),
-      execute: ({ issuer }) =>
+      description:
+        "查询或比较本人对一家公司的历次投资理由、当时的复查问题、版本日期和修订所依据的原文。按版本倒序。需要更早历史时传 before。",
+      inputSchema: z.strictObject({
+        issuer: issuerText,
+        before: z.int().positive().optional(),
+      }),
+      execute: ({ issuer, before }) =>
         perform(async () => {
           const key = issuerInText(issuer);
           if (!key) {
             return unknownIssuer;
           }
-          const thesis = await readIssuerThesis(database, key);
           return {
             company: issuerName(key),
-            thesis: thesis && {
-              rationale: thesis.rationale,
-              reviewQuestion: thesis.reviewQuestion,
-              revision: thesis.revision,
-              createdAt: thesis.createdAt,
-            },
+            ...(await researchHistory(database, key, before)),
           };
         }),
     }),

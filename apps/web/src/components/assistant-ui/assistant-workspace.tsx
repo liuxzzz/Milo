@@ -5,8 +5,13 @@ import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { chatRequestIdHeader, chatResponseSchema } from "@milo/contracts";
+import {
+  chatRequestIdHeader,
+  chatResponseSchema,
+  filingInboxPageSchema,
+} from "@milo/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { filingAnnouncement, sameFiling } from "./chat-filing";
 import {
   type ChatTurn,
   chatPayload,
@@ -60,7 +65,7 @@ async function requestReply(body: string, id: string, signal: AbortSignal) {
   if (!parsed.success) {
     throw new Error("没有收到完整的回答，请重试。");
   }
-  return parsed.data.text;
+  return parsed.data;
 }
 
 function requestError(cause: unknown) {
@@ -108,6 +113,84 @@ export function AssistantWorkspace() {
     return retained;
   }, []);
 
+  useEffect(() => {
+    if (!ready || running) {
+      return;
+    }
+    const controller = new AbortController();
+    let fetching = false;
+    const busy = () =>
+      document.hidden ||
+      Boolean(
+        document
+          .querySelector<HTMLTextAreaElement>('textarea[name="input"]')
+          ?.value.trim() ||
+          active.current ||
+          current.current.at(-1)?.answer === null
+      );
+    const check = async () => {
+      if (fetching || busy()) {
+        return;
+      }
+      fetching = true;
+      try {
+        const res = await fetch("/api/filing-inbox?scope=unannounced", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          return;
+        }
+        const page = filingInboxPageSchema.safeParse(await res.json());
+        const entry = page.success && page.data.entries[0];
+        if (!entry || controller.signal.aborted || busy()) {
+          return;
+        }
+        const filing = {
+          mandateId: entry.mandateId,
+          accession: entry.filing.accession,
+        };
+        if (
+          !current.current.some(
+            (t) => t.announcement && sameFiling(t.filing, filing)
+          )
+        ) {
+          publish([
+            ...current.current,
+            {
+              id: crypto.randomUUID(),
+              announcement: true,
+              filing,
+              question: "",
+              answer: filingAnnouncement(entry),
+            },
+          ]);
+        }
+        // Keep unread status independent of delivery. A failed receipt is retried on the next poll.
+        await fetch("/api/filing-inbox", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...filing, announced: true }),
+          keepalive: true,
+        });
+      } catch {
+        // Keep chat usable offline. Refocusing or the next poll rechecks the durable inbox.
+      } finally {
+        fetching = false;
+      }
+    };
+    void check();
+    const timer = window.setInterval(check, 60_000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [publish, ready, running]);
+
   const run = useCallback(
     async (pending: ChatTurn[]) => {
       const turn = pending.at(-1);
@@ -127,7 +210,10 @@ export function AssistantWorkspace() {
           AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
         );
         if (active.current === controller) {
-          publish([...pending.slice(0, -1), { ...turn, answer }]);
+          publish([
+            ...pending.slice(0, -1),
+            { ...turn, answer: answer.text, draftId: answer.draftId },
+          ]);
         }
       } catch (cause) {
         if (active.current !== controller) {
@@ -156,9 +242,19 @@ export function AssistantWorkspace() {
       if (!question) {
         return;
       }
+      const previous = current.current.filter((t) => !t.announcement).at(-1);
+      const filing = current.current
+        .filter((t) => t.announcement)
+        .at(-1)?.filing;
       const next = publish([
         ...current.current,
-        { id: crypto.randomUUID(), question, answer: null },
+        {
+          id: crypto.randomUUID(),
+          question,
+          answer: null,
+          filing,
+          confirmingDraftId: previous?.draftId,
+        },
       ]);
       writeDraft("");
       await run(next);
@@ -178,6 +274,9 @@ export function AssistantWorkspace() {
   const messages = useMemo(
     () =>
       turns.flatMap<DisplayMessage>((turn) => {
+        if (turn.announcement && turn.answer) {
+          return [{ id: turn.id, role: "assistant", content: turn.answer }];
+        }
         const user: DisplayMessage = {
           id: turn.id,
           role: "user",

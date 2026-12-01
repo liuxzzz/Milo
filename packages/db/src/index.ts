@@ -7,7 +7,12 @@ export {
   listFilingDecisions,
   recordFilingDecision,
 } from "./filing-decisions.js";
-export { listFilingInbox, setFilingRead } from "./filing-inbox.js";
+export {
+  acknowledgeFilingAnnouncement,
+  listFilingInbox,
+  readChatFiling,
+  setFilingRead,
+} from "./filing-inbox.js";
 export {
   readInvestmentProfile,
   saveChatProfileField,
@@ -100,3 +105,10 @@ export function createDatabase(options: DatabaseOptions) {
   };
 }
 export { type ChatMandateTarget, changeChatMandate } from "./chat-mandate.js";
+
+export {
+  prepareResearchDraft,
+  readResearchDraft,
+  researchHistory,
+  resolveResearchDraft,
+} from "./chat-research.js";

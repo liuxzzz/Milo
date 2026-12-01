@@ -1,0 +1,1 @@
+ALTER TABLE "milo"."mandate_findings" ADD COLUMN "announced_in_chat" boolean DEFAULT false NOT NULL;

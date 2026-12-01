@@ -7,6 +7,7 @@ import {
   chatRequestIdHeader,
   chatRequestIdSchema,
   chatRequestSchema,
+  chatResponseSchema,
 } from "@milo/contracts";
 import { sendJson } from "./responses.js";
 
@@ -124,7 +125,7 @@ async function runChat(
     });
     const result = await Promise.race([chat(body, signal, requestId), aborted]);
     if (!response.destroyed) {
-      sendJson(response, 200, { text: result.text });
+      sendJson(response, 200, chatResponseSchema.parse(result));
     }
   } catch {
     if (!response.destroyed) {

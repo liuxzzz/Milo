@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+import { filingIdentifierSchema, mandateIdSchema } from "./mandates.js";
+
+export const chatFilingSchema = z.strictObject({
+  mandateId: mandateIdSchema,
+  accession: filingIdentifierSchema,
+});
+export type ChatFiling = z.infer<typeof chatFilingSchema>;
+
 export const chatBodyLimit = 64 * 1024;
 export const chatRequestIdHeader = "x-milo-chat-request-id";
 export const chatRequestIdSchema = z.uuid();
@@ -9,6 +17,8 @@ const chatMessage = z.discriminatedUnion("role", [
   z.strictObject({ role: z.literal("assistant"), content }),
 ]);
 export const chatRequestSchema = z.strictObject({
+  filing: chatFilingSchema.optional(),
+  draftId: z.uuid().optional(),
   messages: z
     .array(chatMessage)
     .min(1)
@@ -16,6 +26,7 @@ export const chatRequestSchema = z.strictObject({
     .refine((messages) => messages.at(-1)?.role === "user"),
 });
 export const chatResponseSchema = z.strictObject({
+  draftId: z.uuid().optional(),
   text: z.string().trim().min(1).max(16_000),
 });
 export type ChatRequest = z.infer<typeof chatRequestSchema>;

@@ -47,3 +47,23 @@ test("long Chinese transcripts fit UTF-8 transport and turn limits while preserv
   assert.equal(saved.at(-1), latest);
   assert.deepEqual(chatPayload(saved), chatPayload([...turns, latest]));
 });
+
+test("proactive updates are assistant-only; a retry keeps its exact disclosure and pending draft", () => {
+  const filing = {
+    mandateId: randomUUID(),
+    accession: "smic-2026q3-47def3df22eaaa2b",
+  };
+  const draftId = randomUUID();
+  const notice = { ...question("", "公告内容"), announcement: true, filing };
+  const current = {
+    ...question("确认保存"),
+    filing,
+    confirmingDraftId: draftId,
+  };
+  const { body } = chatPayload([notice, current]);
+  assert.deepEqual(chatRequestSchema.parse(JSON.parse(body)), {
+    filing,
+    draftId,
+    messages: [{ role: "user", content: "确认保存" }],
+  });
+});

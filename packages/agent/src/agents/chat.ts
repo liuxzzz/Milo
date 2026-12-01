@@ -60,15 +60,42 @@ export function createDeepSeekChat(
     async reply(
       messages: ChatRequest["messages"],
       tools: ToolsInput,
-      signal: AbortSignal
+      signal: AbortSignal,
+      reportTools?: (names: string[]) => void
     ) {
       signal.throwIfAborted();
       const result = await assistant.generate(messages, {
         toolsets: { investment: tools },
         abortSignal: signal,
+        onStepFinish: ({ toolResults }) =>
+          reportTools?.(
+            toolResults
+              .map(({ payload }) => payload.toolName)
+              .filter((name) => Object.hasOwn(tools, name))
+          ),
       });
       signal.throwIfAborted();
       return chatResponseSchema.parse({ text: result.text });
+    },
+    async extractResearchNote(
+      question: string,
+      tools: ToolsInput,
+      signal: AbortSignal,
+      reportTools?: (names: string[]) => void
+    ) {
+      signal.throwIfAborted();
+      await assistant.generate([{ role: "user", content: question }], {
+        toolsets: { investment: tools },
+        toolChoice: "required",
+        maxSteps: 1,
+        abortSignal: signal,
+        onStepFinish: ({ toolResults }) =>
+          reportTools?.(
+            toolResults
+              .map(({ payload }) => payload.toolName)
+              .filter((name) => Object.hasOwn(tools, name))
+          ),
+      });
     },
     close: () => chatRuntime.shutdown(),
   };

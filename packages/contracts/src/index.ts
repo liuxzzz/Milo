@@ -27,9 +27,11 @@ export type LedgerHolding = z.infer<typeof ledgerHoldingSchema>;
 export type LedgerAccountList = z.infer<typeof ledgerAccountListSchema>;
 
 export {
+  type ChatFiling,
   type ChatRequest,
   type ChatResponse,
   chatBodyLimit,
+  chatFilingSchema,
   chatRequestIdHeader,
   chatRequestIdSchema,
   chatRequestSchema,
@@ -41,6 +43,7 @@ export {
   type FilingInboxEntry,
   type FilingInboxPage,
   type FilingInboxScope,
+  filingAnnouncementReceiptSchema,
   filingInboxCursorSchema,
   filingInboxCursorTokenSchema,
   filingInboxPageSchema,

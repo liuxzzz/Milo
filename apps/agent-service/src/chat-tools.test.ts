@@ -85,6 +85,7 @@ test("a write needs a fresh owner command; prior user context resolves its subje
     "帮我每周跟踪中芯国际的现金流",
     "Please track NVIDIA weekly",
     "每周核对台积电的毛利率",
+    "每周帮我跟踪中芯国际的现金流是否转负。",
   ]) {
     assert.ok(permitsWrite("mandate", { userText, requestId }), userText);
   }
@@ -92,6 +93,8 @@ test("a write needs a fresh owner command; prior user context resolves its subje
     "如果我说帮我跟踪中芯国际，会怎样？",
     "怎么跟踪英伟达？",
     "跟踪中芯国际有必要吗？",
+    "跟踪中芯国际的委托有哪些？",
+    "每周跟踪中芯国际的委托还在运行吗？",
     "不要帮我跟踪",
     "你上次保存了什么？",
     "它呢？",

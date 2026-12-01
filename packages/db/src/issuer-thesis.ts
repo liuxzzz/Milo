@@ -96,7 +96,7 @@ function replay(
 }
 
 export function saveIssuerThesis(
-  database: Database,
+  database: Pick<Database, "transaction">,
   issuer: Key,
   input: SaveIssuerThesis
 ) {

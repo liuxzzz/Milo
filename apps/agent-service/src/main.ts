@@ -8,6 +8,7 @@ import {
 } from "@milo/db";
 import { replyToMandateCommand } from "./chat-mandate-reply.js";
 import { handleChatPreferenceCommand } from "./chat-preference-command.js";
+import { handleResearchNote } from "./chat-research-note.js";
 import { createChatTools } from "./chat-tools.js";
 import { parseServiceConfig } from "./config.js";
 import { createHealthServer } from "./http.js";
@@ -33,7 +34,8 @@ const main = async () => {
     chatToken: config.chatToken,
     shutdownSignal: shutdownChat.signal,
     chat: conversation
-      ? ({ messages }, signal, requestId) => {
+      ? async (request, signal, requestId) => {
+          const { messages } = request;
           const last = messages.at(-1);
           if (last?.role !== "user") {
             throw new Error("Missing user message");
@@ -51,10 +53,36 @@ const main = async () => {
             runtime.review,
             !!config.filingReview.userAgent,
             signal,
-            turn
+            turn,
+            request.filing
           );
+          // Only the isolated, synthetic evaluation enables a trace of executed tool names.
+          const reportTools =
+            process.env.MILO_EVAL_TRACE === "1" && requestId
+              ? (toolsUsed: string[]) => {
+                  process.stdout.write(
+                    `MILO_EVAL ${JSON.stringify({ requestId, tools: toolsUsed })}\n`
+                  );
+                }
+              : undefined;
           const answer = (selectedTools: ToolsInput = tools) =>
-            conversation.reply(messages, selectedTools, signal);
+            conversation.reply(messages, selectedTools, signal, reportTools);
+          const research = await handleResearchNote(
+            database.db,
+            request,
+            turn,
+            signal,
+            (draftTools) =>
+              conversation.extractResearchNote(
+                last.content,
+                draftTools,
+                signal,
+                reportTools
+              )
+          );
+          if (research) {
+            return research;
+          }
           return replyToMandateCommand(
             turn,
             tools,

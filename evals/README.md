@@ -16,3 +16,11 @@ On November 30, 2026, Ollama 0.40.19 ran Qwen2.5 1.5B Q4_K_M (model digest prefi
 | Revised tool and personal-criteria instructions | 6/6 | Zero reads and citations |
 
 These seven cases are a development regression set used while tuning the tool instructions. In a separate trial, the broader phrase “quarterly turnover” produced no evidence. Model size, wording and language can affect results.
+
+## Investor chat acceptance
+
+Run `pnpm eval:chat` from the repository root with Docker Compose, Python 3, and a working `DEEPSEEK_API_KEY` in the environment or the repository’s private `.env`. The evaluator creates an isolated Compose project with ephemeral local ports, its own credentials and empty data volumes. It sends synthetic portfolio data and public filing excerpts to the configured DeepSeek model. It removes the evaluation containers and volumes when it exits.
+
+The scenario starts with two fictional USD positions worth 510 and 140 and a personal investment rationale. It replays SMIC's Q2 and Q3 releases through the mandate repository, including a duplicate delivery, then checks the chat and inbox HTTP endpoints. After restarting the services it checks the delivery receipt, the unread state and the citation to page 8 of Q3. The chat must return the portfolio weight of 78.46%, identify a missing cost basis, and retrieve distinct thesis revisions with their source. Conflicting revisions, a failed database insert, duplicate confirmations and a disclosure-specific judgment are checked against PostgreSQL.
+
+Each turn prints the synthetic question, request ID and tool names observed during model execution. The evaluator requires tool execution for holdings lookup, a displayed filing, thesis history and extraction of a personal disclosure judgment. A read receipt or a confirmation is handled directly by the service. The clock and publication inputs are controlled by the fixture. Live issuer polling, broker authorization and physical mobile devices require separate checks. [Scenario](investor-chat/run.py) · [Publication fixture](../apps/agent-service/evals/replay-investor.mjs) · [Q2 filing, page 8](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf#page=8) · [Q3 filing, page 8](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=8)

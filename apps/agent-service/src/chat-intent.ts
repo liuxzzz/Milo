@@ -39,6 +39,8 @@ const saveSuffix =
   /[，,。；]\s*(?:请)?(?:帮我|给我)(?:记住|记下|记着|记一下|保存)(?:这一点|这条|这个|下来)?[。！!]?$/u;
 const track =
   /^(?:跟踪|跟进|跟蹤|追踪|追蹤|盯着|盯住|新建.{0,10}委托|创建.{0,10}委托|建立.{0,10}委托|建.{0,6}委托|track\b|monitor\b|keep (?:an eye|track)\b|watch\b|create .{0,12}mandate|start tracking)/iu;
+const mandateInquiry =
+  /(?:委托|委託|任务|任務)(?:的)?(?:有哪些|有哪几|有几|有多少|是否|是不是|还在|還在|现在怎么样|现在什么状态|进度如何|状态如何)/u;
 const periodicCheck =
   /^(?:检查|核对|留意|关注|看一下|看一眼|监测|check\b|review\b)/iu;
 const standing =
@@ -86,7 +88,7 @@ export function requestsWrite(
     );
   }
   return (
-    !oneOff.test(original) &&
+    !(oneOff.test(original) || mandateInquiry.test(text)) &&
     (track.test(text) || (standing.test(original) && periodicCheck.test(text)))
   );
 }

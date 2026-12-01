@@ -1,4 +1,5 @@
 import type {
+  ChatFiling,
   FilingInboxCursor,
   FilingInboxEntry,
   FilingInboxScope,
@@ -13,7 +14,7 @@ type Database = ReturnType<typeof createDatabase>["db"];
 const pageSize = 5;
 
 function readEntries(
-  db: Database,
+  db: Pick<Database, "query">,
   scope: FilingInboxScope,
   before?: SQL,
   limit = pageSize + 1
@@ -32,7 +33,8 @@ function readEntries(
       mandate: { columns: { source: true, issuerId: true } },
     },
     where: and(
-      scope === "unread" ? sql`${findings.isRead} = false` : undefined,
+      scope === "all" ? undefined : eq(findings.isRead, false),
+      scope === "unannounced" ? eq(findings.announcedInChat, false) : undefined,
       before
     ),
     orderBy: [
@@ -123,4 +125,37 @@ export async function setFilingRead(db: Database, input: SetFilingRead) {
     )
     .returning({ mandateId: findings.mandateId });
   return saved ? { ...input } : null;
+}
+
+export async function acknowledgeFilingAnnouncement(
+  db: Database,
+  ref: ChatFiling
+) {
+  const [row] = await db
+    .update(findings)
+    .set({ announcedInChat: true })
+    .where(
+      and(
+        eq(findings.mandateId, ref.mandateId),
+        eq(findings.accession, ref.accession)
+      )
+    )
+    .returning({ mandateId: findings.mandateId });
+  return row ? { ...ref, announced: true } : null;
+}
+
+export async function readChatFiling(
+  db: Pick<Database, "query">,
+  ref: ChatFiling
+) {
+  const [row] = await readEntries(
+    db,
+    "all",
+    and(
+      eq(findings.mandateId, ref.mandateId),
+      eq(findings.accession, ref.accession)
+    ),
+    1
+  );
+  return row ? { ...ref, ...row.mandate, filing: publishedFinding(row) } : null;
 }

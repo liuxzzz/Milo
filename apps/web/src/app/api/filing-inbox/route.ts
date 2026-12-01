@@ -1,7 +1,7 @@
 import { assertOwnerRequest, ledgerJson } from "@/server/ledger-access";
 import {
   loadFilingInbox,
-  updateFilingRead,
+  updateFilingInbox,
 } from "@/server/services/filing-inbox";
 import {
   mandateErrorResponse,
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     assertOwnerRequest(request, true);
-    return ledgerJson(await updateFilingRead(await readMandateBody(request)));
+    return ledgerJson(await updateFilingInbox(await readMandateBody(request)));
   } catch (error) {
     return mandateErrorResponse(error);
   }

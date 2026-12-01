@@ -1,13 +1,18 @@
 import "server-only";
 import {
   type FilingInboxCursor,
+  filingAnnouncementReceiptSchema,
   filingInboxCursorSchema,
   filingInboxCursorTokenSchema,
   filingInboxPageSchema,
   filingInboxScopeSchema,
   setFilingReadSchema,
 } from "@milo/contracts";
-import { listFilingInbox, setFilingRead } from "@milo/db";
+import {
+  acknowledgeFilingAnnouncement,
+  listFilingInbox,
+  setFilingRead,
+} from "@milo/db";
 import { LedgerHttpError } from "../ledger-access";
 import { businessDatabase } from "./database";
 
@@ -83,7 +88,22 @@ export async function loadFilingInbox(search: URLSearchParams) {
   });
 }
 
-export async function updateFilingRead(body: unknown) {
+export async function updateFilingInbox(body: unknown) {
+  const receipt = filingAnnouncementReceiptSchema.safeParse(body);
+  if (receipt.success) {
+    const saved = await acknowledgeFilingAnnouncement(
+      businessDatabase(),
+      receipt.data
+    );
+    if (!saved) {
+      throw new LedgerHttpError(
+        404,
+        "missing_filing",
+        "这项委托没有这份披露。"
+      );
+    }
+    return saved;
+  }
   const input = setFilingReadSchema.safeParse(body);
   if (!input.success) {
     throw new LedgerHttpError(

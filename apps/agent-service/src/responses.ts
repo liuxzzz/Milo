@@ -3,7 +3,7 @@ import type { ServerResponse } from "node:http";
 export const sendJson = (
   response: ServerResponse,
   statusCode: number,
-  body: Record<string, string>
+  body: Record<string, string | undefined>
 ) => {
   response.writeHead(statusCode, {
     "content-type": "application/json; charset=utf-8",

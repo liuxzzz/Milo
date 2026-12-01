@@ -65,6 +65,7 @@ test("DeepSeek chat sends the conversation and only reads evidence through a req
     }
   );
   t.after(() => chat.close());
+  const executed: string[] = [];
   const result = await chat.reply(
     [
       { role: "user", content: "研究中芯国际" },
@@ -72,10 +73,12 @@ test("DeepSeek chat sends the conversation and only reads evidence through a req
       { role: "user", content: "核对它最新的公告。" },
     ],
     { review_filing: consult },
-    new AbortController().signal
+    new AbortController().signal,
+    (names) => executed.push(...names)
   );
   assert.equal(result.text, "已核对公告。");
   assert.equal(reads, 1);
+  assert.deepEqual(executed, ["review_filing"]);
   assert.equal(bodies.length, 2);
   assert.ok(
     bodies[0]?.includes("研究中芯国际") &&

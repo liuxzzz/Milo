@@ -92,6 +92,20 @@
       "when": 1796058255803,
       "tag": "0012_chat_mandate_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796096029379,
+      "tag": "0013_chat_research_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796098440710,
+      "tag": "0014_filing_chat_delivery",
+      "breakpoints": true
     }
   ]
 }

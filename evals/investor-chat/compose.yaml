@@ -1,0 +1,4 @@
+services:
+  agent-service:
+    environment:
+      MILO_EVAL_TRACE: "1"

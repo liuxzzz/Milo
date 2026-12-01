@@ -1,6 +1,8 @@
 import {
+  type ChatFiling,
   type ChatRequest,
   chatBodyLimit,
+  chatFilingSchema,
   chatRequestIdSchema,
   chatResponseSchema,
 } from "@milo/contracts";
@@ -12,7 +14,11 @@ const maxStoredCharacters = 192_000;
 const maxStoredTurns = 48;
 
 export interface ChatTurn {
+  announcement?: boolean | undefined;
   answer: string | null;
+  confirmingDraftId?: string | undefined;
+  draftId?: string | undefined;
+  filing?: ChatFiling | undefined;
   id: string;
   question: string;
 }
@@ -26,7 +32,18 @@ function isTurn(value: unknown): value is ChatTurn {
     chatRequestIdSchema.safeParse(value.id).success &&
     "question" in value &&
     typeof value.question === "string" &&
-    value.question.trim().length > 0 &&
+    (!("filing" in value) ||
+      chatFilingSchema.safeParse(value.filing).success) &&
+    (!("draftId" in value) ||
+      chatRequestIdSchema.safeParse(value.draftId).success) &&
+    (!("confirmingDraftId" in value) ||
+      chatRequestIdSchema.safeParse(value.confirmingDraftId).success) &&
+    ("announcement" in value && value.announcement === true
+      ? value.question === "" &&
+        "filing" in value &&
+        "answer" in value &&
+        typeof value.answer === "string"
+      : value.question.trim().length > 0) &&
     value.question.length <= maxQuestionLength &&
     "answer" in value &&
     (value.answer === null ||
@@ -102,13 +119,14 @@ export function chatPayload(turns: ChatTurn[]) {
   if (!last) {
     throw new Error("请先输入问题。");
   }
+  const context = { filing: last.filing, draftId: last.confirmingDraftId };
   let messages: ChatRequest["messages"] = [
     { role: "user", content: last.question },
   ];
   let shortened = false;
   for (let index = turns.length - 2; index >= 0; index -= 1) {
     const turn = turns[index];
-    if (!turn?.answer) {
+    if (!turn?.answer || turn.announcement) {
       continue;
     }
     if (messages.length + 2 > 24) {
@@ -125,8 +143,9 @@ export function chatPayload(turns: ChatTurn[]) {
       ...messages,
     ];
     if (
-      new TextEncoder().encode(JSON.stringify({ messages: candidate })).length >
-      chatBodyLimit
+      new TextEncoder().encode(
+        JSON.stringify({ ...context, messages: candidate })
+      ).length > chatBodyLimit
     ) {
       shortened = true;
       break;
@@ -134,5 +153,5 @@ export function chatPayload(turns: ChatTurn[]) {
     shortened ||= answer !== turn.answer;
     messages = candidate;
   }
-  return { body: JSON.stringify({ messages }), shortened };
+  return { body: JSON.stringify({ ...context, messages }), shortened };
 }

@@ -8,12 +8,16 @@ import {
   mandateIdSchema,
 } from "./mandates.js";
 
-export const filingInboxScopeSchema = z.enum(["unread", "all"]);
+export const filingInboxScopeSchema = z.enum(["unread", "all", "unannounced"]);
 export type FilingInboxScope = z.infer<typeof filingInboxScopeSchema>;
 const filingKeyFields = {
   mandateId: mandateIdSchema,
   accession: filingIdentifierSchema,
 };
+export const filingAnnouncementReceiptSchema = z.strictObject({
+  ...filingKeyFields,
+  announced: z.literal(true),
+});
 export const setFilingReadSchema = z.strictObject({
   ...filingKeyFields,
   isRead: z.boolean(),

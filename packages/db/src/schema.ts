@@ -1,4 +1,5 @@
 import type {
+  ChatFiling,
   FilingDecision,
   FilingSource,
   InvestmentPreferences,
@@ -155,6 +156,7 @@ export const mandateFindings = miloSchema.table(
       precision: 3,
     }).defaultNow(),
     isRead: boolean("is_read").default(false),
+    announcedInChat: boolean("announced_in_chat").notNull().default(false),
     questionAtReview: text("question_at_review").notNull(),
     priorDecisionId: uuid("prior_decision_id").references(
       (): AnyPgColumn => filingDecisions.id
@@ -277,4 +279,23 @@ export const chatMandateReceipts = miloSchema.table("chat_mandate_receipts", {
 export const chatProfileReceipts = miloSchema.table("chat_profile_receipts", {
   requestId: uuid("request_id").primaryKey(),
   editDigest: text("edit_digest").notNull(),
+});
+
+export const chatResearchDrafts = miloSchema.table("chat_research_drafts", {
+  id: uuid("id").primaryKey(),
+  source: text("source").$type<FilingSource>().notNull(),
+  issuerId: text("issuer_id").notNull(),
+  rationale: text("rationale").notNull(),
+  reviewQuestion: text("review_question").notNull(),
+  expectedRevision: integer("expected_revision").notNull(),
+  filing: jsonb("filing").$type<ChatFiling>(),
+  assessment: text("assessment").$type<FilingDecision["assessment"]>(),
+  priorDecisionId: uuid("prior_decision_id"),
+  status: text("status")
+    .$type<"pending" | "saved" | "cancelled">()
+    .notNull()
+    .default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
 });

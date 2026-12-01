@@ -48,7 +48,7 @@ function replayDecision(
 }
 
 export function recordFilingDecision(
-  db: Database,
+  db: Pick<Database, "transaction">,
   mandateId: string,
   accession: string,
   input: CreateFilingDecision
