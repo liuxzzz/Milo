@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import type { ConversationTurn as ChatTurn } from "@milo/contracts";
 import { chatBodyLimit, chatRequestSchema } from "@milo/contracts";
-import {
-  type ChatTurn,
-  chatPayload,
-  retainTurns,
-} from "../components/assistant-ui/chat-session";
+import { chatPayload } from "../lib/chat-context";
 
 function question(
   questionText: string,
@@ -36,14 +33,13 @@ test("long Chinese transcripts fit UTF-8 transport and turn limits while preserv
     question(`第${i}轮${"问".repeat(2100)}`, `回答${i}${"答".repeat(8000)}`)
   );
   const latest = question("那上季呢？");
-  const saved = retainTurns([...turns, latest]);
+  const saved = [...turns.slice(-47), latest];
   const { body, shortened } = chatPayload(saved);
   assert.ok(shortened && Buffer.byteLength(body, "utf8") <= chatBodyLimit);
   const { messages } = chatRequestSchema.parse(JSON.parse(body));
   assert.ok(messages.length >= 3 && messages.length <= 24);
   assert.equal(messages.at(-1)?.content, latest.question);
   assert.ok(messages.at(-2)?.content.startsWith("回答49"));
-  assert.ok(saved.length <= 48 && JSON.stringify(saved).length <= 192_000);
   assert.equal(saved.at(-1), latest);
   assert.deepEqual(chatPayload(saved), chatPayload([...turns, latest]));
 });
@@ -54,7 +50,11 @@ test("proactive updates are assistant-only; a retry keeps its exact disclosure a
     accession: "smic-2026q3-47def3df22eaaa2b",
   };
   const draftId = randomUUID();
-  const notice = { ...question("", "公告内容"), announcement: true, filing };
+  const notice: ChatTurn = {
+    ...question("", "公告内容"),
+    announcement: true,
+    filing,
+  };
   const current = {
     ...question("确认保存"),
     filing,
@@ -74,7 +74,11 @@ test("a company named after a delivery stays newer than that filing when chat hi
     mandateId: randomUUID(),
     accession: "smic-2026q3-47def3df22eaaa2b",
   };
-  const notice = { ...question("", "委托更新"), announcement: true, filing };
+  const notice: ChatTurn = {
+    ...question("", "委托更新"),
+    announcement: true,
+    filing,
+  };
   const latest = { ...question("我现在更关注毛利率"), filing };
   const apple = question("接下来聊苹果 AAPL", "好");
   const payload = (turns: ChatTurn[]) =>

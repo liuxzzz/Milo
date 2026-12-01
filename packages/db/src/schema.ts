@@ -1,5 +1,6 @@
 import type {
   ChatFiling,
+  ConversationTurn,
   FilingDecision,
   FilingSource,
   InvestmentPreferences,
@@ -299,3 +300,27 @@ export const chatResearchDrafts = miloSchema.table("chat_research_drafts", {
     .defaultNow()
     .notNull(),
 });
+
+export const conversations = miloSchema.table("conversations", {
+  id: uuid("id").primaryKey(),
+  title: text("title").notNull().default("新对话"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  activeAttempt: uuid("active_attempt"),
+  busyUntil: timestamp("busy_until", { withTimezone: true }),
+});
+export const conversationTurns = miloSchema.table(
+  "conversation_turns",
+  {
+    id: uuid("id").primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    sequence: bigserial("sequence", { mode: "bigint" }).notNull(),
+    turn: jsonb("turn").$type<ConversationTurn>().notNull(),
+  },
+  (row) => [
+    index("conversation_turn_order").on(row.conversationId, row.sequence),
+  ]
+);

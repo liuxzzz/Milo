@@ -37,6 +37,7 @@ export {
   chatRequestSchema,
   chatResponseSchema,
 } from "./chat.js";
+export * from "./conversations.js";
 export { filingCitations } from "./filing-citations.js";
 export {
   type FilingInboxCursor,

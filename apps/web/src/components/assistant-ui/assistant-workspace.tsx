@@ -6,20 +6,18 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import {
-  chatRequestIdHeader,
-  chatResponseSchema,
-  filingInboxPageSchema,
+  type ConversationDirectory,
+  type ConversationTurn,
+  conversationPageSchema,
+  conversationReplySchema,
 } from "@milo/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { filingAnnouncement, sameFiling } from "./chat-filing";
+import { readDraft, writeDraft } from "./chat-session";
 import {
-  type ChatTurn,
-  chatPayload,
-  readChatSession,
-  retainTurns,
-  writeChatSession,
-  writeDraft,
-} from "./chat-session";
+  ConversationApiError,
+  conversationApi,
+  errorText,
+} from "./conversation-api";
 import { MiloThread } from "./thread";
 
 interface DisplayMessage {
@@ -42,197 +40,202 @@ function authorizationReturn() {
     : "本次同花顺授权未完成，可以在对话中重新连接。";
 }
 
-async function requestReply(body: string, id: string, signal: AbortSignal) {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", [chatRequestIdHeader]: id },
-    body,
-    signal,
-    cache: "no-store",
-  });
-  const data: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      data &&
-      typeof data === "object" &&
-      "error" in data &&
-      typeof data.error === "string"
-        ? data.error
-        : "Milo 暂时未能回答，请重试。";
-    throw new Error(message);
-  }
-  const parsed = chatResponseSchema.safeParse(data);
-  if (!parsed.success) {
-    throw new Error("没有收到完整的回答，请重试。");
-  }
-  return parsed.data;
-}
-
-function requestError(cause: unknown) {
-  if (cause instanceof DOMException && cause.name === "TimeoutError") {
-    return "等待回答超时，请重试。";
-  }
-  return cause instanceof Error &&
-    !(cause instanceof TypeError || cause instanceof SyntaxError)
-    ? cause.message
-    : "连接中断，请重试。";
-}
-
-export function AssistantWorkspace() {
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [ready, setReady] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const current = useRef<ChatTurn[]>([]);
-  const active = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const restored = readChatSession();
-    current.current = restored;
-    setTurns(restored);
-    setReady(true);
-    if (restored.at(-1)?.answer === null) {
-      setError("上次提问还没有收到回答。");
+function displayMessages(turns: ConversationTurn[]) {
+  return turns.flatMap<DisplayMessage>((turn) => {
+    const result: DisplayMessage[] = [];
+    if (!turn.announcement) {
+      result.push({ id: turn.id, role: "user", content: turn.question });
     }
+    if (turn.answer) {
+      result.push({
+        id: `${turn.id}-answer`,
+        role: "assistant",
+        content: turn.answer,
+      });
+    }
+    return result;
+  });
+}
+
+export function AssistantWorkspace({
+  id,
+  tracking,
+  onSaved,
+}: {
+  id: string;
+  tracking: ConversationDirectory["tracking"];
+  onSaved: () => void;
+}) {
+  const path = `/${id}`;
+  const [turns, setTurns] = useState<ConversationTurn[]>([]);
+  const [before, setBefore] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [recoveredDraft, setRecoveredDraft] = useState<{
+    question: string;
+  } | null>(null);
+  const [running, setRunning] = useState(false);
+  const [remoteBusy, setRemoteBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [paging, setPaging] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const alive = useRef<boolean>(false);
+  const version = useRef(0);
+  const load = useCallback(async () => {
+    version.current += 1;
+    const revision = version.current;
+    const page = conversationPageSchema.parse(await conversationApi(path));
+    if (!alive.current || revision !== version.current) {
+      return;
+    }
+    setTurns(page.turns);
+    setBefore(page.before);
+    setRemoteBusy(
+      Boolean(page.busyUntil && Date.parse(page.busyUntil) > Date.now())
+    );
+    setReady(true);
+    setError(
+      page.turns.at(-1)?.answer === null ? "上次提问还没有收到回答。" : ""
+    );
+  }, [path]);
+  const reload = useCallback(async () => {
+    try {
+      await load();
+    } catch (cause) {
+      if (alive.current) {
+        setError(errorText(cause));
+      }
+    }
+  }, [load]);
+  useEffect(() => {
+    alive.current = true;
+    void reload();
+    const finished = (event: Event) => {
+      if (
+        event instanceof CustomEvent &&
+        event.detail === id &&
+        !active.current
+      ) {
+        void reload();
+      }
+    };
+    window.addEventListener("milo:reply-finished", finished);
     const authorization = authorizationReturn();
     if (authorization) {
       setNotice(authorization);
     }
     return () => {
-      active.current?.abort();
-      active.current = null;
+      window.removeEventListener("milo:reply-finished", finished);
+      alive.current = false;
+      version.current += 1;
     };
-  }, []);
-
-  const publish = useCallback((next: ChatTurn[]) => {
-    const retained = retainTurns(next);
-    current.current = retained;
-    setTurns(retained);
-    writeChatSession(retained);
-    return retained;
-  }, []);
+  }, [id, reload]);
 
   useEffect(() => {
-    if (!ready || running) {
+    if (!remoteBusy) {
       return;
     }
-    const controller = new AbortController();
-    let fetching = false;
-    const busy = () =>
-      document.hidden ||
-      Boolean(
-        document
-          .querySelector<HTMLTextAreaElement>('textarea[name="input"]')
-          ?.value.trim() ||
-          active.current ||
-          current.current.at(-1)?.answer === null
-      );
+    const timer = window.setInterval(reload, 1500);
+    return () => window.clearInterval(timer);
+  }, [remoteBusy, reload]);
+
+  useEffect(() => {
+    if (!ready || running || remoteBusy) {
+      return;
+    }
+    let disposed = false;
+    let checking = false;
     const check = async () => {
-      if (fetching || busy()) {
+      if (
+        checking ||
+        document.hidden ||
+        active.current ||
+        readDraft(id).trim()
+      ) {
         return;
       }
-      fetching = true;
+      checking = true;
       try {
-        const res = await fetch("/api/filing-inbox?scope=unannounced", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          return;
+        const update = await conversationApi(`${path}/updates`, {});
+        if (!(disposed || active.current) && update) {
+          await reload();
+          onSaved();
         }
-        const page = filingInboxPageSchema.safeParse(await res.json());
-        const entry = page.success && page.data.entries[0];
-        if (!entry || controller.signal.aborted || busy()) {
-          return;
-        }
-        const filing = {
-          mandateId: entry.mandateId,
-          accession: entry.filing.accession,
-        };
-        if (
-          !current.current.some(
-            (t) => t.announcement && sameFiling(t.filing, filing)
-          )
-        ) {
-          publish([
-            ...current.current,
-            {
-              id: crypto.randomUUID(),
-              announcement: true,
-              filing,
-              question: "",
-              answer: filingAnnouncement(entry),
-            },
-          ]);
-        }
-        // Keep unread status independent of delivery. A failed receipt is retried on the next poll.
-        await fetch("/api/filing-inbox", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...filing, announced: true }),
-          keepalive: true,
-        });
       } catch {
-        // Keep chat usable offline. Refocusing or the next poll rechecks the durable inbox.
+        /* The next poll retries durable, unread findings. */
       } finally {
-        fetching = false;
+        checking = false;
+      }
+    };
+    const refocus = () => {
+      if (!active.current) {
+        void reload();
+        void check();
       }
     };
     void check();
     const timer = window.setInterval(check, 60_000);
-    window.addEventListener("focus", check);
-    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", refocus);
+    document.addEventListener("visibilitychange", refocus);
     return () => {
-      controller.abort();
+      disposed = true;
       window.clearInterval(timer);
-      window.removeEventListener("focus", check);
-      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", refocus);
+      document.removeEventListener("visibilitychange", refocus);
     };
-  }, [publish, ready, running]);
+  }, [id, path, onSaved, ready, reload, remoteBusy, running]);
 
   const run = useCallback(
-    async (pending: ChatTurn[]) => {
-      const turn = pending.at(-1);
-      if (active.current || !turn || turn.answer !== null) {
+    async (turn: ConversationTurn, after: string | null) => {
+      if (active.current || !ready || remoteBusy) {
         return;
       }
       const controller = new AbortController();
       active.current = controller;
-      setError("");
+      version.current += 1;
       setRunning(true);
-      const { body, shortened } = chatPayload(pending);
-      setNotice(shortened ? "这次回答使用了节选后的近期对话。" : "");
+      setError("");
+      setNotice("");
       try {
-        const answer = await requestReply(
-          body,
-          turn.id,
-          AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
+        const data = conversationReplySchema.parse(
+          await conversationApi(
+            `${path}/messages`,
+            { id: turn.id, question: turn.question, after },
+            controller.signal
+          )
         );
-        if (active.current === controller) {
-          publish([
-            ...pending.slice(0, -1),
-            { ...turn, answer: answer.text, draftId: answer.draftId },
-          ]);
+        setTurns((previous) =>
+          previous.map((row) => (row.id === turn.id ? data.turn : row))
+        );
+        if (data.shortened) {
+          setNotice("这次回答使用了节选后的近期对话。");
         }
       } catch (cause) {
-        if (active.current !== controller) {
-          return;
+        if (cause instanceof ConversationApiError && cause.status === 409) {
+          await reload();
+          writeDraft(turn.question, id);
+          setRecoveredDraft({ question: turn.question });
         }
-        setError(requestError(cause));
+        setError(
+          controller.signal.aborted ? "已停止等待这次回答。" : errorText(cause)
+        );
       } finally {
-        if (active.current === controller) {
-          active.current = null;
-          setRunning(false);
+        active.current = null;
+        setRunning(false);
+        if (!alive.current) {
+          window.dispatchEvent(
+            new CustomEvent("milo:reply-finished", { detail: id })
+          );
         }
+        onSaved();
       }
     },
-    [publish]
+    [id, path, ready, remoteBusy, reload, onSaved]
   );
 
   const onNew = useCallback(
     async (message: AppendMessage) => {
-      if (!ready || active.current) {
+      if (!ready || active.current || remoteBusy) {
         return;
       }
       const question = message.content
@@ -242,71 +245,77 @@ export function AssistantWorkspace() {
       if (!question) {
         return;
       }
-      const previous = current.current.filter((t) => !t.announcement).at(-1);
-      const filing = current.current
-        .filter((t) => t.announcement)
-        .at(-1)?.filing;
-      const next = publish([
-        ...current.current,
-        {
-          id: crypto.randomUUID(),
-          question,
-          answer: null,
-          filing,
-          confirmingDraftId: previous?.draftId,
-        },
-      ]);
-      writeDraft("");
-      await run(next);
+      const turn = { id: crypto.randomUUID(), question, answer: null };
+      setTurns((previous) => [...previous, turn]);
+      writeDraft("", id);
+      await run(turn, turns.at(-1)?.id ?? null);
     },
-    [ready, publish, run]
+    [id, ready, remoteBusy, run, turns]
   );
-  const retry = useCallback(() => run(current.current), [run]);
-  const cancel = useCallback(() => {
-    if (active.current) {
-      active.current.abort();
-      active.current = null;
-      setRunning(false);
-      setError("已停止等待这次回答。");
+  const retry = useCallback(async () => {
+    const last = turns.at(-1);
+    if (!(ready && last) || last.answer !== null) {
+      await reload();
+      return;
     }
+    await run(last, turns.at(-2)?.id ?? null);
+  }, [turns, ready, run, reload]);
+  const older = useCallback(async () => {
+    if (!before || paging) {
+      return;
+    }
+    setPaging(true);
+    try {
+      const page = conversationPageSchema.parse(
+        await conversationApi(`${path}?before=${before}`)
+      );
+      if (alive.current) {
+        setTurns((previous) => [
+          ...page.turns.filter(
+            (turn) => !previous.some((row) => row.id === turn.id)
+          ),
+          ...previous,
+        ]);
+        setBefore(page.before);
+      }
+    } catch (cause) {
+      if (alive.current) {
+        setError(errorText(cause));
+      }
+    } finally {
+      if (alive.current) {
+        setPaging(false);
+      }
+    }
+  }, [before, paging, path]);
+  const cancel = useCallback(() => {
+    active.current?.abort();
     return Promise.resolve();
   }, []);
-  const messages = useMemo(
-    () =>
-      turns.flatMap<DisplayMessage>((turn) => {
-        if (turn.announcement && turn.answer) {
-          return [{ id: turn.id, role: "assistant", content: turn.answer }];
-        }
-        const user: DisplayMessage = {
-          id: turn.id,
-          role: "user",
-          content: turn.question,
-        };
-        return turn.answer
-          ? [
-              user,
-              {
-                id: `${turn.id}-answer`,
-                role: "assistant",
-                content: turn.answer,
-              },
-            ]
-          : [user];
-      }),
-    [turns]
-  );
+  const messages = useMemo(() => displayMessages(turns), [turns]);
   const runtime = useExternalStoreRuntime({
     messages,
     convertMessage,
-    isDisabled: !ready,
-    isSendDisabled: running,
+    isDisabled: !ready || remoteBusy,
+    isSendDisabled: running || remoteBusy,
     isRunning: running,
     onNew,
     onCancel: cancel,
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <MiloThread error={error} notice={notice} onRetry={retry} />
+      <MiloThread
+        error={remoteBusy ? "" : error}
+        id={id}
+        notice={remoteBusy ? "Milo 正在完成这段对话的回答…" : notice}
+        onOlder={before ? older : undefined}
+        onRetry={retry}
+        paging={paging}
+        ready={ready}
+        recoveredDraft={recoveredDraft}
+        retryLabel={turns.at(-1)?.answer === null ? "重试回答" : "重新加载"}
+        tracking={tracking}
+      />
     </AssistantRuntimeProvider>
   );
 }

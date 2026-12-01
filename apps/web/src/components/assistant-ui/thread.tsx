@@ -8,11 +8,23 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
-import { ArrowUp, Square } from "lucide-react";
+import type { ConversationDirectory } from "@milo/contracts";
+import { issuerName } from "@milo/domain";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  AudioLines,
+  ChartNoAxesColumnIncreasing,
+  FileText,
+  ScanLine,
+  Square,
+  Telescope,
+} from "lucide-react";
 import {
   type ChangeEvent,
   Children,
   isValidElement,
+  type MouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -148,32 +160,33 @@ function ConversationMessage({ user }: { user: boolean }) {
   );
 }
 
-function Composer({ running }: { running: boolean }) {
+function Composer({ running, id }: { running: boolean; id: string }) {
   const aui = useAui();
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    const draft = readDraft();
+    const draft = readDraft(id);
     if (draft && !aui.composer.getState().text) {
       aui.composer.setText(draft);
     }
-  }, [aui]);
+  }, [aui, id]);
   const saveDraft = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>) => writeDraft(event.target.value),
-    []
+    (event: ChangeEvent<HTMLTextAreaElement>) =>
+      writeDraft(event.target.value, id),
+    [id]
   );
   const refocus = useCallback(
     () => requestAnimationFrame(() => input.current?.focus()),
     []
   );
   return (
-    <ComposerPrimitive.Root className="border-input bg-background focus-within:border-foreground flex min-w-0 items-end gap-2 rounded-2xl border px-3 py-2 sm:px-4">
+    <ComposerPrimitive.Root className="chat-composer flex min-w-0 items-end gap-2 rounded-2xl border px-3 py-3 sm:px-4">
       <ComposerPrimitive.Input
         addAttachmentOnPaste={false}
         aria-label="投资问题"
         className="placeholder:text-muted-foreground max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-7 outline-none"
         maxLength={maxQuestionLength}
         onChange={saveDraft}
-        placeholder="问 Milo 一个投资问题…"
+        placeholder="问 Milo，或交给我一项跟踪任务…"
         ref={input}
         rows={1}
         submitMode="enter"
@@ -208,78 +221,193 @@ function Composer({ running }: { running: boolean }) {
   );
 }
 
+type Tracking = ConversationDirectory["tracking"];
+const starters = [
+  {
+    icon: ChartNoAxesColumnIncreasing,
+    label: "查看我的持仓",
+    question: "我目前有哪些持仓？",
+  },
+  {
+    icon: FileText,
+    label: "梳理投资判断",
+    question: "帮我梳理已保存的投资判断。",
+  },
+  {
+    icon: Telescope,
+    label: "查看跟踪委托",
+    question: "我现在有哪些跟踪委托？",
+  },
+];
+
+function ResearchStart({ id, tracking }: { id: string; tracking: Tracking }) {
+  const aui = useAui();
+  const suggest = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const question = event.currentTarget.value;
+      aui.composer.setText(question);
+      writeDraft(question, id);
+      document
+        .querySelector<HTMLTextAreaElement>('textarea[name="input"]')
+        ?.focus();
+    },
+    [aui, id]
+  );
+  return (
+    <div className="research-start">
+      <header className="start-heading">
+        <div>
+          <div className="agent-signature">
+            <AudioLines size={16} />
+            Milo
+          </div>
+          <h1>今天想研究什么？</h1>
+          <p>一起看持仓、梳理投资判断，或持续跟踪一家公司的披露。</p>
+        </div>
+        <div aria-hidden="true" className="research-print">
+          <div className="print-sheet back" />
+          <div className="print-sheet mid" />
+          <div className="print-sheet front">
+            <div className="print-rule" />
+            <div className="print-bars">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
+          </div>
+        </div>
+      </header>
+      <div className="starters">
+        {starters.map(({ icon: Icon, label, question }) => (
+          <button key={label} onClick={suggest} type="button" value={question}>
+            <Icon size={19} />
+            <span>{label}</span>
+            <ArrowUpRight size={14} />
+          </button>
+        ))}
+      </div>
+      {tracking.length > 0 && (
+        <section aria-label="正在跟踪" className="tracking-section">
+          <h2>
+            <ScanLine size={15} />
+            正在跟踪
+          </h2>
+          {tracking.map((row) => (
+            <button
+              key={row.id}
+              onClick={suggest}
+              type="button"
+              value={`请查看编号 ${row.id} 的跟踪委托及最近结果。`}
+            >
+              <span>{issuerName(row)}</span>
+              <span className="tracking-question">{row.question}</span>
+              <small>{row.cadence === "daily" ? "每日" : "每周"}</small>
+            </button>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+interface ThreadProps {
+  error: string;
+  id: string;
+  notice: string;
+  onOlder: (() => Promise<void>) | undefined;
+  onRetry: () => Promise<void>;
+  paging: boolean;
+  ready: boolean;
+  recoveredDraft: { question: string } | null;
+  retryLabel: string;
+  tracking: Tracking;
+}
 export function MiloThread({
+  id,
+  tracking,
+  ready,
   error,
   notice,
   onRetry,
-}: {
-  error: string;
-  notice: string;
-  onRetry: () => Promise<void>;
-}) {
+  retryLabel,
+  onOlder,
+  paging,
+  recoveredDraft,
+}: ThreadProps) {
   const empty = useAuiState((state) => state.thread.isEmpty);
   const running = useAuiState((state) => state.thread.isRunning);
   const status = running ? "Milo 正在回答…" : notice;
+  const aui = useAui();
+  useEffect(() => {
+    if (recoveredDraft && !aui.composer.getState().text) {
+      aui.composer.setText(recoveredDraft.question);
+    }
+  }, [aui, recoveredDraft]);
   return (
-    <ThreadPrimitive.Root className="milo-chat mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
-      <header
-        className={cn(
-          "flex shrink-0 items-center gap-3",
-          empty ? "mt-auto pb-5 sm:pb-6" : "border-border border-b pb-3 sm:pb-4"
-        )}
-      >
-        <span
-          aria-hidden="true"
-          className="border-foreground grid size-9 shrink-0 place-items-center rounded-lg border text-xl leading-none font-medium"
-        >
-          m.
-        </span>
-        <h1 className="text-xl leading-none font-medium tracking-tight">
-          Milo
-        </h1>
-        <span className="text-muted-foreground ml-auto text-sm">
-          个人投资 Agent
-        </span>
-      </header>
+    <ThreadPrimitive.Root className={cn("milo-chat", empty && "empty-chat")}>
+      {empty && (
+        <div className="start-scroll">
+          {ready ? (
+            <ResearchStart id={id} tracking={tracking} />
+          ) : (
+            <p className="workspace-loading" role="status">
+              {error ? "无法读取对话" : "正在读取对话…"}
+            </p>
+          )}
+        </div>
+      )}
       <ThreadPrimitive.Viewport
         aria-label="对话记录"
-        className={cn(
-          "min-h-0 overflow-y-auto",
-          empty ? "hidden" : "flex-1 py-3 sm:py-6"
-        )}
+        className={cn("message-viewport", empty && "hidden")}
         scrollToBottomOnInitialize
       >
-        <ThreadPrimitive.Messages>
-          {({ message }) =>
-            message.parts.length ? (
-              <ConversationMessage user={message.role === "user"} />
-            ) : null
-          }
-        </ThreadPrimitive.Messages>
-      </ThreadPrimitive.Viewport>
-      <div className={cn("shrink-0", empty ? "mb-auto" : "pt-2")}>
-        <p
-          aria-live="polite"
-          className="text-muted-foreground mb-2 px-1 text-sm leading-6 empty:hidden"
-        >
-          {status}
-        </p>
-        {error && !running ? (
-          <div className="mb-2 flex flex-wrap items-center gap-x-3 px-1">
-            <p className="text-muted-foreground text-sm" role="status">
-              {error}
-            </p>
+        <div className="message-column">
+          {onOlder ? (
             <Button
-              className="min-h-11 px-1 text-sm underline"
-              onClick={onRetry}
+              disabled={paging}
+              onClick={onOlder}
               type="button"
-              variant="link"
+              variant="outline"
             >
-              重试回答
+              加载更早的消息
             </Button>
-          </div>
-        ) : null}
-        <Composer running={running} />
+          ) : null}
+          <ThreadPrimitive.Messages>
+            {({ message }) =>
+              message.parts.length ? (
+                <ConversationMessage user={message.role === "user"} />
+              ) : null
+            }
+          </ThreadPrimitive.Messages>
+        </div>
+      </ThreadPrimitive.Viewport>
+      <div className="compose-area">
+        <div className="compose-column">
+          <p
+            aria-live="polite"
+            className="text-muted-foreground mb-2 px-1 text-sm leading-6 empty:hidden"
+          >
+            {status}
+          </p>
+          {error && !running && (
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 px-1">
+              <p className="text-muted-foreground text-sm" role="status">
+                {error}
+              </p>
+              <Button
+                className="min-h-11 px-1 text-sm underline"
+                onClick={onRetry}
+                type="button"
+                variant="link"
+              >
+                {retryLabel}
+              </Button>
+            </div>
+          )}
+          <Composer id={id} running={running} />
+        </div>
       </div>
     </ThreadPrimitive.Root>
   );

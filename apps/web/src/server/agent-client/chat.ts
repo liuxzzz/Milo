@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  type ChatRequest,
   chatBodyLimit,
   chatRequestIdHeader,
   chatRequestIdSchema,
@@ -8,7 +9,10 @@ import {
 } from "@milo/contracts";
 import { LedgerHttpError } from "../ledger-access";
 
-async function readChatInput(request: Request) {
+export async function readBoundedJson(
+  request: Request,
+  limit = chatBodyLimit
+): Promise<unknown> {
   if (
     request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
     "application/json"
@@ -29,7 +33,7 @@ async function readChatInput(request: Request) {
       part = await reader.read()
     ) {
       size += part.value.length;
-      if (size > chatBodyLimit) {
+      if (size > limit) {
         await reader.cancel();
         throw new LedgerHttpError(
           413,
@@ -48,7 +52,11 @@ async function readChatInput(request: Request) {
   } catch {
     // JSON errors may contain private parts of the prompt.
   }
-  const result = chatRequestSchema.safeParse(payload);
+  return payload;
+}
+
+async function readChatInput(request: Request) {
+  const result = chatRequestSchema.safeParse(await readBoundedJson(request));
   if (!result.success) {
     throw new LedgerHttpError(
       400,
@@ -72,6 +80,15 @@ export async function sendOwnerChat(
     );
   }
   const input = await readChatInput(request);
+  return generateChat(input, requestId, request.signal, send);
+}
+
+export async function generateChat(
+  input: ChatRequest,
+  requestId: string | null,
+  signal: AbortSignal,
+  send: typeof fetch = fetch
+) {
   const token = process.env.MILO_CHAT_TOKEN;
   if (!token) {
     throw new LedgerHttpError(
@@ -88,7 +105,7 @@ export async function sendOwnerChat(
     method: "POST",
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.any([request.signal, deadline]),
+    signal: AbortSignal.any([signal, deadline]),
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
@@ -97,7 +114,7 @@ export async function sendOwnerChat(
     body: JSON.stringify(input),
   }).catch(() => null);
   if (!response) {
-    if (request.signal.aborted) {
+    if (signal.aborted) {
       throw new LedgerHttpError(499, "chat_cancelled", "已停止本次对话。");
     }
     if (deadline.aborted) {

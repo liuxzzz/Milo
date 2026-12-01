@@ -4,7 +4,7 @@
 
 > An open-source personal investment agent.
 
-Ask your investment questions in a single conversation. Ask which stocks are in your last imported portfolio, or how SMIC's quarterly operating cash flow changed year over year. Follow up with “Which page shows last year's number?” Milo can consult local records and company filings as the conversation requires.
+Start a conversation for each investment question or company. Pick it up later from the research sidebar. Ask which stocks are in your last imported portfolio, or how SMIC's quarterly operating cash flow changed year over year. Follow up with “Which page shows last year's number?” Milo can consult local records and company filings as the conversation requires.
 
 ## Start chatting
 
@@ -20,7 +20,7 @@ docker compose up --build -d --wait
 - **Public filings.** Name the company, measure and comparison period. SMIC quarterly releases are available by default. US SEC filings require `SEC_USER_AGENT` with the application name and a reachable contact address.
 - **Recurring research.** Ask “Track SMIC operating cash flow year over year every week.” Later, ask what new disclosures your mandates have collected. Keep the host running for background checks.
 
-**Data handling.** The database and API credentials stay on the host. The conversation context and tool results needed to answer a question are sent to the official DeepSeek API. These can include positions, amounts and investment preferences when requested. The current browser tab retains its chat in session storage. Desktop and mobile maintain separate conversations and can access the same host records.
+**Data handling.** The database and API credentials stay on the host. The conversation context and tool results needed to answer a question are sent to the official DeepSeek API. These can include positions, amounts and investment preferences when requested. PostgreSQL on your host stores each conversation. Desktop and authorized mobile browsers can reopen the same history. Only the selected conversation supplies the transcript for a reply. Unsent drafts stay in their browser tab.
 
 The public [v0.1.0 trial archive](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) contains the earlier interface. Use the current source build for DeepSeek chat.
 
@@ -38,7 +38,7 @@ To test an investment thesis, save “Did higher utilization drive the improveme
 
 ## Architecture
 
-Next.js and assistant-ui serve one conversation on desktop and mobile. The Web server authenticates the owner and calls the persistent Node.js Agent service. Mastra runs the DeepSeek tool loop. PostgreSQL stores holdings, owner preferences, mandates and filing evidence. Financial workflows validate periods, calculate changes and cite the source. An optional local Ollama model can still select evidence in background filing workflows. [Architecture decision](docs/ADR-001-MASTRA.zh-CN.md) · [Web components](apps/web/README.md)
+Next.js and assistant-ui serve the research workspace on desktop and mobile. The Web server authenticates the owner and calls the persistent Node.js Agent service. Mastra runs the DeepSeek tool loop. PostgreSQL stores holdings, owner preferences, mandates and filing evidence. Financial workflows validate periods, calculate changes and cite the source. An optional local Ollama model can still select evidence in background filing workflows. [Architecture decision](docs/ADR-001-MASTRA.zh-CN.md) · [Web components](apps/web/README.md)
 
 ## Local development
 

@@ -52,3 +52,17 @@ assert.ok(
   "Unexpected response from the unread filing inbox"
 );
 process.stdout.write("PASS Local owner filing inbox\n");
+
+const conversations = await fetch(new URL("/api/conversations", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(
+  conversations.status,
+  200,
+  "Local owner could not open research conversations"
+);
+const directory = await conversations.json();
+assert.ok(
+  Array.isArray(directory.conversations) && Array.isArray(directory.tracking)
+);
+process.stdout.write("PASS Local research conversations and active mandates\n");
