@@ -38,6 +38,8 @@ export function chatHoldings(
     importedAt,
     accountCount: scoped.length,
     directoryOnlyCount,
+    costBasisAvailability:
+      "持仓快照未提供实际买入成本。市值除以数量只能得到快照时点的单位市值。",
   };
   if (selection.view === "positions") {
     const term = selection.instrument?.trim().toLowerCase();

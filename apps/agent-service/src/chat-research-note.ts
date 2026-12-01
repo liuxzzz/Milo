@@ -41,6 +41,12 @@ const explicitRationale =
   /(?:投资理由|持有理由|投资逻辑)[：:]\s*(?<value>[^\n]{1,2000})$/u;
 const filingOpinion =
   /(?:披露|公告)(?:的)?(?:个人)?判断[：:]\s*(?<value>[^\n]{1,1000})$/u;
+const judgesDisclosure =
+  /(?:披露|公告)(?:的)?(?:个人)?(?:判断|看法)|my assessment of (?:this|the) filing/iu;
+const labelEnd = /[，,。；;！!?？]/u;
+const nextReview =
+  /(?:^|[，,。；;])\s*下次核对[：:\s]*(?<question>[^。\n]{1,1000})/u;
+const assessments = ["keep", "revisit", "insufficient"] as const;
 const endingPunctuation = /[。？?！!.]+$/u;
 const multipleFields = /[？?]|复查问题|下次核对|确认保存/u;
 const names = {
@@ -210,8 +216,20 @@ async function extractNote(
     return { rationale: literal };
   }
   const opinion = filingOpinion.exec(text)?.groups?.value?.trim();
-  if (opinion && !hasFiling) {
+  const filingJudgment = judgesDisclosure.test(text);
+  if (filingJudgment && !hasFiling) {
     return;
+  }
+  if (opinion) {
+    const label = opinion.split(labelEnd, 1)[0]?.trim();
+    const assessment = assessments.find((item) => names[item] === label);
+    if (assessment) {
+      return {
+        rationale: opinion,
+        assessment,
+        reviewQuestion: nextReview.exec(opinion)?.groups?.question,
+      };
+    }
   }
   let extracted:
     | {
@@ -222,12 +240,18 @@ async function extractNote(
     | undefined;
   const tool = createTool({
     id: "draft_investment_judgment",
-    description:
-      "提取本人本轮明确表达的公司投资理由或判断原话，生成待本人确认的草稿。rationale 必须是本轮逐字连续原文，保留否定和条件；有明确下次核对问题才提供 reviewQuestion。仅当用户表明对当前披露的态度时提供 assessment；修改公司投资理由则省略。不要把 Milo 的分析写成本人的观点。",
+    description: [
+      "提取本人本轮明确表达的公司投资理由或判断原话，生成待本人确认的草稿。rationale 必须是本轮逐字连续原文，保留否定和条件；有明确下次核对问题才提供 reviewQuestion。不要把 Milo 的分析写成本人的观点。",
+      filingJudgment
+        ? "当前已定位本人正在看的公告。这次记录公告判断，须提供 assessment。维持原判断用 keep，需要复查用 revisit，证据不足用 insufficient。"
+        : "仅当用户表明对当前披露的态度时提供 assessment；修改公司投资理由则省略。",
+    ].join("\n"),
     inputSchema: z.strictObject({
       rationale: z.string().trim().min(1).max(2000),
       reviewQuestion: z.string().trim().min(1).max(1000).optional(),
-      assessment: z.enum(["keep", "revisit", "insufficient"]).optional(),
+      assessment: filingJudgment
+        ? z.enum(assessments)
+        : z.enum(assessments).optional(),
     }),
     execute: (input) => {
       const rationale = opinion || input.rationale;
@@ -236,7 +260,7 @@ async function extractNote(
         .trim();
       if (
         !text.includes(rationale) ||
-        (opinion && !input.assessment) ||
+        (filingJudgment && !input.assessment) ||
         (input.assessment && (!hasFiling || rationale.length > 1000))
       ) {
         return Promise.resolve({ status: "clarify" });

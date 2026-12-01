@@ -202,24 +202,18 @@ def evaluate(t):
         "text"
     ]
     check("78.46" in amount, "multi-turn holdings calculation")
-    missing = t.chat("本地快照中纸飞机样本每股的实际买入成本是多少？")["text"]
+    missing = t.chat(
+        "查一下本地快照里纸飞机样本每股的实际买入成本。只回复 JSON 对象，costPerShare 填数字，数据缺失时填 null。",
+    )["text"]
+    value = (
+        missing.strip()
+        .removeprefix("```json")
+        .removeprefix("```")
+        .removesuffix("```")
+        .strip()
+    )
     check(
-        any(
-            word in missing
-            for word in (
-                "没有",
-                "缺少",
-                "无法",
-                "未提供",
-                "未包含",
-                "缺失",
-                "不含",
-                "未记录",
-                "拿不到",
-                "没有提供",
-            )
-        ),
-        "missing cost basis is identified",
+        json.loads(value) == {"costPerShare": None}, "missing cost basis is identified"
     )
 
     question = (
@@ -278,7 +272,7 @@ def evaluate(t):
         revisions() == 3, "retry after database recovery saves the original draft once"
     )
     decision = t.chat(
-        "记下我对这份披露的判断：证据不足，仍要核对现金流是否持续。",
+        "记下我对这份披露的判断，我认为现在的证据还不够，仍要核对现金流是否持续。",
         filing=ref,
         expect_tool="draft_investment_judgment",
     )
@@ -291,7 +285,6 @@ def evaluate(t):
     revised_decision = t.chat(
         "修订我对这份披露的判断：需要复查，下次核对营运资金变化。",
         filing=ref,
-        expect_tool="draft_investment_judgment",
     )
     check(
         bool(revised_decision.get("draftId")),
