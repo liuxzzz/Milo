@@ -27,19 +27,6 @@ interface DisplayMessage {
 }
 const convertMessage = (message: DisplayMessage) => message;
 
-function authorizationReturn() {
-  const url = new URL(window.location.href);
-  const value = url.searchParams.get("ledger");
-  if (value !== "connected" && value !== "error") {
-    return "";
-  }
-  url.searchParams.delete("ledger");
-  window.history.replaceState(window.history.state, "", url);
-  return value === "connected"
-    ? "同花顺授权已返回，可以继续询问持仓。"
-    : "本次同花顺授权未完成，可以在对话中重新连接。";
-}
-
 function displayMessages(turns: ConversationTurn[]) {
   return turns.flatMap<DisplayMessage>((turn) => {
     const result: DisplayMessage[] = [];
@@ -120,10 +107,6 @@ export function AssistantWorkspace({
       }
     };
     window.addEventListener("milo:reply-finished", finished);
-    const authorization = authorizationReturn();
-    if (authorization) {
-      setNotice(authorization);
-    }
     return () => {
       window.removeEventListener("milo:reply-finished", finished);
       alive.current = false;

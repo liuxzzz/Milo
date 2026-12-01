@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { HoldingsSnapshotEntry } from "@/components/holdings-snapshot-entry";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AssistantWorkspace } from "./assistant-workspace";
@@ -309,9 +310,10 @@ export function WorkspaceShell() {
           <span className="bar-label">研究空间</span>
           <ChevronRight size={13} />
           <span className="current-title">{title}</span>
+          <HoldingsSnapshotEntry />
           <Button
             aria-label="新对话"
-            className="mobile-new ml-auto size-11"
+            className="mobile-new size-11"
             disabled={busy}
             onClick={create}
             size="icon"

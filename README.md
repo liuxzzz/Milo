@@ -16,7 +16,7 @@ docker compose up --build -d --wait
 
 [Open Milo on this computer](http://localhost:3000) · [Connect a phone](#on-your-phone)
 
-- **Personal records.** Ask about holdings, investment principles, company theses, mandates or recently collected filings. To connect a Tonghuashun ledger, ask to import holdings on the host computer, follow the authorization link, then ask again to import the positions.
+- **Personal records.** Ask about holdings, investment principles, company theses, mandates or recently collected filings. Choose **导入持仓快照** in the top-right corner of the workspace, then **导入当前持仓**. On first use, authorize read-only access to your Tonghuashun ledger on the host computer. The import resumes when you return and shows the account count, position count and import time.
 - **Public filings.** Name the company, measure and comparison period. SMIC quarterly releases are available by default. US SEC filings require `SEC_USER_AGENT` with the application name and a reachable contact address.
 - **Recurring research.** Ask “Track SMIC operating cash flow year over year every week.” Later, ask what new disclosures your mandates have collected. Keep the host running for background checks.
 

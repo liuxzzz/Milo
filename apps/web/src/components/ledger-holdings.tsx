@@ -308,14 +308,42 @@ function LedgerFeedback({
   ) : null;
 }
 
-export function LedgerHoldings({
-  onTrack,
-  onThesis,
+function SnapshotSummary({
+  data,
+  imported,
 }: {
-  onTrack: StartMandate;
-  onThesis: OpenIssuerThesis;
+  data: LedgerAccountList | null;
+  imported: boolean;
 }) {
-  const detailsId = useId();
+  if (!data) {
+    return null;
+  }
+  if (!(data.importedAt || data.accounts.length)) {
+    return "还没有导入过持仓快照。";
+  }
+  const holdings = data.accounts.reduce(
+    (count, account) => count + account.holdings.length,
+    0
+  );
+  if (
+    data.accounts.length &&
+    data.accounts.every((account) => !account.holdingsImported)
+  ) {
+    return "已读取账户目录，持仓明细待导入。";
+  }
+  const label = imported ? "已导入" : "当前快照";
+  return (
+    <span className="block">
+      {label} · {data.accounts.length} 个账户 · {holdings} 项持仓
+    </span>
+  );
+}
+
+type HoldingsView =
+  | { compact: true }
+  | { onTrack: StartMandate; onThesis: OpenIssuerThesis };
+
+function useLedgerHoldings() {
   const [expanded, setExpanded] = useState(false);
   const [canAuthorize, setCanAuthorize] = useState(false);
   const [data, setData] = useState<LedgerAccountList | null>(null);
@@ -387,7 +415,8 @@ export function LedgerHoldings({
       }
       url.searchParams.delete("ledger");
       window.history.replaceState(window.history.state, "", url);
-      if (outcome === "connected" && takeImportIntent()) {
+      const resume = takeImportIntent();
+      if (outcome === "connected" && resume) {
         await request("import");
       } else {
         setAuthorization(outcome);
@@ -413,6 +442,36 @@ export function LedgerHoldings({
     (data.accounts.length === 0 ||
       data.accounts.some((account) => account.holdingsImported));
 
+  return {
+    data,
+    pending,
+    error,
+    authorization,
+    canAuthorize,
+    expanded,
+    toggleDetails,
+    onAction,
+    hasSnapshot,
+    synced,
+  };
+}
+
+export function LedgerHoldings(view: HoldingsView) {
+  const compact = "compact" in view;
+  const detailsId = useId();
+  const {
+    data,
+    pending,
+    error,
+    authorization,
+    canAuthorize,
+    expanded,
+    toggleDetails,
+    onAction,
+    hasSnapshot,
+    synced,
+  } = useLedgerHoldings();
+  const showDetails = !compact && data !== null && hasSnapshot;
   return (
     <section aria-label="当前持仓" className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -444,7 +503,7 @@ export function LedgerHoldings({
             {importButtonLabel(pending, data !== null, synced)}
           </Button>
         )}
-        {hasSnapshot ? (
+        {showDetails ? (
           <Button
             aria-controls={detailsId}
             aria-expanded={expanded}
@@ -468,7 +527,13 @@ export function LedgerHoldings({
         {authorization === "connected" && (
           <span className="block">投资记账本已授权，可以导入当前持仓。</span>
         )}
-        {expanded && data?.importedAt ? (
+        {compact ? (
+          <SnapshotSummary
+            data={data}
+            imported={expanded && !error && pending === null}
+          />
+        ) : null}
+        {(expanded || compact) && data?.importedAt ? (
           <>
             最近导入{" "}
             <time dateTime={data.importedAt}>
@@ -482,13 +547,13 @@ export function LedgerHoldings({
         canAuthorize={canAuthorize}
         error={error}
       />
-      {hasSnapshot ? (
+      {showDetails ? (
         <div className="mt-2" hidden={!expanded} id={detailsId}>
           {expanded ? (
             <GroupedHoldings
               data={data}
-              onThesis={onThesis}
-              onTrack={onTrack}
+              onThesis={view.onThesis}
+              onTrack={view.onTrack}
             />
           ) : null}
         </div>
