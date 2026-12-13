@@ -4,6 +4,7 @@ import {
   filingEvidenceSchema,
   filingFollowUpSchema,
   investmentPreferencesSchema,
+  watchMetricSchema,
 } from "@milo/contracts";
 import { z } from "zod";
 import type { createResearchAgent } from "../agents/index.js";
@@ -13,7 +14,12 @@ import {
   inspectFollowUp,
   inspectQuestion,
 } from "./disclosure-question.js";
-import { explainFiling, noSecMetric, secCatalog } from "./filing-metrics.js";
+import {
+  explainFiling,
+  noSecMetric,
+  secCatalog,
+  secWatch,
+} from "./filing-metrics.js";
 import { selectDefaultMetrics } from "./metric-selector.js";
 import { createSmicReview } from "./smic.js";
 
@@ -23,6 +29,7 @@ const reviewInput = z.object({
   latestAccession: z.string().nullable(),
   investmentProfile: investmentPreferencesSchema.nullish(),
   followUp: followUpInput,
+  watchMetric: watchMetricSchema.optional(),
 });
 const filingSchema = filingEvidenceSchema
   .omit({ summary: true })
@@ -115,7 +122,7 @@ export function createFilingReview(
           question,
           inputData.investmentProfile
         );
-        if (metrics.length || agent) {
+        if (metrics.length || agent || inputData.watchMetric) {
           companyFacts ??= client.companyFacts(cik, abortSignal);
         }
         const facts = (await companyFacts) ?? {};
@@ -138,7 +145,11 @@ export function createFilingReview(
         }));
       };
       const inspected = await inspect(filings, inputData.question);
+      const facts = (await companyFacts) ?? {};
       const findings = inspected.map(({ report, summary }) => ({
+        ...(inputData.watchMetric && {
+          watch: secWatch(inputData.watchMetric, report, facts),
+        }),
         accession: report.accession,
         filedOn: report.filedOn,
         form: report.form,

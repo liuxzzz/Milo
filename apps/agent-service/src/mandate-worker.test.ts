@@ -28,6 +28,7 @@ test("the worker passes only the confirmed question, disclosure date and saved e
           issuerId: "0000000123",
           cik: "0000000123",
           question: "营收同比怎样？",
+          watchMetric: "grossMargin" as const,
           cadence: "weekly" as const,
           latestAccession: "filing",
           lease: randomUUID(),
@@ -41,6 +42,7 @@ test("the worker passes only the confirmed question, disclosure date and saved e
       },
     },
     (input) => {
+      assert.equal(input.watchMetric, "grossMargin");
       assert.deepEqual(input.followUp, {
         question: reviewContext.followUpQuestion,
         afterFiledOn: reviewContext.filedOn,

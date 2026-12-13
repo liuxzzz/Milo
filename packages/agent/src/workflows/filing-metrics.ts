@@ -1,5 +1,10 @@
 import type { SecFiling } from "@milo/connectors/sec";
-import { type ComparisonBasis, readComparisonBasis } from "@milo/domain";
+import type { WatchMetric, WatchResult } from "@milo/contracts";
+import {
+  type ComparisonBasis,
+  declineOutcome,
+  readComparisonBasis,
+} from "@milo/domain";
 import { z } from "zod";
 
 export const metricSchema = z.enum([
@@ -303,7 +308,7 @@ const comparisonTerms = {
   quarter: { label: "环比", prior: "上一季度" },
 } as const;
 
-function explainMetric(
+function readMetric(
   metric: FilingMetric,
   filing: SecFiling,
   facts: Facts,
@@ -312,13 +317,8 @@ function explainMetric(
 ) {
   const spec = indicators[metric];
   const source = observations(facts, spec.tags, filing.accession);
-  const terms = basis && comparisonTerms[basis];
-  const prefix = terms ? `${terms.label}：` : "";
-  const missing = basis
-    ? `${prefix}${spec.name}在本次申报中缺少所需期间的可核对数值，请查阅披露原文。`
-    : `${spec.name}：本次申报缺少可核对的结构化数值，请查阅披露原文。`;
   if (!source) {
-    return missing;
+    return;
   }
   let { entries: rows } = source;
   let { unit } = source;
@@ -334,7 +334,7 @@ function explainMetric(
       source.unit !== revenue.unit ||
       source.tag.split(".")[0] !== revenue.tag.split(".")[0]
     ) {
-      return missing;
+      return;
     }
     rows = ratioRows(rows, revenue.entries);
     unit = "%";
@@ -344,8 +344,55 @@ function explainMetric(
     ? requestedPeriods(rows, filing, spec.duration, basis, question)
     : selectPeriods(rows, filing, spec.duration);
   if (!values) {
+    return;
+  }
+  return { ...values, unit, reference };
+}
+
+export function secWatch(
+  metric: WatchMetric,
+  filing: SecFiling,
+  facts: Facts
+): WatchResult {
+  const scope = annualForm.test(filing.form) ? "年度同比" : "单季同比";
+  const values = readMetric(metric, filing, facts, scope, "year");
+  const prior = values?.prior;
+  const delta = values && prior ? values.current.val - prior.val : undefined;
+  return {
+    metric,
+    outcome: declineOutcome(directionOf(delta)),
+    evidence: explainMetric(metric, filing, facts, scope, "year"),
+  };
+}
+
+function directionOf(delta: number | undefined) {
+  if (delta === undefined || !Number.isFinite(delta)) {
+    return;
+  }
+  if (delta === 0) {
+    return "flat";
+  }
+  return delta > 0 ? "up" : "down";
+}
+
+function explainMetric(
+  metric: FilingMetric,
+  filing: SecFiling,
+  facts: Facts,
+  question: string,
+  basis?: ComparisonBasis
+) {
+  const spec = indicators[metric];
+  const terms = basis && comparisonTerms[basis];
+  const prefix = terms ? `${terms.label}：` : "";
+  const missing = basis
+    ? `${prefix}${spec.name}在本次申报中缺少所需期间的可核对数值，请查阅披露原文。`
+    : `${spec.name}：本次申报缺少可核对的结构化数值，请查阅披露原文。`;
+  const values = readMetric(metric, filing, facts, question, basis);
+  if (!values) {
     return missing;
   }
+  const { unit, reference } = values;
   const { current, prior } = values;
   const description = `${prefix}${spec.name}（${period(current)}）为 ${formatValue.format(current.val)} ${unit}`;
   if (!prior) {

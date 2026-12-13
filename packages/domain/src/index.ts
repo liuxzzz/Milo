@@ -28,6 +28,7 @@ export {
   type SupportedIssuer,
   supportedIssuers,
 } from "./issuers.js";
+export { compareReviews, declineOutcome, pendingReviews } from "./review.js";
 export {
   requestedSmicCashMetrics,
   type SmicCashMetric,

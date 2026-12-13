@@ -7,7 +7,7 @@ import {
   guardedOllamaFetch,
   researchEvidence,
 } from "../agents/index.js";
-import { explainFiling, secCatalog } from "./filing-metrics.js";
+import { explainFiling, secCatalog, secWatch } from "./filing-metrics.js";
 import { createFilingReview, filingsToReview } from "./index.js";
 import { selectDefaultMetrics } from "./metric-selector.js";
 
@@ -80,11 +80,19 @@ test("a real Mastra workflow selects evidence with a verifiable same-filing comp
   try {
     const run = await mastra.getWorkflow("filingReview").createRun();
     const outcome = await run.start({
-      inputData: { cik, question, latestAccession: null, followUp },
+      inputData: {
+        cik,
+        question,
+        latestAccession: null,
+        followUp,
+        watchMetric: "grossMargin",
+      },
     });
     assert.ok(outcome.status === "success");
     const [evidence] = outcome.result.findings;
     assert.equal(evidence?.url, filing.url);
+    assert.equal(evidence?.watch?.outcome, "clear");
+    assert.match(evidence?.watch?.evidence ?? "", marginChange);
     assert.match(evidence?.summary ?? "", amountChange);
     assert.doesNotMatch(evidence?.summary ?? "", otherFilingValue);
     assert.doesNotMatch(evidence?.summary ?? "", marginChange);
@@ -541,4 +549,28 @@ test("local Ollama performs a real evidence lookup and cites the inspected resul
         item.statement.includes("增加 10 个百分点")
     )
   );
+});
+
+test("SEC watch uses annual versus single-quarter periods and treats missing evidence separately", () => {
+  const decreasing = {
+    "ifrs-full": {
+      Revenue: {
+        units: {
+          USD: [
+            row("2024-12-31", 90, "2024-01-01"),
+            row("2023-12-31", 100, "2023-01-01"),
+          ],
+        },
+      },
+    },
+  };
+  const result = secWatch("revenue", filing, decreasing);
+  assert.equal(result.outcome, "triggered");
+  assert.ok(result.evidence.includes("ifrs-full.Revenue"));
+  assert.equal(
+    secWatch("revenue", { ...filing, form: "10-Q" }, decreasing).outcome,
+    "unknown"
+  );
+  assert.equal(secWatch("operatingCashFlow", filing, facts).outcome, "unknown");
+  assert.equal(secWatch("revenue", filing, facts).outcome, "clear");
 });

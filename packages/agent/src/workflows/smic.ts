@@ -4,8 +4,9 @@ import {
   filingFollowUpSchema,
   investmentPreferencesSchema,
   smicFilingEvidenceSchema,
+  watchMetricSchema,
 } from "@milo/contracts";
-import { unsupportedSmicMetrics } from "@milo/domain";
+import { declineOutcome, unsupportedSmicMetrics } from "@milo/domain";
 import { z } from "zod";
 import type { createResearchAgent } from "../agents/index.js";
 import {
@@ -33,6 +34,7 @@ const input = z.object({
   latestAccession: smicFilingEvidenceSchema.shape.accession.nullable(),
   investmentProfile: investmentPreferencesSchema.nullish(),
   followUp: followUpInput,
+  watchMetric: watchMetricSchema.optional(),
 });
 export type SmicReviewInput = z.infer<typeof input>;
 const output = z.object({
@@ -184,7 +186,26 @@ export function createSmicReview(
         }));
       };
       const inspected = await inspect(reports, inputData.question);
+      const watched = inputData.watchMetric;
+      const archive = watched
+        ? await supportingFilings(reports, [watched], "同比")
+        : undefined;
+      const watch = (
+        report: SmicReport,
+        selected: NonNullable<typeof watched>
+      ) => {
+        const prior = archive?.get(report);
+        const movement = smicMovements(report, selected, "同比", prior).find(
+          (item) => item.basis === "year"
+        );
+        return {
+          metric: selected,
+          outcome: declineOutcome(movement?.direction),
+          evidence: smicStatement(report, selected, "同比", prior),
+        };
+      };
       const findings = inspected.map(({ report, summary }) => ({
+        ...(watched && { watch: watch(report, watched) }),
         source: "smic" as const,
         accession: report.accession,
         form: "季度业绩公告" as const,

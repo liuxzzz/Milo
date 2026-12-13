@@ -605,3 +605,41 @@ test("model-selected evidence and deterministic follow-ups use their own compari
     })
   );
 });
+
+test("same SMIC filing can trigger a decline check independent of the main question or lack a year-ago comparator", async () => {
+  const fixture = {
+    ...report,
+    pages: [
+      "Gross margin was 20.0% in 3Q26, compared to 19.5% in 2Q26 and 25.0% in 3Q25.",
+      ...report.pages.slice(1),
+    ],
+  };
+  const wf = createSmicReview({
+    review: () => Promise.resolve({ reports: [fixture], hasMore: false }),
+  });
+  const m = new Mastra({ workflows: { wf }, logger: false });
+  try {
+    const run = async (watchMetric: "revenue" | "grossMargin") => {
+      const job = await wf.createRun();
+      const result = await job.start({
+        inputData: {
+          source: "smic",
+          issuerId: "688981",
+          question: "产能利用率环比如何？",
+          watchMetric,
+          latestAccession: null,
+        },
+      });
+      assert.ok(result.status === "success");
+      return result.result.findings[0];
+    };
+    const decline = await run("grossMargin");
+    assert.equal(decline?.watch?.outcome, "triggered");
+    assert.ok(decline?.watch?.evidence.includes("25.0%"));
+    assert.ok(decline?.watch?.evidence.includes("公告第 1 页"));
+    assert.ok(decline?.summary.includes("97.3%"));
+    assert.equal((await run("revenue"))?.watch?.outcome, "unknown");
+  } finally {
+    await m.shutdown();
+  }
+});

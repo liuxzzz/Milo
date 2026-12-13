@@ -35,6 +35,7 @@ export async function checkNextMandate(
       {
         ...reviewIssuer(claim.source, claim.issuerId),
         question: claim.question,
+        ...(claim.watchMetric && { watchMetric: claim.watchMetric }),
         latestAccession: claim.latestAccession,
         investmentProfile: claim.investmentProfile,
         ...(prior?.followUpQuestion && {
