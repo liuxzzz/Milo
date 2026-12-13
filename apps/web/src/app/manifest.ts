@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Milo",
     description: "与 Milo 对话，查看个人持仓，核对财报并追问投资问题。",
     lang: "zh-CN",
-    start_url: "/",
+    start_url: "/app",
     scope: "/",
     display: "standalone",
     background_color: "#f5f3ef",

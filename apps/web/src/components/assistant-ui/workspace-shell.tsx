@@ -17,6 +17,7 @@ import {
   Plus,
   SquarePen,
 } from "lucide-react";
+import Link from "next/link";
 import {
   type MouseEvent,
   useCallback,
@@ -112,6 +113,10 @@ function Navigation({
         <SquarePen size={17} />
         新对话
       </Button>
+      <Link className="history-item" href="/app" prefetch={false}>
+        <Activity size={15} />
+        今日投研
+      </Link>
       <nav aria-label="历史对话" className="history-nav">
         <h2>研究对话</h2>
         {rows.map((row) => (

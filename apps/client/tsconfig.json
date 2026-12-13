@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["DOM", "ES2022"],
+    "types": ["node", "@tarojs/taro"],
+    "jsx": "react-jsx",
+    "noEmit": true
+  },
+  "include": ["config", "src"]
+}

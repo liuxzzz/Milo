@@ -7,3 +7,13 @@ onlyBuiltDependencies:
   - sharp
 
 saveExact: true
+
+# Next's declarations import React types. Resolve them from its own app when
+# the workspace contains Taro's React 18 and Next's React 19.
+packageExtensions:
+  next@16.4.6:
+    peerDependencies:
+      "@types/react": "*"
+    peerDependenciesMeta:
+      "@types/react":
+        optional: true

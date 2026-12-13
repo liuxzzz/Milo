@@ -1,0 +1,25 @@
+{
+  "$schema": "../../node_modules/@biomejs/biome/configuration_schema.json",
+  "root": false,
+  "extends": ["../../biome.jsonc"],
+  "overrides": [
+    {
+      "includes": ["src/**/*.tsx"],
+      "linter": {
+        "rules": {
+          "performance": {
+            // These Taro screens pass handlers to unmemoized controls. Inline
+            // closures let list actions keep their typed item across platforms.
+            "noJsxPropsBind": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/app.config.ts", "src/pages/**/*.config.ts"],
+      "javascript": {
+        "globals": ["defineAppConfig", "definePageConfig"]
+      }
+    }
+  ]
+}

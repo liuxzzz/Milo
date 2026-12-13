@@ -1,0 +1,9 @@
+{
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/weapp/",
+  "projectname": "Milo",
+  "setting": {
+    "es6": true
+  }
+}

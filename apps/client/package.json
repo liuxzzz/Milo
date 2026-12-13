@@ -1,0 +1,38 @@
+{
+  "name": "@milo/client",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build:h5": "taro build --type h5",
+    "build:weapp": "taro build --type weapp",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@milo/contracts": "workspace:*",
+    "@tarojs/components": "4.3.3",
+    "@tarojs/react": "4.3.3",
+    "@tarojs/runtime": "4.3.3",
+    "@tarojs/shared": "4.3.3",
+    "@tarojs/taro": "4.3.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "7.28.5",
+    "@babel/preset-react": "7.28.5",
+    "@pmmmwh/react-refresh-webpack-plugin": "0.5.17",
+    "@tarojs/cli": "4.3.3",
+    "@tarojs/helper": "4.3.3",
+    "@tarojs/plugin-framework-react": "4.3.3",
+    "@tarojs/plugin-platform-h5": "4.3.3",
+    "@tarojs/plugin-platform-weapp": "4.3.3",
+    "@tarojs/service": "4.3.3",
+    "@tarojs/webpack5-runner": "4.3.3",
+    "@types/react": "18.3.27",
+    "babel-preset-taro": "4.3.3",
+    "less": "4.2.2",
+    "postcss": "8.5.6",
+    "react-refresh": "0.14.2",
+    "webpack": "5.91.0"
+  }
+}

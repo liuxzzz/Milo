@@ -10,3 +10,7 @@ coverage/
 .DS_Store
 *.log
 .pnpm-store/
+
+# Generated Taro H5 client served by Next.js.
+/apps/web/public/app/
+/apps/client/.swc/

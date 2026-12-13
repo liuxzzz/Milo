@@ -14,9 +14,9 @@
     "demo:filing": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/filing-replay.ts",
     "demo:follow-up": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/follow-up-replay.ts",
     "demo:smic": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/smic-live.ts",
-    "dev": "pnpm build:packages && dotenv -e .env -- pnpm -r --parallel dev",
+    "dev": "pnpm build:packages && pnpm --filter @milo/client build:h5 && dotenv -e .env -- pnpm -r --parallel dev",
     "dev:agent": "pnpm build:packages && dotenv -e .env -- pnpm --filter '@milo/agent-service...' --parallel dev",
-    "dev:web": "pnpm --filter '@milo/web^...' build && dotenv -e .env -- pnpm --filter @milo/web dev",
+    "dev:web": "pnpm --filter '@milo/web^...' build && pnpm --filter @milo/client build:h5 && dotenv -e .env -- pnpm --filter @milo/web dev",
     "eval:chat": "python3 evals/investor-chat/run.py",
     "eval:selection": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/evaluate-selection.ts",
     "fix": "ultracite fix",
@@ -28,7 +28,7 @@
     "stack:up": "docker compose up --build -d --wait",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm build:packages && pnpm -r typecheck",
-    "verify": "pnpm check && pnpm build && pnpm -r typecheck && pnpm test"
+    "verify": "pnpm check && pnpm build && pnpm --filter @milo/client build:weapp && pnpm -r typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

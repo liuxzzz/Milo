@@ -16,11 +16,12 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: workspaceRoot,
   poweredByHeader: false,
   redirects() {
-    return Promise.resolve(
-      ["/chat", "/research", "/theses", "/reviews", "/settings"].map(
+    return Promise.resolve([
+      { source: "/app", destination: "/app/index.html", permanent: false },
+      ...["/chat", "/research", "/theses", "/reviews", "/settings"].map(
         (source) => ({ source, destination: "/", permanent: true })
-      )
-    );
+      ),
+    ]);
   },
   turbopack: {
     root: workspaceRoot,
