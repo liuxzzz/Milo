@@ -30,7 +30,7 @@ export function FilingThesis({ thesis }: { thesis: IssuerThesis | null }) {
     return null;
   }
   return (
-    <details className="border-border my-2 border-l-2 pl-3">
+    <details className="border-border my-3 border-l-2 pl-3" open>
       <summary className="min-h-11 cursor-pointer content-center rounded-sm text-sm font-medium focus-visible:outline-2">
         收录这份披露时，我写下的投资理由
       </summary>

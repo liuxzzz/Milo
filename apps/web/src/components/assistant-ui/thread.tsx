@@ -8,29 +8,18 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
-import type { ConversationDirectory } from "@milo/contracts";
-import { issuerName } from "@milo/domain";
-import {
-  ArrowUp,
-  ArrowUpRight,
-  AudioLines,
-  ChartNoAxesColumnIncreasing,
-  FileText,
-  ScanLine,
-  Square,
-  Telescope,
-} from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import {
   type ChangeEvent,
   Children,
   isValidElement,
-  type MouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
   useRef,
 } from "react";
 import remarkGfm from "remark-gfm";
+import { MandateWorkspace } from "@/components/mandate-workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
@@ -221,97 +210,6 @@ function Composer({ running, id }: { running: boolean; id: string }) {
   );
 }
 
-type Tracking = ConversationDirectory["tracking"];
-const starters = [
-  {
-    icon: ChartNoAxesColumnIncreasing,
-    label: "查看我的持仓",
-    question: "我目前有哪些持仓？",
-  },
-  {
-    icon: FileText,
-    label: "梳理投资判断",
-    question: "帮我梳理已保存的投资判断。",
-  },
-  {
-    icon: Telescope,
-    label: "查看跟踪委托",
-    question: "我现在有哪些跟踪委托？",
-  },
-];
-
-function ResearchStart({ id, tracking }: { id: string; tracking: Tracking }) {
-  const aui = useAui();
-  const suggest = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      const question = event.currentTarget.value;
-      aui.composer.setText(question);
-      writeDraft(question, id);
-      document
-        .querySelector<HTMLTextAreaElement>('textarea[name="input"]')
-        ?.focus();
-    },
-    [aui, id]
-  );
-  return (
-    <div className="research-start">
-      <header className="start-heading">
-        <div>
-          <div className="agent-signature">
-            <AudioLines size={16} />
-            Milo
-          </div>
-          <h1>今天想研究什么？</h1>
-          <p>一起看持仓、梳理投资判断，或持续跟踪一家公司的披露。</p>
-        </div>
-        <div aria-hidden="true" className="research-print">
-          <div className="print-sheet back" />
-          <div className="print-sheet mid" />
-          <div className="print-sheet front">
-            <div className="print-rule" />
-            <div className="print-bars">
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-            </div>
-          </div>
-        </div>
-      </header>
-      <div className="starters">
-        {starters.map(({ icon: Icon, label, question }) => (
-          <button key={label} onClick={suggest} type="button" value={question}>
-            <Icon size={19} />
-            <span>{label}</span>
-            <ArrowUpRight size={14} />
-          </button>
-        ))}
-      </div>
-      {tracking.length > 0 && (
-        <section aria-label="正在跟踪" className="tracking-section">
-          <h2>
-            <ScanLine size={15} />
-            正在跟踪
-          </h2>
-          {tracking.map((row) => (
-            <button
-              key={row.id}
-              onClick={suggest}
-              type="button"
-              value={`请查看编号 ${row.id} 的跟踪委托及最近结果。`}
-            >
-              <span>{issuerName(row)}</span>
-              <span className="tracking-question">{row.question}</span>
-              <small>{row.cadence === "daily" ? "每日" : "每周"}</small>
-            </button>
-          ))}
-        </section>
-      )}
-    </div>
-  );
-}
-
 interface ThreadProps {
   error: string;
   id: string;
@@ -322,11 +220,9 @@ interface ThreadProps {
   ready: boolean;
   recoveredDraft: { question: string } | null;
   retryLabel: string;
-  tracking: Tracking;
 }
 export function MiloThread({
   id,
-  tracking,
   ready,
   error,
   notice,
@@ -346,17 +242,13 @@ export function MiloThread({
     }
   }, [aui, recoveredDraft]);
   return (
-    <ThreadPrimitive.Root className={cn("milo-chat", empty && "empty-chat")}>
-      {empty && (
-        <div className="start-scroll">
-          {ready ? (
-            <ResearchStart id={id} tracking={tracking} />
-          ) : (
-            <p className="workspace-loading" role="status">
-              {error ? "无法读取对话" : "正在读取对话…"}
-            </p>
-          )}
-        </div>
+    <ThreadPrimitive.Root className="milo-chat">
+      {ready ? (
+        <MandateWorkspace compact={!empty} id={id} running={running} />
+      ) : (
+        <p className="workspace-loading flex-1" role="status">
+          {error ? "无法读取对话" : "正在读取对话…"}
+        </p>
       )}
       <ThreadPrimitive.Viewport
         aria-label="对话记录"
@@ -407,6 +299,10 @@ export function MiloThread({
             </div>
           )}
           <Composer id={id} running={running} />
+          <p className="text-muted-foreground mt-2 text-center text-xs">
+            发送消息会将近期对话和所用资料交给
+            DeepSeek。跟踪委托可在本机独立运行。
+          </p>
         </div>
       </div>
     </ThreadPrimitive.Root>

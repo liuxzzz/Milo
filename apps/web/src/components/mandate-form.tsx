@@ -1,9 +1,15 @@
 "use client";
 
-import type { CreateMandate } from "@milo/contracts";
+import {
+  type CreateMandate,
+  type IssuerThesis,
+  issuerThesisHistorySchema,
+  watchLabels,
+  watchMetricSchema,
+} from "@milo/contracts";
 import type { SupportedIssuer } from "@milo/domain";
 import type { ChangeEvent, FormEvent, RefObject } from "react";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   fieldClass,
   IssuerPicker,
@@ -102,6 +108,7 @@ export function MandateForm({
       setQuestionDraft("");
     }
     setIssuer(nextIssuer);
+    setValidation(null);
   }, []);
   const submit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -123,12 +130,26 @@ export function MandateForm({
         return;
       }
       setValidation(null);
-      const fields = JSON.stringify([identity, question, cadence]);
+      const initialRationale = String(
+        form.get("initialRationale") ?? ""
+      ).trim();
+      const watchMetric = watchMetricSchema.safeParse(
+        form.get("watchMetric")
+      ).data;
+      const fields = JSON.stringify([
+        identity,
+        question,
+        cadence,
+        initialRationale,
+        watchMetric,
+      ]);
       if (lastRequest.current?.fields !== fields) {
         lastRequest.current = { fields, id: globalThis.crypto.randomUUID() };
       }
       await onCreate({
         ...identity,
+        ...(initialRationale && { initialRationale }),
+        ...(watchMetric && { watchMetric }),
         question,
         cadence,
         requestId: lastRequest.current.id,
@@ -179,6 +200,7 @@ export function MandateForm({
             的新披露。
           </p>
         )}
+        <InitialReason baseId={baseId} issuer={issuer} key={issuer} />
         <div>
           <label className="text-sm font-medium" htmlFor={`${baseId}-question`}>
             想核对的投资判断或问题
@@ -209,6 +231,27 @@ export function MandateForm({
               填入示例问题：跟踪毛利率与产能利用率
             </Button>
           ) : null}
+        </div>
+        <div>
+          <label className="text-sm font-medium" htmlFor={`${baseId}-watch`}>
+            什么变化值得优先复查？
+          </label>
+          <select
+            className={fieldClass}
+            defaultValue=""
+            id={`${baseId}-watch`}
+            name="watchMetric"
+          >
+            <option value="">只跟踪问题</option>
+            {watchMetricSchema.options.map((metric) => (
+              <option key={metric} value={metric}>
+                {watchLabels[metric]}同比下降
+              </option>
+            ))}
+          </select>
+          <p className="text-muted-foreground mt-1 text-xs leading-5">
+            条件随本项委托固定。Milo 会列出变化和原文，由你决定是否调整判断。
+          </p>
         </div>
         <div>
           <label className="text-sm font-medium" htmlFor={`${baseId}-cadence`}>
@@ -245,5 +288,80 @@ export function MandateForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function InitialReason({ issuer, baseId }: { issuer: string; baseId: string }) {
+  const [saved, setSaved] = useState<IssuerThesis | null>(null);
+  const [loading, setLoading] = useState(Boolean(resolveIssuer(issuer, null)));
+  useEffect(() => {
+    const target = resolveIssuer(issuer, null);
+    if (!target) {
+      return;
+    }
+    const controller = new AbortController();
+    async function read(url: string) {
+      try {
+        const response = await fetch(url, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          return;
+        }
+        const { entries } = issuerThesisHistorySchema.parse(
+          await response.json()
+        );
+        if (!controller.signal.aborted) {
+          setSaved(entries[0] ?? null);
+        }
+      } catch {
+        // The server enforces first-revision conflicts even if the preview is unavailable.
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+    void read(`/api/theses/${target.source}/${target.issuerId}`);
+    return () => controller.abort();
+  }, [issuer]);
+  if (!issuer) {
+    return null;
+  }
+  if (loading) {
+    return (
+      <p className="text-muted-foreground text-sm" role="status">
+        正在读取公司投资理由…
+      </p>
+    );
+  }
+  if (saved) {
+    return (
+      <div className="border-border border-l-2 pl-3 text-sm">
+        <p className="text-muted-foreground mb-1">
+          沿用我的持有理由 · 第 {saved.revision} 版
+        </p>
+        <p className="wrap-anywhere">{saved.rationale}</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <label className="text-sm font-medium" htmlFor={`${baseId}-reason`}>
+        我为什么愿意长期持有？
+      </label>
+      <textarea
+        className={fieldClass}
+        id={`${baseId}-reason`}
+        maxLength={2000}
+        name="initialRationale"
+        placeholder="例如，产能利用率回升，有望逐步改善盈利能力。"
+        rows={2}
+      />
+      <p className="text-muted-foreground mt-1 text-xs leading-5">
+        选填，填写后将保存为公司的首版投资理由。已有理由请留空沿用。
+      </p>
+    </div>
   );
 }

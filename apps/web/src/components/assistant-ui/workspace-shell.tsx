@@ -95,7 +95,7 @@ function Navigation({
         </span>
         <div>
           <div className="brand-name">Milo</div>
-          <div className="brand-caption">个人投资 Agent</div>
+          <div className="brand-caption">长期投资助手</div>
         </div>
         {close ? (
           <Button
@@ -135,7 +135,7 @@ function Navigation({
       </nav>
       <div className="local-note">
         <LockKeyhole size={15} />
-        对话保存在本机
+        研究记录保存在本机
       </div>
     </div>
   );
@@ -336,12 +336,7 @@ export function WorkspaceShell() {
           </div>
         )}
         {selected ? (
-          <AssistantWorkspace
-            id={selected}
-            key={selected}
-            onSaved={saved}
-            tracking={directory.tracking}
-          />
+          <AssistantWorkspace id={selected} key={selected} onSaved={saved} />
         ) : (
           <div className="workspace-loading">
             <Activity size={20} />

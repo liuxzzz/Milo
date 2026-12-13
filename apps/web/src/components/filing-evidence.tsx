@@ -1,4 +1,4 @@
-import type { Mandate } from "@milo/contracts";
+import { type Mandate, watchLabels } from "@milo/contracts";
 import { ExternalLink } from "lucide-react";
 import {
   DecisionText,
@@ -21,6 +21,26 @@ export function FilingEvidence({
   );
   return (
     <>
+      <FilingThesis thesis={filing.thesisAtReview} />
+      {filing.watch ? (
+        <div className="border-border mb-4 border-b pb-3">
+          <p className="mb-1 text-sm font-semibold">
+            {watchLabels[filing.watch.metric]} ·{" "}
+            {
+              {
+                triggered: "同比下降，建议复查",
+                unknown: "缺少可比数据",
+                clear: "同比未下降，本期未触发",
+              }[filing.watch.outcome]
+            }
+          </p>
+          <FilingSummary
+            filing={filing}
+            question="同比"
+            text={filing.watch.evidence}
+          />
+        </div>
+      ) : null}
       <FilingQuestion question={filing.questionAtReview} />
       <FilingSummary
         filing={filing}
@@ -37,7 +57,6 @@ export function FilingEvidence({
         查看{filingPublisher(filing)}原文
         <ExternalLink aria-hidden="true" className="size-3.5" />
       </a>
-      <FilingThesis thesis={filing.thesisAtReview} />
       <FollowUpReview filing={filing} />
       {mandate ? (
         <FilingDecisions

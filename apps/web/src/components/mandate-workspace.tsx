@@ -10,19 +10,19 @@ import {
   type PatchMandate,
   type ReviseMandateQuestion,
 } from "@milo/contracts";
-import { ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { issuerName, pendingReviews } from "@milo/domain";
+import { ChevronRight, Plus, RefreshCw, X } from "lucide-react";
 import {
   type MouseEvent,
-  type ReactNode,
-  type Ref,
   useCallback,
   useEffect,
-  useImperativeHandle,
   useRef,
   useState,
 } from "react";
+import { ReviewHome } from "@/components/assistant-ui/review-home";
 import { FilingDecisionProvider } from "@/components/filing-decision-state";
 import { FilingInbox } from "@/components/filing-inbox";
+import { InvestmentProfile } from "@/components/investment-profile";
 import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import { MandateCard } from "@/components/mandate-card";
 import {
@@ -31,6 +31,10 @@ import {
   type StartMandate,
 } from "@/components/mandate-form";
 import type { RevisionResult } from "@/components/mandate-question-editor";
+import {
+  ThesisWorkspace,
+  type ThesisWorkspaceHandle,
+} from "@/components/thesis-workspace";
 import { Button } from "@/components/ui/button";
 
 const draftSelector = "[data-milo-decision-draft], [data-milo-question-draft]";
@@ -89,36 +93,6 @@ async function patchMandate(
     throw new Error("操作结果暂不能确认，请重试。");
   }
   return response.data.mandate;
-}
-
-function FilingExample() {
-  return (
-    <details className="border-border my-3 rounded-lg border px-4">
-      <summary className="min-h-12 cursor-pointer py-3 text-sm font-medium focus-visible:outline-2">
-        查看一份公开财报样例
-      </summary>
-      <div className="border-border grid gap-2 border-t pt-3 pb-2 text-sm leading-6">
-        <p className="text-muted-foreground">历史样例 · 台积电 2025 年度报告</p>
-        <h2 className="text-base font-medium">库存有在下降吗？</h2>
-        <p>
-          2024 年末库存为 287,868.8 百万新台币，2025 年末为 288,109.5
-          百万新台币，同比增长约 0.08%。产成品减少，在制品增加。
-        </p>
-        <p>
-          这两期余额反映了期末库存。判断周转是否改善，还需核对销售成本与平均库存。
-        </p>
-        <a
-          className="inline-flex min-h-11 items-center gap-1.5 underline underline-offset-4"
-          href="https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm"
-          rel="noreferrer"
-          target="_blank"
-        >
-          Form 20-F · 附注 13 · 第 F-35 页{" "}
-          <ExternalLink aria-hidden="true" className="size-3.5" />
-        </a>
-      </div>
-    </details>
-  );
 }
 
 async function readMandates(signal: AbortSignal) {
@@ -226,7 +200,7 @@ function useDueChecks(
   refreshQuietly: (signal: AbortSignal) => Promise<void>
 ) {
   useEffect(() => {
-    if (dueAt === null || count === 0) {
+    if (!Number.isFinite(dueAt) || count === 0) {
       return;
     }
     let remaining = 18;
@@ -286,24 +260,49 @@ function useDueChecks(
   }, [count, dueAt, refreshQuietly, retryInProgress]);
 }
 
+function reviewStatus(row: Mandate, sec: boolean | null) {
+  if (row.source === "sec" && sec === false) {
+    return "待配置 SEC";
+  }
+  if (row.lastCheckFailed) {
+    return "检查失败";
+  }
+  const [first] = pendingReviews([row]);
+  if (first?.filing.watch?.outcome === "triggered") {
+    return "优先复查";
+  }
+  if (first?.filing.watch?.outcome === "unknown") {
+    return "缺少可比数据";
+  }
+  if (first) {
+    return "待判断";
+  }
+  return row.checkedAt ? "跟踪中" : "待首次检查";
+}
 interface Feedback {
   key: string;
   message: string;
 }
 
-export interface MandateWorkspaceHandle {
-  start: StartMandate;
-}
-
 export function MandateWorkspace({
-  ref,
-  onThesis,
-  renderComposer,
+  id: conversationId,
+  compact,
+  running,
 }: {
-  renderComposer?: (compact: boolean) => ReactNode;
-  ref: Ref<MandateWorkspaceHandle>;
-  onThesis: OpenIssuerThesis;
+  id: string;
+  compact: boolean;
+  running: boolean;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const thesis = useRef<ThesisWorkspaceHandle>(null);
+  const [selection, setSelection] = useState("");
+  const [hasOpened, setHasOpened] = useState(false);
+  const onThesis = useCallback<OpenIssuerThesis>((issuer, trigger) => {
+    const panel = thesis.current;
+    if (panel) {
+      panel.open(issuer, trigger);
+    }
+  }, []);
   const [mandates, setMandates] = useState<Mandate[] | null>(null);
   const [enabledSources, setEnabledSources] = useState<
     Mandate["source"][] | null
@@ -413,13 +412,13 @@ export function MandateWorkspace({
     quietRefresh
   );
 
-  useEffect(() => {
-    refresh();
-    return () => {
+  useEffect(
+    () => () => {
       active.current?.abort();
       active.current = null;
-    };
-  }, [refresh]);
+    },
+    []
+  );
 
   useEffect(() => {
     if (editing) {
@@ -460,7 +459,38 @@ export function MandateWorkspace({
     [editor]
   );
 
-  useImperativeHandle(ref, () => ({ start: openForm }), [openForm]);
+  const track = useCallback<StartMandate>(
+    (context, button) => openForm(context, button),
+    [openForm]
+  );
+  const show = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      if (!dialog.current?.querySelector(draftSelector)) {
+        setSelection(event.currentTarget.value);
+      }
+      setHasOpened(true);
+      dialog.current?.showModal();
+      dialog.current?.scrollTo(0, 0);
+      if (!editor) {
+        void refresh();
+      }
+    },
+    [editor, refresh]
+  );
+  const start = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      show(event);
+      openForm(null, event.currentTarget);
+    },
+    [show, openForm]
+  );
+  const close = useCallback(() => dialog.current?.close(), []);
+  const back = useCallback(() => setSelection(""), []);
+  useEffect(() => {
+    if (!running) {
+      void refresh();
+    }
+  }, [running, refresh]);
 
   const dismissForm = useCallback(() => {
     setEditor(null);
@@ -513,7 +543,9 @@ export function MandateWorkspace({
         if (editor?.context && "origin" in editor.context) {
           editor.context.onCreated();
         }
+        setSelection(mandate.id);
         setNotice("委托已保存。");
+        dialog.current?.scrollTo(0, 0);
         const savedForm = titleRef.current?.closest("form");
         setEditor(null);
         requestAnimationFrame(() => {
@@ -601,96 +633,178 @@ export function MandateWorkspace({
     [perform, replaceMandate]
   );
 
+  const selected = mandates?.find((row) => row.id === selection);
+
   return (
     <FilingDecisionProvider>
-      <section aria-labelledby="mandates-heading" className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1
-            className="text-[clamp(1.75rem,4vw,2.5rem)] leading-tight font-medium tracking-tight"
-            id="mandates-heading"
-          >
-            跟踪委托
-          </h1>
-          <Button
-            aria-controls="mandate-form"
-            aria-expanded={editing}
-            className="min-h-12"
-            disabled={busy !== null}
-            onClick={toggleForm}
-            ref={createButton}
-            type="button"
-          >
-            <Plus
-              aria-hidden="true"
-              className={editing ? "rotate-45" : undefined}
-            />
-            {editing ? "取消新建" : "新建委托"}
-          </Button>
-        </div>
-        {renderComposer?.(mandates?.length !== 0)}
-        <div className="mt-4 empty:hidden" id="mandate-form">
-          {editor ? (
-            <MandateForm
-              context={editor.context}
-              error={error?.key === "create" ? error.message : null}
-              existingDraft={existingDraft}
-              onCancel={dismissForm}
-              onCreate={save}
-              pending={busy}
-              secConfigured={secConfigured}
-              titleRef={titleRef}
-            />
+      <ReviewHome
+        compact={compact}
+        failed={error?.key === "list"}
+        id={conversationId}
+        mandates={mandates}
+        onNew={start}
+        onOpen={show}
+        secConfigured={secConfigured}
+      />
+      <dialog
+        aria-label="长期跟踪"
+        className="bg-background text-foreground border-border fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[42rem] overflow-y-auto overscroll-contain border-l px-5 pb-8 backdrop:bg-black/25 sm:px-8"
+        onClose={refresh}
+        ref={dialog}
+      >
+        <section aria-labelledby="mandates-heading" className="min-w-0">
+          <div className="border-border bg-background sticky top-0 z-10 flex items-center justify-between gap-2 border-b py-3">
+            <h2 className="text-lg font-medium" id="mandates-heading">
+              长期跟踪
+            </h2>
+            <Button
+              className="ml-auto min-h-11"
+              disabled={busy !== null}
+              onClick={toggleForm}
+              ref={createButton}
+              type="button"
+              variant="outline"
+            >
+              <Plus className={editing ? "rotate-45" : undefined} />
+              {editing ? "取消新建" : "新建委托"}
+            </Button>
+            <Button
+              aria-label="关闭长期跟踪"
+              className="size-11"
+              onClick={close}
+              variant="ghost"
+            >
+              <X />
+            </Button>
+          </div>
+          <div className="mt-4 empty:hidden" id="mandate-form">
+            {editor ? (
+              <MandateForm
+                context={editor.context}
+                error={error?.key === "create" ? error.message : null}
+                existingDraft={existingDraft}
+                onCancel={dismissForm}
+                onCreate={save}
+                pending={busy}
+                secConfigured={secConfigured}
+                titleRef={titleRef}
+              />
+            ) : null}
+          </div>
+          {selected ? (
+            <Button
+              className="mt-2 min-h-11 px-0"
+              onClick={back}
+              variant="link"
+            >
+              ← 全部委托
+            </Button>
           ) : null}
-        </div>
-        <FilingInbox mandates={mandates} />
-        {mandates?.length === 0 && (
-          <p className="text-muted-foreground mt-4 text-base leading-7">
-            还没有跟踪委托。选一家公司，交代 Milo 在后续披露里帮你核对什么。
-          </p>
-        )}
-        {(mandates === null || mandates.length === 0) && <FilingExample />}
-        <div className="mt-4 grid gap-5 empty:hidden">
-          {mandates?.map((mandate) => (
-            <MandateCard
-              busy={busy !== null}
-              error={
-                error?.key === mandate.id ||
-                error?.key === `retry-${mandate.id}`
-                  ? error.message
-                  : null
-              }
-              key={mandate.id}
-              mandate={mandate}
-              onAction={change}
-              onRetry={retry}
-              onRevise={revise}
-              onThesis={onThesis}
+          {!(selected || editing) && (
+            <MandateDirectory
+              mandates={mandates}
               secConfigured={secConfigured}
-              submittingRetry={busy === `retry-${mandate.id}`}
+              show={show}
             />
-          ))}
-        </div>
-        {error?.key === "list" && (
-          <p className="text-destructive mt-3 text-sm" role="alert">
-            {error.message}
-          </p>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button
-            className="text-muted-foreground min-h-11 px-2"
-            disabled={busy !== null}
-            onClick={refresh}
-            type="button"
-            variant="ghost"
-          >
-            <RefreshCw aria-hidden="true" />
-            {busy === "list" ? "正在读取委托…" : "刷新委托"}
-          </Button>
-          <span aria-live="polite" className="text-muted-foreground text-sm">
-            {notice}
-          </span>
-        </div>
-      </section>
+          )}
+          <div className="mt-4 grid gap-5 empty:hidden">
+            {selected && (
+              <MandateCard
+                busy={busy !== null}
+                error={
+                  error?.key === selected.id ||
+                  error?.key === `retry-${selected.id}`
+                    ? error.message
+                    : null
+                }
+                key={selected.id}
+                mandate={selected}
+                onAction={change}
+                onRetry={retry}
+                onRevise={revise}
+                onThesis={onThesis}
+                secConfigured={secConfigured}
+                submittingRetry={busy === `retry-${selected.id}`}
+              />
+            )}
+          </div>
+          {error?.key === "list" && (
+            <p className="text-destructive mt-3 text-sm" role="alert">
+              {error.message}
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              className="text-muted-foreground min-h-11 px-2"
+              disabled={busy !== null}
+              onClick={refresh}
+              type="button"
+              variant="ghost"
+            >
+              <RefreshCw aria-hidden="true" />
+              {busy === "list" ? "正在读取委托…" : "刷新委托"}
+            </Button>
+            <span aria-live="polite" className="text-muted-foreground text-sm">
+              {notice}
+            </span>
+          </div>
+          <div hidden={editing}>
+            <ThesisWorkspace onTrack={track} ref={thesis} />
+            <InvestmentProfile />
+            {hasOpened && !selected && <FilingInbox mandates={mandates} />}
+          </div>
+        </section>
+      </dialog>
     </FilingDecisionProvider>
+  );
+}
+
+function MandateDirectory({
+  mandates,
+  show,
+  secConfigured,
+}: {
+  mandates: Mandate[] | null;
+  show: (event: MouseEvent<HTMLButtonElement>) => void;
+  secConfigured: boolean | null;
+}) {
+  const queue = pendingReviews(mandates ?? []);
+  return (
+    <div className="mt-5">
+      {mandates?.length === 0 && (
+        <p className="text-muted-foreground text-sm">
+          还没有委托。你可以先写下投资原则，或直接新建第一项跟踪。
+        </p>
+      )}
+      {queue.length > 0 && (
+        <p className="mb-3 text-sm">
+          近期 {queue.length} 份披露待判断 · 每项委托显示最近十份
+        </p>
+      )}
+      {Array.from(
+        new Set([...queue.map((item) => item.mandate), ...(mandates ?? [])])
+      ).map((row) => (
+        <button
+          className="border-border hover:bg-secondary flex min-h-16 w-full items-center gap-3 border-b py-3 text-left text-sm"
+          key={row.id}
+          onClick={show}
+          type="button"
+          value={row.id}
+        >
+          <span className="grid min-w-0 flex-1 gap-1">
+            <strong className="font-medium">{issuerName(row)}</strong>
+            <span className="text-muted-foreground line-clamp-2 wrap-anywhere">
+              {row.question}
+            </span>
+          </span>
+          <span className="shrink-0 text-xs">
+            {row.status === "active"
+              ? reviewStatus(row, secConfigured)
+              : { paused: "已暂停", stopped: "已结束" }[row.status]}
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+    </div>
   );
 }

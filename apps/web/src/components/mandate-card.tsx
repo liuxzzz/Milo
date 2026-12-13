@@ -1,7 +1,7 @@
 "use client";
 
-import type { Mandate, MandateAction } from "@milo/contracts";
-import { issuerName } from "@milo/domain";
+import { type Mandate, type MandateAction, watchLabels } from "@milo/contracts";
+import { compareReviews, issuerName } from "@milo/domain";
 import { type MouseEvent, useCallback, useState } from "react";
 import { useFilingDecisions } from "@/components/filing-decision-state";
 import { MandateDecisionHistory } from "@/components/filing-decisions";
@@ -90,6 +90,11 @@ export function MandateCard({
       <h2 className="mt-2 text-lg leading-7 font-medium wrap-anywhere whitespace-pre-wrap">
         {mandate.question}
       </h2>
+      {mandate.watchMetric ? (
+        <p className="text-muted-foreground mt-1 text-sm">
+          如果{watchLabels[mandate.watchMetric]}同比下降，优先复查
+        </p>
+      ) : null}
       <MandateQuestionEditor
         busy={busy}
         mandate={mandate}
@@ -129,9 +134,10 @@ export function MandateCard({
         />
         {mandate.findings.length > 0 ? (
           <div className="divide-border divide-y">
-            {mandate.findings.map((item, index) => (
+            {[...mandate.findings].sort(compareReviews).map((item, index) => (
               <details className="py-1" key={item.accession} open={index === 0}>
                 <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium wrap-anywhere focus-visible:outline-2">
+                  {item.latestDecision ? "已判断 · " : null}
                   发布于 <time dateTime={item.filedOn}>{item.filedOn}</time> ·{" "}
                   {item.form} · {item.title}
                 </summary>

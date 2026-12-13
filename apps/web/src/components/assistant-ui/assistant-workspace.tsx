@@ -6,7 +6,6 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import {
-  type ConversationDirectory,
   type ConversationTurn,
   conversationPageSchema,
   conversationReplySchema,
@@ -46,11 +45,9 @@ function displayMessages(turns: ConversationTurn[]) {
 
 export function AssistantWorkspace({
   id,
-  tracking,
   onSaved,
 }: {
   id: string;
-  tracking: ConversationDirectory["tracking"];
   onSaved: () => void;
 }) {
   const path = `/${id}`;
@@ -297,7 +294,6 @@ export function AssistantWorkspace({
         ready={ready}
         recoveredDraft={recoveredDraft}
         retryLabel={turns.at(-1)?.answer === null ? "重试回答" : "重新加载"}
-        tracking={tracking}
       />
     </AssistantRuntimeProvider>
   );
