@@ -2,7 +2,11 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-> An open-source personal investment agent.
+> An open-source personal investment agent for long-term shareholders.
+
+Use **新建委托** to record why you own a business and what to check when it reports. Flag year-over-year declines in revenue, gross margin, or operating cash flow. Open **长期跟踪** to compare the original thesis with the source documents, record your judgment, and set a follow-up. This workflow runs on your host without a brokerage account or cloud model. Existing source installations should run `pnpm db:migrate` for migration 0016 before starting the services.
+
+[Phase 1 research and design (Chinese)](docs/MILO-PHASE-1.zh-CN.md) · [Desktop review](docs/media/phase-1-review.png) · [Mobile reading](docs/media/phase-1-mobile.png)
 
 Start a conversation for each investment question or company. Pick it up later from the research sidebar. Ask which stocks are in your last imported portfolio, or how SMIC's quarterly operating cash flow changed year over year. Follow up with “Which page shows last year's number?” Milo can consult local records and company filings as the conversation requires.
 
