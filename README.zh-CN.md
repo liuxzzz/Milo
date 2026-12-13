@@ -107,6 +107,8 @@ pnpm smoke         # 已运行栈的健康与就绪检查
 ## 项目规划
 
 - [个人投资委托与技术方案](docs/MILO-PERSONAL-AGENT.zh-CN.md)
+- [V1.0 八周开发规划](docs/MILO-V1-PLAN.zh-CN.md)
+- [竞品与开源方案调研](docs/COMPETITORS.zh-CN.md)
 - [架构决策：采用 Mastra](docs/ADR-001-MASTRA.zh-CN.md)
 
 ## 开源许可

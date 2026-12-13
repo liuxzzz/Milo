@@ -103,6 +103,8 @@ If this workflow is useful to you, give Milo a star to help other investors find
 ## Planning
 
 - [Standing investment mandates and product design (简体中文)](docs/MILO-PERSONAL-AGENT.zh-CN.md)
+- [V1.0 eight-week plan (简体中文)](docs/MILO-V1-PLAN.zh-CN.md)
+- [Product and open-source research (简体中文)](docs/COMPETITORS.zh-CN.md)
 - [Architecture decision: Mastra (简体中文)](docs/ADR-001-MASTRA.zh-CN.md)
 
 ## License
