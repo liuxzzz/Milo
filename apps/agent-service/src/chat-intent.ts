@@ -1,4 +1,4 @@
-import type { IssuerKey } from "@milo/contracts";
+import type { IssuerKey, WatchMetric } from "@milo/contracts";
 import { matchQuestionIssuer, namedIssuer } from "@milo/domain";
 
 export interface ChatTurn {
@@ -142,4 +142,30 @@ export function mandateCadence(text: string) {
     return null;
   }
   return daily.test(text) ? "daily" : "weekly";
+}
+
+// A condition has to be an explicit instruction in this turn. Keep its period
+// separate from the research question (e.g. margin QoQ, cash flow YoY).
+const reviewSuffix =
+  /[，,。；;]\s*(?:若|如果|当)?(?<metric>营收|营业收入|毛利率|经营现金流|经营活动现金流量净额)同比下降(?:时)?[，,\s]*(?:请)?优先复查[。！!]?$/u;
+const requestedAlert =
+  /优先复查|提醒我|推送|通知我|发消息|alert me|notify me/iu;
+const watchNames: Record<string, WatchMetric> = {
+  营收: "revenue",
+  营业收入: "revenue",
+  毛利率: "grossMargin",
+  经营现金流: "operatingCashFlow",
+  经营活动现金流量净额: "operatingCashFlow",
+};
+export function mandateResearch(turn: ChatTurn, question: string) {
+  const match = reviewSuffix.exec(turn.userText.trim());
+  if (!match?.groups?.metric) {
+    return requestedAlert.test(turn.userText) ? null : { question };
+  }
+  const main = question.slice(0, -match[0].length).trim();
+  const watchMetric = watchNames[match.groups.metric];
+  if (!(watchMetric && main) || requestedAlert.test(main)) {
+    return null;
+  }
+  return { question: main, watchMetric };
 }

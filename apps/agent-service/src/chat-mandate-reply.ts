@@ -27,6 +27,7 @@ const creationResult = z.object({
       status: mandateSchema.shape.status,
       cadence: mandateSchema.shape.cadence,
       company: z.string(),
+      reviewWhen: z.string().optional(),
     })
     .optional(),
 });
@@ -77,7 +78,10 @@ function creationReply(result: unknown) {
   const { status, mandate, message } = receipt.data;
   if (status === "recorded" && mandate) {
     const cadence = mandate.cadence === "daily" ? "每日" : "每周";
-    return `已记录${mandate.company}的${cadence}委托，当前状态为${statuses[mandate.status]}。编号 \`${mandate.mandateId}\`。`;
+    const review = mandate.reviewWhen
+      ? `如果${mandate.reviewWhen}，我会把这份披露列为优先复查。`
+      : "";
+    return `已记录${mandate.company}的${cadence}委托，当前状态为${statuses[mandate.status]}。${review}编号 \`${mandate.mandateId}\`。`;
   }
   return message || unconfirmed;
 }

@@ -12,6 +12,7 @@ import {
   filingInboxCursorSchema,
   type Mandate,
   type StoredFilingEvidence,
+  watchLabels,
 } from "@milo/contracts";
 import {
   type createDatabase,
@@ -25,7 +26,11 @@ import {
   researchHistory,
   saveChatProfileField,
 } from "@milo/db";
-import { issuerName, unsupportedSmicMetrics } from "@milo/domain";
+import {
+  issuerName,
+  pendingReviews,
+  unsupportedSmicMetrics,
+} from "@milo/domain";
 import { z } from "zod";
 import { createChangeMandateTool } from "./chat-change-mandate.js";
 import { chatHoldings } from "./chat-holdings.js";
@@ -33,6 +38,7 @@ import {
   type ChatTurn,
   issuerInText,
   mandateCadence,
+  mandateResearch,
   mandateSubject,
   permitsWrite,
   quotedPreference,
@@ -66,7 +72,8 @@ const secUnavailable = {
 
 function evidence(filing: StoredFilingEvidence, maxLength = 5000) {
   const { title, url, form, filedOn, summary } = filing;
-  const excerpt = summary.slice(0, maxLength);
+  const combined = [filing.watch?.evidence, summary].filter(Boolean).join("\n");
+  const excerpt = combined.slice(0, maxLength);
   const sources = new Map<string, string>();
   for (const part of filingCitations(excerpt, filing)) {
     if (typeof part !== "string") {
@@ -77,19 +84,23 @@ function evidence(filing: StoredFilingEvidence, maxLength = 5000) {
     }
   }
   return {
+    ...(filing.watch && { watch: filing.watch }),
     pageSources: Array.from(sources, ([href, label]) => ({ label, href })),
     title,
     url,
     form,
     filedOn,
     summary: excerpt,
-    excerptTruncated: summary.length > maxLength,
+    excerptTruncated: combined.length > maxLength,
   };
 }
 
 function mandateSummary(mandate: Mandate) {
   return {
     mandateId: mandate.id,
+    ...(mandate.watchMetric && {
+      reviewWhen: `${watchLabels[mandate.watchMetric]}同比下降`,
+    }),
     company: issuerName(mandate),
     question: mandate.question,
     cadence: mandate.cadence,
@@ -281,6 +292,30 @@ export function createChatTools(
           return { status, field };
         }),
     }),
+    read_review_queue: createTool({
+      id: "read_review_queue",
+      description:
+        "本人询问哪些长期判断值得复查时，列出活跃委托各自最近十份中尚未记录判断的披露。优先同比下降，其次缺少可比证据。每页两份。",
+      inputSchema: z.strictObject({ offset }),
+      execute: ({ offset: start }) =>
+        perform(async () => {
+          const queue = pendingReviews(await mandates.list());
+          return {
+            total: queue.length,
+            nextOffset: start + 2 < queue.length ? start + 2 : null,
+            entries: queue
+              .slice(start, start + 2)
+              .map(({ mandate, filing }) => ({
+                company: issuerName(mandate),
+                mandateId: mandate.id,
+                question: filing.questionAtReview,
+                rationale: filing.thesisAtReview?.rationale,
+                followUp: filing.followUpSummary,
+                filing: evidence(filing, 1600),
+              })),
+          };
+        }),
+    }),
     read_mandates: createTool({
       id: "read_mandates",
       description:
@@ -334,7 +369,15 @@ export function createChatTools(
           if (!subject || subject.question.length > 2000) {
             return unknownIssuer;
           }
-          const { issuer, question } = subject;
+          const { issuer } = subject;
+          const research = mandateResearch(turn, subject.question);
+          if (!research) {
+            return {
+              status: "unsupported_condition",
+              message:
+                "本次没有新建委托。目前支持在站内优先复查营收、毛利率或经营现金流同比下降的披露。可在跟踪问题后加上「，若经营现金流同比下降，优先复查」。",
+            };
+          }
           const cadence = mandateCadence(turn.userText);
           if (!cadence) {
             return {
@@ -347,7 +390,7 @@ export function createChatTools(
           }
           const saved = await mandates.create({
             ...issuer,
-            question,
+            ...research,
             cadence,
             requestId: turn.requestId,
           });

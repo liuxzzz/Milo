@@ -7,6 +7,7 @@ import { chatHoldings } from "./chat-holdings.js";
 import {
   issuerInText,
   mandateCadence,
+  mandateResearch,
   mandateSubject,
   permitsWrite,
   quotedPreference,
@@ -269,4 +270,28 @@ test("a model rewrite cannot change the issuer or reporting period of an explici
     { issuer: "0001046179", question: "最近一期营业收入同比" },
     { issuer: "0001045810", question: "英伟达最新一期毛利率" },
   ]);
+});
+
+test("only the current owner's explicit review condition can set a watch, separate from the main period", () => {
+  const question = "每周跟踪中芯国际毛利率环比变化";
+  const userText = `${question}，若经营现金流同比下降，优先复查。`;
+  assert.deepEqual(mandateResearch({ userText }, userText), {
+    question,
+    watchMetric: "operatingCashFlow",
+  });
+  assert.deepEqual(
+    mandateResearch(
+      { userText: question, recentUserTexts: [userText] },
+      question
+    ),
+    { question }
+  );
+  for (const suffix of [
+    "，毛利率跌破20%时提醒我",
+    "，营业收入同比下降超过5%时优先复查",
+    "，若营收同比下降，不要优先复查",
+  ]) {
+    const text = question + suffix;
+    assert.equal(mandateResearch({ userText: text }, text), null);
+  }
 });
