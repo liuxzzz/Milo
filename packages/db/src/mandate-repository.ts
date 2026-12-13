@@ -35,10 +35,14 @@ import {
 } from "./decision-context.js";
 import type { createDatabase } from "./index.js";
 import { readInvestmentProfile } from "./investment-profile.js";
-import { readIssuerThesisIdForPublication } from "./issuer-thesis.js";
+import {
+  readIssuerThesisIdForPublication,
+  saveIssuerThesis,
+} from "./issuer-thesis.js";
 import { findingSelection, publishedFinding } from "./published-finding.js";
 import {
   filingDecisions,
+  issuerThesisRevisions,
   mandateFindings,
   mandateQuestionRevisions,
   mandates,
@@ -234,12 +238,37 @@ export function createMandateRepository(database: Database) {
   return {
     list: () => readMandates(database),
     create(input: CreateMandate) {
-      const { requestId: id, ...fields } = createMandateSchema.parse(input);
+      const {
+        requestId: id,
+        initialRationale,
+        watchMetric,
+        ...fields
+      } = createMandateSchema.parse(input);
       return database.transaction(async (tx) => {
-        await tx
+        const [inserted] = await tx
           .insert(mandates)
-          .values({ id, ...fields })
-          .onConflictDoNothing();
+          .values({ id, ...fields, watchMetric: watchMetric ?? null })
+          .onConflictDoNothing()
+          .returning({ id: mandates.id });
+        if (inserted && initialRationale) {
+          // The first thesis is an explicit owner edit. Never overwrite another device's revision.
+          await saveIssuerThesis(tx, fields, {
+            requestId: id,
+            expectedRevision: 0,
+            rationale: initialRationale,
+            reviewQuestion: "",
+          });
+        }
+        if (!inserted) {
+          const prior = await tx.query.issuerThesisRevisions.findFirst({
+            where: eq(issuerThesisRevisions.id, id),
+          });
+          if (prior?.rationale !== initialRationale) {
+            throw new MandateConflictError(
+              "这次提交的持有理由已变更，请重新提交。"
+            );
+          }
+        }
         const initial = await tx.query.mandateQuestionRevisions.findFirst({
           columns: { question: true },
           where: and(
@@ -250,6 +279,7 @@ export function createMandateRepository(database: Database) {
         const saved = await readOne(tx, id);
         if (
           initial?.question !== fields.question ||
+          saved.watchMetric !== (watchMetric ?? null) ||
           saved.source !== fields.source ||
           saved.issuerId !== fields.issuerId ||
           saved.cadence !== fields.cadence
@@ -385,6 +415,7 @@ export function createMandateRepository(database: Database) {
             question: mandates.question,
             cadence: mandates.cadence,
             latestAccession: mandates.latestAccession,
+            watchMetric: mandates.watchMetric,
           })
           .from(mandates)
           .where(
@@ -465,11 +496,18 @@ export function createMandateRepository(database: Database) {
             issuerId: mandates.issuerId,
             source: mandates.source,
             leasedDecisionId: mandates.leasedDecisionId,
+            watchMetric: mandates.watchMetric,
           });
         if (!mandate) {
           return false;
         }
-        if (!evidence.every((item) => belongsToMandate(item, mandate))) {
+        if (
+          !evidence.every(
+            (item) =>
+              belongsToMandate(item, mandate) &&
+              (item.watch?.metric ?? null) === mandate.watchMetric
+          )
+        ) {
           throw new Error("Filing does not belong to this mandate.");
         }
         let newCount = 0;

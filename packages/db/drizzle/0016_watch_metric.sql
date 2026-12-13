@@ -1,0 +1,2 @@
+ALTER TABLE "milo"."investment_mandates" ADD COLUMN "watch_metric" text;--> statement-breakpoint
+ALTER TABLE "milo"."investment_mandates" ADD CONSTRAINT "mandate_watch_metric" CHECK ("milo"."investment_mandates"."watch_metric" in ('revenue', 'grossMargin', 'operatingCashFlow'));

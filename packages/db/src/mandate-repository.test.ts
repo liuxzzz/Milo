@@ -1557,3 +1557,71 @@ test("chat mandate changes resolve a single issuer atomically and cannot replay 
     "stopped"
   );
 });
+
+test("a first thesis and its watch are atomic, replayable and fenced against mismatched evidence", {
+  skip: !connectionString,
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const repo = createMandateRepository(database.db);
+  const id = randomUUID();
+  const conflict = randomUUID();
+  t.after(async () => {
+    try {
+      await database.db
+        .delete(mandates)
+        .where(inArray(mandates.id, [id, conflict]));
+      await database.db
+        .delete(issuerThesisRevisions)
+        .where(inArray(issuerThesisRevisions.id, [id, conflict]));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  const draft = {
+    requestId: id,
+    source: "sec",
+    issuerId: "0000000127",
+    cadence: "weekly",
+    watchMetric: "revenue",
+    question: "观察毛利率",
+    initialRationale: "长期需求稳定",
+  } as const;
+  const saved = await repo.create(draft);
+  assert.equal(saved.watchMetric, "revenue");
+  assert.deepEqual(await repo.create(draft), saved);
+  await assert.rejects(
+    repo.create({ ...draft, watchMetric: "grossMargin" }),
+    MandateConflictError
+  );
+  await assert.rejects(
+    repo.create({ ...draft, initialRationale: "改写" }),
+    MandateConflictError
+  );
+  await assert.rejects(repo.create({ ...draft, requestId: conflict }), {
+    code: "thesis_conflict",
+  });
+  assert.ok(!(await repo.list()).some((row) => row.id === conflict));
+  const claim = await repo.claimDue(["sec"]);
+  assert.ok(claim && claim.id === id);
+  assert.equal(claim.watchMetric, "revenue");
+  const report = {
+    accession: "0000000127-26-000001",
+    title: "Fixture",
+    form: "10-K",
+    filedOn: "2026-03-01",
+    url: "https://www.sec.gov/Archives/edgar/data/127/000000012726000001/report.htm",
+    summary: "Fixture summary",
+  };
+  await assert.rejects(repo.completeCheck(id, claim.lease, [report]));
+  const watch = {
+    metric: "revenue",
+    outcome: "triggered",
+    evidence: "Fixture annual comparison",
+  } as const;
+  assert.ok(await repo.completeCheck(id, claim.lease, [{ ...report, watch }]));
+  const item = (await repo.list()).find((r) => r.id === id)?.findings[0];
+  assert.equal(item?.thesisAtReview?.rationale, draft.initialRationale);
+  assert.deepEqual(item?.watch, watch);
+});

@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { secCik as cik, issuerThesisSchema } from "./issuer-thesis.js";
+import {
+  secCik as cik,
+  issuerThesisSchema,
+  saveIssuerThesisSchema,
+} from "./issuer-thesis.js";
+
+import { watchMetricSchema, watchResultSchema } from "./review.js";
 
 const cadence = z.enum(["daily", "weekly"]);
 const status = z.enum(["active", "paused", "stopped"]);
@@ -13,6 +19,8 @@ export const mandateQuestionHeaders = {
 } as const;
 const commonMandateFields = {
   requestId: mandateIdSchema,
+  watchMetric: watchMetricSchema.optional(),
+  initialRationale: saveIssuerThesisSchema.shape.rationale.optional(),
   question: z
     .string()
     .trim()
@@ -76,6 +84,7 @@ export const filingEvidenceSchema = z.strictObject({
   filedOn: z.iso.date(),
   title: z.string().min(1).max(512),
   url: z.string().max(2048).regex(secArchive),
+  watch: watchResultSchema.optional(),
   summary: z.string().min(1).max(12_000),
 });
 const smicAccession = z.string().regex(/^smic-20\d{2}q[1-4]-[a-f0-9]{16}$/u);
@@ -195,6 +204,7 @@ export const mandateSchema = z.object({
   cik: cik.nullable(),
   question: z.string(),
   questionRevision: questionRevision.default(1),
+  watchMetric: watchMetricSchema.nullish(),
   cadence,
   status,
   createdAt: z.iso.datetime(),

@@ -7,6 +7,7 @@ import type {
   LedgerHolding,
   Mandate,
   StoredFilingEvidence,
+  WatchMetric,
 } from "@milo/contracts";
 import { relations, sql } from "drizzle-orm";
 import {
@@ -62,6 +63,7 @@ export const mandates = miloSchema.table(
     issuerId: text("issuer_id").notNull(),
     source: text("source").$type<FilingSource>().notNull().default("sec"),
     question: text("question").notNull(),
+    watchMetric: text("watch_metric").$type<WatchMetric>(),
     questionRevision: integer("question_revision").notNull().default(1),
     cadence: text("cadence").$type<Mandate["cadence"]>().notNull(),
     status: text("status")
@@ -83,6 +85,10 @@ export const mandates = miloSchema.table(
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   },
   (row) => [
+    check(
+      "mandate_watch_metric",
+      sql`${row.watchMetric} in ('revenue', 'grossMargin', 'operatingCashFlow')`
+    ),
     index("mandate_due").on(row.status, row.nextCheckAt),
     check(
       "mandate_issuer",

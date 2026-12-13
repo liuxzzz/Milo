@@ -6,7 +6,11 @@ import {
   mandateIdSchema,
   patchMandateSchema,
 } from "@milo/contracts";
-import { createMandateRepository, MandateConflictError } from "@milo/db";
+import {
+  createMandateRepository,
+  IssuerThesisConflictError,
+  MandateConflictError,
+} from "@milo/db";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
 import { businessDatabase } from "./database";
 
@@ -81,6 +85,18 @@ export function mandateErrorResponse(error: unknown) {
     return ledgerJson(
       { error: { code: error.code, message: error.message } },
       error.status
+    );
+  }
+  if (error instanceof IssuerThesisConflictError) {
+    return ledgerJson(
+      {
+        error: {
+          code: error.code,
+          message:
+            "这家公司已有投资理由。请清空首次理由后沿用，或在「我的投资理由」中修订。",
+        },
+      },
+      409
     );
   }
   if (error instanceof MandateConflictError) {
