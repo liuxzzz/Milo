@@ -43,6 +43,7 @@ export type FollowUpGrounding =
 interface PriorFilingEvidence {
   followUpSummary?: string | null | undefined;
   summary: string;
+  watch?: { evidence: string } | undefined;
 }
 
 const labels = new Map<string, FilingMetric>(
@@ -103,7 +104,11 @@ function readObservation(line: string) {
 
 function evidenceCandidates(evidence?: PriorFilingEvidence | null) {
   const candidates = new Map<FilingMetric, FollowUpMetricCandidate>();
-  const summaries = [evidence?.summary, evidence?.followUpSummary];
+  const summaries = [
+    evidence?.summary,
+    evidence?.followUpSummary,
+    evidence?.watch?.evidence,
+  ];
   for (const summary of summaries) {
     if (!summary || summary.includes("模型选取的间接线索")) {
       continue;

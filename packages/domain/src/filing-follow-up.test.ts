@@ -236,3 +236,19 @@ test("SMIC consolidated profit and operating cash flow can ground an individual 
     assert.ok(outcome.kind === "clarify" && outcome.candidates.length === 0);
   }
 });
+
+test("an explicit watch adds evidence for the next question, including ambiguity with the main question", () => {
+  const watch = { evidence: yoyMargin };
+  const ask = "这个指标还在改善吗？";
+  const result = groundFilingFollowUp(ask, {
+    summary: "等待进一步信息",
+    watch,
+  });
+  assert.ok(
+    result.kind === "resolved" && result.resolvedQuestion.includes("毛利率")
+  );
+  assert.equal(
+    groundFilingFollowUp(ask, { summary: utilization, watch }).kind,
+    "clarify"
+  );
+});

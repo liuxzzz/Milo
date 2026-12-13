@@ -97,6 +97,9 @@ export async function readFollowUpEvidence(
   return origin
     ? {
         summary: origin.filing.evidence.summary,
+        ...(origin.filing.evidence.watch && {
+          watch: origin.filing.evidence.watch,
+        }),
         followUpSummary: origin.filing.followUpSummary,
       }
     : null;

@@ -14,6 +14,7 @@ export const followUpInput = z
     evidence: z
       .strictObject({
         summary: filingEvidenceSchema.shape.summary,
+        watch: filingEvidenceSchema.shape.watch,
         followUpSummary: filingEvidenceSchema.shape.summary.nullish(),
       })
       .nullish(),
