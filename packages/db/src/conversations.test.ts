@@ -142,6 +142,23 @@ test("a newer finding in another conversation cannot take precedence over the or
           evidence,
         }))
       );
+      const formId = randomUUID();
+      await tx.insert(mandates).values({
+        id: formId,
+        issuerId: "688981",
+        source: "smic",
+        question,
+        cadence: "weekly",
+      });
+      await tx.insert(mandateFindings).values({
+        mandateId: formId,
+        accession: evidence.accession,
+        filedOn: evidence.filedOn,
+        collectedAt: new Date(Date.UTC(2500, 1, 1)),
+        questionAtReview: question,
+        evidence,
+      });
+      tasks.push(formId);
       const delivered = await deliverConversationFiling(
         tx,
         first.conversationId,

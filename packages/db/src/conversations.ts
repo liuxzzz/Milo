@@ -5,7 +5,7 @@ import type {
   ConversationTurn,
   FilingInboxEntry,
 } from "@milo/contracts";
-import { and, desc, eq, inArray, lt, ne, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, lt, sql } from "drizzle-orm";
 import { readChatFiling } from "./filing-inbox.js";
 import type { createDatabase } from "./index.js";
 import {
@@ -255,17 +255,17 @@ export function deliverConversationFiling(
         collectedAt: mandateFindings.collectedAt,
       })
       .from(mandateFindings)
-      // Chat-created mandates use the creation turn ID as their mandate ID. Older mandates have no originating turn.
+      // Chat-created mandates use the creation turn ID as their mandate ID. Form-created mandates stay in the review queue, outside unrelated model context.
       .where(
         and(
-          notExists(
+          exists(
             tx
               .select({ id: messages.id })
               .from(messages)
               .where(
                 and(
                   eq(messages.id, mandateFindings.mandateId),
-                  ne(messages.conversationId, id)
+                  eq(messages.conversationId, id)
                 )
               )
           ),
