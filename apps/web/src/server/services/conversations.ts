@@ -106,7 +106,13 @@ export async function answerInConversation(id: string, request: Request) {
     );
     await finishConversationReply(db, id, attempt, turn, reply);
     return {
-      turn: { ...turn, answer: reply.text, draftId: reply.draftId },
+      turn: {
+        ...turn,
+        answer: reply.text,
+        draftId: reply.draftId,
+        charts: reply.charts,
+        review: reply.review,
+      },
       shortened: context.shortened,
     };
   } catch (error) {

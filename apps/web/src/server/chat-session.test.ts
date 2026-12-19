@@ -96,3 +96,43 @@ test("a company named after a delivery stays newer than that filing when chat hi
     !chatRequestSchema.safeParse({ ...clipped, turnsSinceFiling: 12 }).success
   );
 });
+
+test("a local review hands on a structured scope, never its transcript or a cloud draft", () => {
+  const review = {
+    kind: "journal" as const,
+    revision: randomUUID(),
+    tradeId: "T03",
+    account: "private-account",
+    start: "2026-10-01",
+    end: "2026-10-30",
+    view: "summary" as const,
+  };
+  const cloud = question("public question", "public answer");
+  const local = {
+    ...question("private question", "private answer"),
+    local: true as const,
+    review,
+  };
+  const localTurn = {
+    ...question("follow up"),
+    local: true as const,
+    confirmingDraftId: randomUUID(),
+  };
+  const next = chatRequestSchema.parse(
+    JSON.parse(chatPayload([cloud, local, localTurn]).body)
+  );
+  assert.deepEqual(next, {
+    local: true,
+    review,
+    messages: [{ role: "user", content: "follow up" }],
+  });
+  const remote = chatPayload([cloud, local, question("research")]).body;
+  assert.ok(
+    !(remote.includes("private") || remote.includes("T03")) &&
+      remote.includes("public answer")
+  );
+  assert.equal(
+    chatRequestSchema.safeParse({ ...next, local: undefined }).success,
+    false
+  );
+});

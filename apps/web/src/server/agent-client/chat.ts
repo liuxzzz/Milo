@@ -169,7 +169,9 @@ export async function generateChat(
     throw new LedgerHttpError(
       502,
       "chat_provider_failed",
-      "DeepSeek 本次未能完成回复，请稍后重试。"
+      input.local
+        ? "本机复盘未完成，请检查数据或稍后重试。"
+        : "DeepSeek 本次未能完成回复，请稍后重试。"
     );
   }
   const result = chatResponseSchema.safeParse(

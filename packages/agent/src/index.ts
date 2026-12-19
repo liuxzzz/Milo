@@ -151,7 +151,9 @@ async function executeReview<Input>(
 
 export type AgentRuntime = ReturnType<typeof createAgentRuntime>;
 export { createDeepSeekChat } from "./agents/chat.js";
+export { createLocalPlanner } from "./agents/local-planner.js";
 export { refreshChatHoldings } from "./tools/refresh-holdings.js";
 export { matchMetrics as matchSecMetrics } from "./workflows/filing-metrics.js";
+export { localReview } from "./workflows/local-review.js";
 export { outsideSmicQuarter } from "./workflows/smic-comparison.js";
 export { matchSmicMetrics } from "./workflows/smic-metrics.js";

@@ -7,10 +7,25 @@ import { sameFiling } from "./chat-filing";
 
 const maxQuestionLength = 4000;
 // Retain complete, most recent exchanges under both the message and UTF-8 transport limits.
-export function chatPayload(turns: ChatTurn[]) {
-  const last = turns.at(-1);
+export function chatPayload(historyTurns: ChatTurn[]) {
+  const last = historyTurns.at(-1);
   if (!last) {
     throw new Error("请先输入问题。");
+  }
+  const turns = historyTurns.filter((turn) => turn.local === last.local);
+  if (last.local) {
+    const previous = turns
+      .slice(0, -1)
+      .reverse()
+      .find((turn) => turn.answer);
+    return {
+      body: JSON.stringify({
+        local: true,
+        review: previous?.review,
+        messages: [{ role: "user", content: last.question }],
+      }),
+      shortened: false,
+    };
   }
   const { filing, confirmingDraftId: draftId } = last;
   const marker = filing

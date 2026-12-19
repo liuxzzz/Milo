@@ -149,10 +149,27 @@ function busy(row: Record) {
   return row.busyUntil && row.busyUntil.getTime() > Date.now();
 }
 
+type ChatMode = Pick<ConversationTurn, "local">;
+
+function turnContext(turns: ConversationTurn[], mode: ChatMode) {
+  if (mode.local) {
+    return { local: mode.local };
+  }
+  return {
+    filing: turns.filter((t) => t.announcement).at(-1)?.filing,
+    confirmingDraftId: turns.filter((t) => !(t.announcement || t.local)).at(-1)
+      ?.draftId,
+  };
+}
+
 export function beginConversationReply(
   db: Database,
   id: string,
-  input: { id: string; question: string; after: string | null }
+  input: ChatMode & {
+    id: string;
+    question: string;
+    after: string | null;
+  }
 ) {
   return db.transaction(async (tx) => {
     const row = await lock(tx, id);
@@ -163,7 +180,8 @@ export function beginConversationReply(
     if (
       previous &&
       (previous.conversationId !== id ||
-        previous.turn.question !== input.question)
+        previous.turn.question !== input.question ||
+        previous.turn.local !== input.local)
     ) {
       throw new ConversationError(409, "这条消息已用于其他提问。");
     }
@@ -185,8 +203,7 @@ export function beginConversationReply(
         id: input.id,
         question: input.question,
         answer: null,
-        filing: turns.filter((t) => t.announcement).at(-1)?.filing,
-        confirmingDraftId: turns.filter((t) => !t.announcement).at(-1)?.draftId,
+        ...turnContext(turns, input),
       };
       await tx
         .insert(messages)
@@ -223,7 +240,13 @@ export function finishConversationReply(
       await tx
         .update(messages)
         .set({
-          turn: { ...turn, answer: answer.text, draftId: answer.draftId },
+          turn: {
+            ...turn,
+            answer: answer.text,
+            draftId: answer.draftId,
+            charts: answer.charts,
+            review: answer.review,
+          },
         })
         .where(and(eq(messages.id, turn.id), eq(messages.conversationId, id)));
     }

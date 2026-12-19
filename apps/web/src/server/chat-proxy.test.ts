@@ -74,3 +74,32 @@ test("invalid roles, forged fields, oversized input and invalid turn IDs never d
     )
   );
 });
+
+test("local questions, scope and the shared token cannot be sent to a remote agent URL", async (t) => {
+  const original = process.env.MILO_AGENT_URL;
+  const originalToken = process.env.MILO_CHAT_TOKEN;
+  process.env.MILO_AGENT_URL = "https://remote.invalid/chat";
+  process.env.MILO_CHAT_TOKEN = "test-only";
+  t.after(() => {
+    if (original === undefined) {
+      delete process.env.MILO_AGENT_URL;
+    } else {
+      process.env.MILO_AGENT_URL = original;
+    }
+    if (originalToken === undefined) {
+      delete process.env.MILO_CHAT_TOKEN;
+    } else {
+      process.env.MILO_CHAT_TOKEN = originalToken;
+    }
+  });
+  let dispatched = false;
+  await assert.rejects(
+    sendOwnerChat(chatRequest({ ...input, local: true }), () => {
+      dispatched = true;
+      return Promise.resolve(Response.json({ text: "ignored" }));
+    }),
+    (cause) =>
+      cause instanceof LedgerHttpError && cause.code === "invalid_agent_url"
+  );
+  assert.equal(dispatched, false);
+});

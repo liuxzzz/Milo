@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { chatFilingSchema, chatResponseSchema } from "./chat.js";
+import { reviewChartsSchema, reviewScopeSchema } from "./trades.js";
 
 export const conversationTurnSchema = z
   .strictObject({
     id: z.uuid(),
     question: z.string().max(4000),
+    local: z.literal(true).optional(),
+    review: reviewScopeSchema.optional(),
+    charts: reviewChartsSchema.optional(),
     answer: chatResponseSchema.shape.text.nullable(),
     filing: chatFilingSchema.optional(),
     announcement: z.literal(true).optional(),
@@ -31,6 +35,7 @@ export const conversationMessageSchema = z.strictObject({
   id: z.uuid(),
   question: z.string().trim().min(1).max(4000),
   after: z.uuid().nullable(),
+  local: z.literal(true).optional(),
 });
 export const conversationSummarySchema = z.object({
   id: z.uuid(),

@@ -1,12 +1,19 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ToolsInput } from "@mastra/core/agent";
-import { createAgentRuntime, createDeepSeekChat } from "@milo/agent";
+import {
+  createAgentRuntime,
+  createDeepSeekChat,
+  createLocalPlanner,
+  localReview,
+} from "@milo/agent";
 import { enabledMandateSources } from "@milo/contracts";
 import {
   assertLocalDatabaseTarget,
   createDatabase,
+  createLedgerRepository,
   createMandateRepository,
+  tradeRepository,
 } from "@milo/db";
 import { replyToMandateCommand } from "./chat-mandate-reply.js";
 import { handleChatPreferenceCommand } from "./chat-preference-command.js";
@@ -48,6 +55,9 @@ const main = async () => {
           logger.error("Failed to stop the previous chat runtime"),
       })
     : undefined;
+  const plan = config.filingReview.model
+    ? createLocalPlanner(config.filingReview.model)
+    : undefined;
   const shutdownChat = new AbortController();
   const server = createHealthServer({
     checkReady: runtime.checkReady,
@@ -55,8 +65,23 @@ const main = async () => {
     shutdownSignal: shutdownChat.signal,
     models,
     chat: models
-      ? (request, signal, requestId) =>
-          models.use(async (conversation) => {
+      ? (request, signal, requestId) => {
+          if (request.local) {
+            return localReview(
+              request,
+              {
+                journal: () => tradeRepository(database.db, "local").read(),
+                snapshots: () =>
+                  createLedgerRepository(database.db).recentSnapshots(
+                    "local",
+                    2
+                  ),
+                plan,
+              },
+              signal
+            );
+          }
+          return models.use(async (conversation) => {
             if (!conversation) {
               return { text: "请在模型设置中填写 DeepSeek API Key。" };
             }
@@ -107,7 +132,8 @@ const main = async () => {
                 (await handleChatPreferenceCommand(turn, tools, answer)) ??
                 answer()
             );
-          })
+          });
+        }
       : undefined,
   });
   const closeResources = () =>

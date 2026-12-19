@@ -1,6 +1,6 @@
 import { z } from "zod";
-
 import { filingIdentifierSchema, mandateIdSchema } from "./mandates.js";
+import { reviewChartsSchema, reviewScopeSchema } from "./trades.js";
 
 export const chatFilingSchema = z.strictObject({
   mandateId: mandateIdSchema,
@@ -19,6 +19,8 @@ const chatMessage = z.discriminatedUnion("role", [
 export const chatRequestSchema = z
   .strictObject({
     filing: chatFilingSchema.optional(),
+    local: z.literal(true).optional(),
+    review: reviewScopeSchema.optional(),
     turnsSinceFiling: z.int().min(0).max(23).optional(),
     draftId: z.uuid().optional(),
     messages: z
@@ -27,6 +29,9 @@ export const chatRequestSchema = z
       .max(24)
       .refine((messages) => messages.at(-1)?.role === "user"),
   })
+  .refine(({ local, review, filing, draftId }) =>
+    local ? !(filing || draftId) : !review
+  )
   .refine(
     ({ filing, turnsSinceFiling, messages }) =>
       turnsSinceFiling === undefined ||
@@ -34,6 +39,8 @@ export const chatRequestSchema = z
         turnsSinceFiling < messages.filter((m) => m.role === "user").length)
   );
 export const chatResponseSchema = z.strictObject({
+  charts: reviewChartsSchema.optional(),
+  review: reviewScopeSchema.optional(),
   draftId: z.uuid().optional(),
   text: z.string().trim().min(1).max(16_000),
 });
