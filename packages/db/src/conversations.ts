@@ -149,16 +149,20 @@ function busy(row: Record) {
   return row.busyUntil && row.busyUntil.getTime() > Date.now();
 }
 
-type ChatMode = Pick<ConversationTurn, "local">;
+type ChatMode = Pick<ConversationTurn, "local" | "holdingsOnly">;
 
 function turnContext(turns: ConversationTurn[], mode: ChatMode) {
+  if (mode.holdingsOnly) {
+    return { holdingsOnly: mode.holdingsOnly };
+  }
   if (mode.local) {
     return { local: mode.local };
   }
   return {
     filing: turns.filter((t) => t.announcement).at(-1)?.filing,
-    confirmingDraftId: turns.filter((t) => !(t.announcement || t.local)).at(-1)
-      ?.draftId,
+    confirmingDraftId: turns
+      .filter((t) => !(t.announcement || t.local || t.holdingsOnly))
+      .at(-1)?.draftId,
   };
 }
 
@@ -171,6 +175,9 @@ export function beginConversationReply(
     after: string | null;
   }
 ) {
+  if (input.holdingsOnly && input.local) {
+    return Promise.reject(new ConversationError(400, "请指定一种对话模式。"));
+  }
   return db.transaction(async (tx) => {
     const row = await lock(tx, id);
     const [previous] = await tx
@@ -181,7 +188,8 @@ export function beginConversationReply(
       previous &&
       (previous.conversationId !== id ||
         previous.turn.question !== input.question ||
-        previous.turn.local !== input.local)
+        previous.turn.local !== input.local ||
+        previous.turn.holdingsOnly !== input.holdingsOnly)
     ) {
       throw new ConversationError(409, "这条消息已用于其他提问。");
     }
@@ -243,9 +251,13 @@ export function finishConversationReply(
           turn: {
             ...turn,
             answer: answer.text,
-            draftId: answer.draftId,
-            charts: answer.charts,
-            review: answer.review,
+            ...(turn.holdingsOnly
+              ? {}
+              : {
+                  draftId: answer.draftId,
+                  charts: answer.charts,
+                  review: answer.review,
+                }),
           },
         })
         .where(and(eq(messages.id, turn.id), eq(messages.conversationId, id)));
@@ -268,7 +280,7 @@ export function deliverConversationFiling(
       return null;
     }
     const [last] = await recent(tx, id, undefined, 1);
-    if (last?.turn.answer === null) {
+    if (last?.turn.answer === null || last?.turn.holdingsOnly) {
       return null;
     }
     const [candidate] = await tx

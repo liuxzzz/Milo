@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { ConversationTurn as ChatTurn } from "@milo/contracts";
-import { chatBodyLimit, chatRequestSchema } from "@milo/contracts";
+import {
+  chatBodyLimit,
+  chatRequestSchema,
+  conversationMessageSchema,
+  conversationTurnSchema,
+} from "@milo/contracts";
 import { chatPayload } from "../lib/chat-context";
 
 function question(
@@ -135,4 +140,109 @@ test("a local review hands on a structured scope, never its transcript or a clou
     chatRequestSchema.safeParse({ ...next, local: undefined }).success,
     false
   );
+});
+
+test("holdings, local reviews and legacy research retain separate follow-up context", () => {
+  const filing = {
+    mandateId: randomUUID(),
+    accession: "smic-2026q3-47def3df22eaaa2b",
+  };
+  const draftId = randomUUID();
+  const review = {
+    kind: "portfolio" as const,
+    importedAt: "2026-10-23T08:45:00Z",
+    account: "local-only-account",
+  };
+  const history: ChatTurn[] = [
+    { ...question("研究问题", "研究回答"), draftId },
+    { ...question("", "公告"), announcement: true, filing },
+    { ...question("复盘问题", "复盘回答"), local: true, review },
+    { ...question("持仓问题", "持仓回答"), holdingsOnly: true },
+    { ...question("已中断"), holdingsOnly: true },
+  ];
+  const payload = (current: ChatTurn) =>
+    chatRequestSchema.parse(
+      JSON.parse(chatPayload([...history, current]).body)
+    );
+  const latest = question("继续");
+  const followUp = { role: "user", content: latest.question };
+  assert.deepEqual(
+    payload({
+      ...latest,
+      holdingsOnly: true,
+      filing,
+      confirmingDraftId: draftId,
+    }),
+    {
+      holdingsOnly: true,
+      messages: [
+        { role: "user", content: "持仓问题" },
+        { role: "assistant", content: "持仓回答" },
+        followUp,
+      ],
+    }
+  );
+  assert.deepEqual(payload(latest), {
+    messages: [
+      { role: "user", content: "研究问题" },
+      { role: "assistant", content: "研究回答" },
+      followUp,
+    ],
+  });
+  assert.deepEqual(payload({ ...latest, local: true }), {
+    local: true,
+    review,
+    messages: [followUp],
+  });
+});
+
+test("holdings-only requests and persisted turns reject mixed modes and capabilities", () => {
+  const turn = question("当前持仓");
+  const message = {
+    id: turn.id,
+    question: turn.question,
+    after: null,
+    holdingsOnly: true,
+  };
+  assert.ok(conversationTurnSchema.safeParse(turn).success);
+  assert.ok(conversationMessageSchema.safeParse(message).success);
+  assert.ok(
+    !conversationMessageSchema.safeParse({ ...message, local: true }).success
+  );
+  const request = {
+    holdingsOnly: true,
+    messages: [{ role: "user", content: turn.question }],
+  };
+  for (const extra of [
+    { local: true },
+    {
+      filing: {
+        mandateId: randomUUID(),
+        accession: "smic-2026q3-47def3df22eaaa2b",
+      },
+    },
+    { draftId: randomUUID() },
+    { review: { kind: "portfolio", importedAt: "2026-10-23T08:45:00Z" } },
+  ]) {
+    assert.ok(!chatRequestSchema.safeParse({ ...request, ...extra }).success);
+    assert.ok(
+      !conversationTurnSchema.safeParse({
+        ...turn,
+        holdingsOnly: true,
+        ...extra,
+      }).success
+    );
+  }
+  assert.ok(
+    !chatRequestSchema.safeParse({ ...request, turnsSinceFiling: 0 }).success
+  );
+  for (const extra of [{ confirmingDraftId: randomUUID() }, { charts: [] }]) {
+    assert.ok(
+      !conversationTurnSchema.safeParse({
+        ...turn,
+        holdingsOnly: true,
+        ...extra,
+      }).success
+    );
+  }
 });

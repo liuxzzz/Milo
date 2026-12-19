@@ -12,7 +12,12 @@ export function chatPayload(historyTurns: ChatTurn[]) {
   if (!last) {
     throw new Error("请先输入问题。");
   }
-  const turns = historyTurns.filter((turn) => turn.local === last.local);
+  // A single conversation can hold three independent transcripts. Old research
+  // turns have neither flag. Only complete turns of the current mode may cross.
+  const turns = historyTurns.filter(
+    (turn) =>
+      turn.local === last.local && turn.holdingsOnly === last.holdingsOnly
+  );
   if (last.local) {
     const previous = turns
       .slice(0, -1)
@@ -27,7 +32,8 @@ export function chatPayload(historyTurns: ChatTurn[]) {
       shortened: false,
     };
   }
-  const { filing, confirmingDraftId: draftId } = last;
+  const filing = last.holdingsOnly ? undefined : last.filing;
+  const draftId = last.holdingsOnly ? undefined : last.confirmingDraftId;
   const marker = filing
     ? turns
         .map((t) => t.announcement && sameFiling(t.filing, filing))
@@ -41,6 +47,7 @@ export function chatPayload(historyTurns: ChatTurn[]) {
   // Only count completed user turns included in this request, including after transcript trimming.
   const encode = (history: ChatRequest["messages"]) =>
     JSON.stringify({
+      holdingsOnly: last.holdingsOnly,
       filing,
       draftId,
       messages: history,

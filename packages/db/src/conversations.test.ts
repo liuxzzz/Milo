@@ -89,6 +89,84 @@ test("independent conversations persist, reject stale sends and replay a complet
   );
 });
 
+test("holdings replies preserve their mode and cannot inherit or confirm research drafts", {
+  skip: !connectionString,
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const id = randomUUID();
+  t.after(async () => {
+    try {
+      await db.delete(conversations).where(eq(conversations.id, id));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  const draftId = randomUUID();
+  const filing = {
+    mandateId: randomUUID(),
+    accession: "smic-2026q3-47def3df22eaaa2b",
+  };
+  const localId = randomUUID();
+  await createConversation(db, id, [
+    {
+      id: randomUUID(),
+      question: "",
+      answer: "委托公告",
+      announcement: true,
+      filing,
+    },
+    { id: randomUUID(), question: "记录研究判断", answer: "草稿", draftId },
+    { id: localId, question: "复盘", answer: "本机回答", local: true },
+  ]);
+  const input = { id: randomUUID(), question: "持仓市值", after: localId };
+  const holdings = { ...input, holdingsOnly: true as const };
+  await assert.rejects(
+    beginConversationReply(db, id, { ...holdings, local: true }),
+    ConversationError
+  );
+  const started = await beginConversationReply(db, id, holdings);
+  assert.ok(started.attempt);
+  const pending = started.turns.at(-1);
+  assert.ok(pending);
+  assert.deepEqual(pending, {
+    id: input.id,
+    question: input.question,
+    answer: null,
+    holdingsOnly: true,
+  });
+  await finishConversationReply(db, id, started.attempt, pending, {
+    text: "持仓回答",
+    draftId: randomUUID(),
+    charts: [],
+    review: { kind: "portfolio", importedAt: "2026-10-23T08:45:00Z" },
+  });
+  const expected = { ...pending, answer: "持仓回答" };
+  assert.deepEqual((await readConversation(db, id)).turns.at(-1), expected);
+  assert.deepEqual(
+    (await beginConversationReply(db, id, holdings)).saved,
+    expected
+  );
+  await assert.rejects(
+    beginConversationReply(db, id, input),
+    ConversationError
+  );
+  await assert.rejects(
+    beginConversationReply(db, id, { ...input, local: true }),
+    ConversationError
+  );
+  const research = await beginConversationReply(db, id, {
+    id: randomUUID(),
+    question: "确认研究草稿",
+    after: input.id,
+  });
+  assert.ok(research.attempt);
+  assert.equal(research.turns.at(-1)?.confirmingDraftId, draftId);
+  assert.deepEqual(research.turns.at(-1)?.filing, filing);
+});
+
 test("a newer finding in another conversation cannot take precedence over the originating mandate", {
   skip: !connectionString,
 }, async () => {

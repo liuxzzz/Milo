@@ -19,6 +19,7 @@ const chatMessage = z.discriminatedUnion("role", [
 export const chatRequestSchema = z
   .strictObject({
     filing: chatFilingSchema.optional(),
+    holdingsOnly: z.literal(true).optional(),
     local: z.literal(true).optional(),
     review: reviewScopeSchema.optional(),
     turnsSinceFiling: z.int().min(0).max(23).optional(),
@@ -29,9 +30,12 @@ export const chatRequestSchema = z
       .max(24)
       .refine((messages) => messages.at(-1)?.role === "user"),
   })
-  .refine(({ local, review, filing, draftId }) =>
-    local ? !(filing || draftId) : !review
-  )
+  .refine(({ local, holdingsOnly, review, filing, draftId }) => {
+    if (holdingsOnly) {
+      return !(local || review || filing || draftId);
+    }
+    return local ? !(filing || draftId) : !review;
+  })
   .refine(
     ({ filing, turnsSinceFiling, messages }) =>
       turnsSinceFiling === undefined ||

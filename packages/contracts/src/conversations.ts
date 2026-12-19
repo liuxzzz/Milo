@@ -6,6 +6,7 @@ export const conversationTurnSchema = z
   .strictObject({
     id: z.uuid(),
     question: z.string().max(4000),
+    holdingsOnly: z.literal(true).optional(),
     local: z.literal(true).optional(),
     review: reviewScopeSchema.optional(),
     charts: reviewChartsSchema.optional(),
@@ -15,6 +16,19 @@ export const conversationTurnSchema = z
     draftId: z.uuid().optional(),
     confirmingDraftId: z.uuid().optional(),
   })
+  .refine(
+    (t) =>
+      !(
+        t.holdingsOnly &&
+        (t.local ||
+          t.announcement ||
+          t.filing ||
+          t.confirmingDraftId ||
+          t.draftId ||
+          t.review ||
+          t.charts)
+      )
+  )
   .refine((t) =>
     t.announcement
       ? t.question === "" && Boolean(t.answer && t.filing)
@@ -31,12 +45,15 @@ export const createConversationSchema = z.strictObject({
   id: z.uuid(),
   imported: z.array(conversationTurnSchema).max(48).optional(),
 });
-export const conversationMessageSchema = z.strictObject({
-  id: z.uuid(),
-  question: z.string().trim().min(1).max(4000),
-  after: z.uuid().nullable(),
-  local: z.literal(true).optional(),
-});
+export const conversationMessageSchema = z
+  .strictObject({
+    id: z.uuid(),
+    question: z.string().trim().min(1).max(4000),
+    after: z.uuid().nullable(),
+    holdingsOnly: z.literal(true).optional(),
+    local: z.literal(true).optional(),
+  })
+  .refine(({ holdingsOnly, local }) => !(holdingsOnly && local));
 export const conversationSummarySchema = z.object({
   id: z.uuid(),
   title: z.string(),

@@ -20,6 +20,7 @@ import { handleChatPreferenceCommand } from "./chat-preference-command.js";
 import { handleResearchNote } from "./chat-research-note.js";
 import { createChatTools } from "./chat-tools.js";
 import { parseServiceConfig } from "./config.js";
+import { replyToHoldings } from "./holdings-reply.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
 import { createModelSettings } from "./model-settings.js";
@@ -84,6 +85,14 @@ const main = async () => {
           return models.use(async (conversation) => {
             if (!conversation) {
               return { text: "请在模型设置中填写 DeepSeek API Key。" };
+            }
+            if (request.holdingsOnly) {
+              return replyToHoldings(
+                request,
+                signal,
+                conversation,
+                database.db
+              );
             }
             const { messages } = request;
             const last = messages.at(-1);
