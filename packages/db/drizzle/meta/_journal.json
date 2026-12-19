@@ -120,6 +120,13 @@
       "when": 1797102597960,
       "tag": "0016_watch_metric",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797690270657,
+      "tag": "0017_portfolio_history",
+      "breakpoints": true
     }
   ]
 }

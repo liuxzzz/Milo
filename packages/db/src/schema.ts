@@ -4,6 +4,7 @@ import type {
   FilingDecision,
   FilingSource,
   InvestmentPreferences,
+  LedgerAccount,
   LedgerHolding,
   Mandate,
   StoredFilingEvidence,
@@ -33,6 +34,33 @@ export const miloSchema = pgSchema("milo");
 export const ledgerImports = miloSchema.table("ledger_account_imports", {
   ownerId: text("owner_id").primaryKey(),
   importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
+  source: text("source").$type<"csv" | "ths">().notNull().default("ths"),
+});
+
+export const ledgerHistory = miloSchema.table(
+  "ledger_history",
+  {
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => ledgerImports.ownerId, { onDelete: "cascade" }),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
+    source: text("source").$type<"csv" | "ths">().notNull(),
+    accounts: jsonb("accounts").$type<LedgerAccount[]>().notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.ownerId, row.importedAt] }),
+    check(
+      "ledger_history_accounts_array",
+      sql`jsonb_typeof(${row.accounts}) = 'array'`
+    ),
+  ]
+);
+
+export const tradeJournals = miloSchema.table("trade_journals", {
+  ownerId: text("owner_id").primaryKey(),
+  revision: uuid("revision").notNull(),
+  importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
+  entries: jsonb("entries").$type<unknown>().notNull(),
 });
 
 export const ledgerAccounts = miloSchema.table(

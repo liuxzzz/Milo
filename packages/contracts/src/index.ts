@@ -5,6 +5,7 @@ export const ledgerHoldingSchema = z.object({
   name: z.string().nullable(),
   quantity: z.string().nullable(),
   marketValue: z.string().nullable(),
+  costBasis: z.string().optional(),
   currency: z.string().nullable(),
 });
 
@@ -20,6 +21,7 @@ export const ledgerAccountSchema = z.object({
 export const ledgerAccountListSchema = z.object({
   accounts: z.array(ledgerAccountSchema),
   importedAt: z.iso.datetime().nullable(),
+  source: z.enum(["csv", "ths"]).optional(),
 });
 
 export type LedgerAccount = z.infer<typeof ledgerAccountSchema>;
@@ -74,6 +76,7 @@ export {
   type SaveIssuerThesis,
   saveIssuerThesisSchema,
 } from "./issuer-thesis.js";
+export * from "./ledger-csv.js";
 export {
   type CreateFilingDecision,
   type CreateMandate,
@@ -113,3 +116,4 @@ export {
   storedFilingEvidenceSchema,
 } from "./mandates.js";
 export * from "./review.js";
+export * from "./trades.js";

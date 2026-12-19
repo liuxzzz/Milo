@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { holdingsCsvHeader, parseHoldingsCsv } from "@milo/contracts";
 import { inArray } from "drizzle-orm";
-import { createDatabase, createLedgerRepository } from "./index.js";
+import {
+  createDatabase,
+  createLedgerRepository,
+  LedgerSnapshotConflictError,
+} from "./index.js";
 import { ledgerAccounts, ledgerImports } from "./schema.js";
 
 import { migrateTestDatabase } from "./test-migrations.js";
@@ -20,6 +25,7 @@ test("account imports on PostgreSQL", {
   const owner = randomUUID();
   const otherOwner = randomUUID();
   const legacyOwner = randomUUID();
+  const csvOwner = randomUUID();
   const first = new Date("2020-01-01T00:00:00Z");
   const second = new Date("2020-01-02T00:00:00Z");
   const third = new Date("2020-01-03T00:00:00Z");
@@ -43,7 +49,12 @@ test("account imports on PostgreSQL", {
       await database.db
         .delete(ledgerImports)
         .where(
-          inArray(ledgerImports.ownerId, [owner, otherOwner, legacyOwner])
+          inArray(ledgerImports.ownerId, [
+            owner,
+            otherOwner,
+            legacyOwner,
+            csvOwner,
+          ])
         );
     } finally {
       await database.close();
@@ -58,7 +69,11 @@ test("account imports on PostgreSQL", {
         accounts: [],
         importedAt: null,
       });
-      const empty = { accounts: [], importedAt: first.toISOString() };
+      const empty = {
+        source: "ths",
+        accounts: [],
+        importedAt: first.toISOString(),
+      };
       assert.deepEqual(await repo.replaceAccounts(owner, [], first), empty);
       assert.deepEqual(await repo.listAccounts(owner), empty);
     }
@@ -77,6 +92,7 @@ test("account imports on PostgreSQL", {
         { ...secondAccount, currency: null, holdingsImported: true },
         { ...account, holdingsImported: true },
       ],
+      source: "ths",
       importedAt: second.toISOString(),
     };
     assert.deepEqual(
@@ -99,9 +115,15 @@ test("account imports on PostgreSQL", {
       )
     );
     assert.deepEqual(await repo.listAccounts(owner), expected);
+    const history = await repo.recentSnapshots(owner, 3);
+    assert.deepEqual(history, [
+      expected,
+      { source: "ths", importedAt: first.toISOString(), accounts: [] },
+    ]);
     await repo.replaceAccounts(owner, [], third);
     assert.deepEqual(await repo.listAccounts(otherOwner), {
       accounts: [{ ...account, holdingsImported: true }],
+      source: "ths",
       importedAt: first.toISOString(),
     });
   });
@@ -123,6 +145,7 @@ test("account imports on PostgreSQL", {
       ]);
       const expected = {
         accounts: [{ ...latest, holdingsImported: true }],
+        source: "ths",
         importedAt: later.toISOString(),
       };
       assert.deepEqual(
@@ -134,6 +157,96 @@ test("account imports on PostgreSQL", {
         expected
       );
       assert.deepEqual(await repo.listAccounts(owner), expected);
+    }
+  );
+
+  await t.test(
+    "CSV confirms a specific version, deduplicates retries and archives only accepted snapshots",
+    async () => {
+      const csv = parseHoldingsCsv(
+        [
+          holdingsCsvHeader.join(","),
+          "组合,000001.SZ,平安银行,2,98,CNY,80,2020-01-01",
+          "组合,TSM,,1,20,USD,,2020-01-01",
+        ].join("\n")
+      );
+      const options = { source: "csv", expectedImportedAt: null } as const;
+      assert.deepEqual(await repo.recentSnapshots(csvOwner, 2), []);
+      const initial = await repo.replaceAccounts(csvOwner, csv, first, options);
+      assert.deepEqual(initial, {
+        accounts: csv,
+        source: "csv",
+        importedAt: first.toISOString(),
+      });
+      const reordered = csv.map((row) => ({
+        ...row,
+        holdings: [...row.holdings].reverse(),
+      }));
+      assert.deepEqual(
+        await repo.replaceAccounts(csvOwner, reordered, second, options),
+        initial
+      );
+      assert.deepEqual(await repo.recentSnapshots(csvOwner, 2), [initial]);
+      const changed = csv.map((row) => ({ ...row, sourceAsOf: "2020-01-02" }));
+      await assert.rejects(
+        repo.replaceAccounts(csvOwner, changed, second, options),
+        LedgerSnapshotConflictError
+      );
+      const update = { ...options, expectedImportedAt: initial.importedAt };
+      const results = await Promise.allSettled([
+        repo.replaceAccounts(csvOwner, changed, second, update),
+        repo.replaceAccounts(
+          csvOwner,
+          changed.map((row) => ({ ...row, name: "另一份" })),
+          third,
+          update
+        ),
+      ]);
+      assert.equal(
+        results.filter(({ status }) => status === "fulfilled").length,
+        1
+      );
+      assert.ok(
+        results.some(
+          (row) =>
+            row.status === "rejected" &&
+            row.reason instanceof LedgerSnapshotConflictError
+        )
+      );
+      const current = await repo.listAccounts(csvOwner);
+      assert.deepEqual(await repo.recentSnapshots(csvOwner, 2), [
+        current,
+        initial,
+      ]);
+      await assert.rejects(
+        repo.replaceAccounts(csvOwner, csv, new Date("2020-01-04"), update),
+        LedgerSnapshotConflictError
+      );
+      // An authorized THS read may complete after a CSV import. It must not
+      // replace the intervening local file even with a later wall-clock time.
+      await assert.rejects(
+        repo.replaceAccounts(csvOwner, [account], new Date("2020-01-05"), {
+          source: "ths",
+          expectedImportedAt: initial.importedAt,
+        }),
+        LedgerSnapshotConflictError
+      );
+      assert.deepEqual(await repo.listAccounts(csvOwner), current);
+      const newest = await repo.replaceAccounts(
+        csvOwner,
+        [account],
+        new Date("2020-01-05"),
+        { source: "ths", expectedImportedAt: current.importedAt }
+      );
+      assert.equal(newest.source, "ths");
+      assert.deepEqual(await repo.recentSnapshots(csvOwner, 1), [newest]);
+      assert.deepEqual(await repo.recentSnapshots(csvOwner, 5), [
+        newest,
+        current,
+        initial,
+      ]);
+      assert.throws(() => repo.recentSnapshots(csvOwner, 0), RangeError);
+      assert.throws(() => repo.recentSnapshots(csvOwner, 101), RangeError);
     }
   );
 
@@ -157,20 +270,28 @@ test("account imports on PostgreSQL", {
       };
       assert.deepEqual(await repo.listAccounts(legacyOwner), {
         accounts: [directoryOnly],
+        source: "ths",
         importedAt: first.toISOString(),
       });
       assert.deepEqual(
         await repo.replaceAccounts(legacyOwner, [account], second),
         {
           accounts: [{ ...account, holdingsImported: true }],
+          source: "ths",
           importedAt: second.toISOString(),
         }
       );
+      assert.deepEqual((await repo.recentSnapshots(legacyOwner, 2))[1], {
+        accounts: [directoryOnly],
+        source: "ths",
+        importedAt: first.toISOString(),
+      });
       const emptied = { ...account, sourceAsOf: null, holdings: [] };
       assert.deepEqual(
         await repo.replaceAccounts(legacyOwner, [emptied], third),
         {
           accounts: [{ ...emptied, holdingsImported: true }],
+          source: "ths",
           importedAt: third.toISOString(),
         }
       );

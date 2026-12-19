@@ -29,6 +29,7 @@ export {
 export {
   createLedgerRepository,
   type ImportedLedgerAccount,
+  LedgerSnapshotConflictError,
 } from "./ledger-repository.js";
 export {
   createMandateRepository,
@@ -114,3 +115,4 @@ export {
 } from "./chat-research.js";
 
 export * from "./conversations.js";
+export { TradeJournalConflict, tradeRepository } from "./trades.js";
