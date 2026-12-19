@@ -28,9 +28,28 @@ export {
   type SupportedIssuer,
   supportedIssuers,
 } from "./issuers.js";
+export {
+  analyzePortfolio,
+  type PortfolioReport,
+  type PortfolioScenario,
+  type PortfolioTarget,
+  simulatePortfolio,
+} from "./portfolio.js";
+export {
+  formatPortfolioHolding,
+  formatPortfolioReport,
+  formatPortfolioScenario,
+  type PortfolioView,
+} from "./portfolio-text.js";
 export { compareReviews, declineOutcome, pendingReviews } from "./review.js";
 export {
   requestedSmicCashMetrics,
   type SmicCashMetric,
   unsupportedSmicMetrics,
 } from "./smic-cash-profit.js";
+export {
+  formatSingleTrade,
+  formatTradeReport,
+  type TradeView,
+} from "./trade-text.js";
+export * from "./trades.js";
