@@ -123,5 +123,6 @@ export {
   smicFilingEvidenceSchema,
   storedFilingEvidenceSchema,
 } from "./mandates.js";
+export * from "./model.js";
 export * from "./review.js";
 export * from "./trades.js";

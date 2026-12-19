@@ -21,6 +21,7 @@ ENV AGENT_HOST=0.0.0.0
 ENV AGENT_PORT=4111
 WORKDIR /app
 COPY --from=build --chown=node:node /output/agent ./
+RUN install -d -o node -g node -m 0700 /home/node/model
 USER node
 EXPOSE 4111
 CMD ["node", "dist/main.js"]

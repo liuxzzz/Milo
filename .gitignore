@@ -11,6 +11,11 @@ coverage/
 *.log
 .pnpm-store/
 
-# Generated Taro H5 client served by Next.js.
+# Legacy H5 build output.
 /apps/web/public/app/
 /apps/client/.swc/
+
+# Private settings and OAuth storage if a custom path is used.
+**/.milo/
+**/deepseek.json
+**/credentials.sqlite*

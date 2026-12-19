@@ -1,4 +1,5 @@
 import "server-only";
+import { existsSync } from "node:fs";
 import {
   type ChatRequest,
   chatBodyLimit,
@@ -83,6 +84,29 @@ export async function sendOwnerChat(
   return generateChat(input, requestId, request.signal, send);
 }
 
+export function agentEndpoint(path: "/chat" | "/model" = "/chat") {
+  const url = URL.parse(
+    process.env.MILO_AGENT_URL ||
+      `http://127.0.0.1:${process.env.AGENT_PORT || "4111"}`
+  );
+  const compose =
+    url?.origin === "http://agent-service:4111" && existsSync("/.dockerenv");
+  if (
+    !url ||
+    url.username ||
+    url.password ||
+    !["http:", "https:"].includes(url.protocol) ||
+    !(compose || ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname))
+  ) {
+    throw new LedgerHttpError(
+      503,
+      "invalid_agent_url",
+      "请使用本机的 Agent 服务地址。"
+    );
+  }
+  return new URL(path, url);
+}
+
 export async function generateChat(
   input: ChatRequest,
   requestId: string | null,
@@ -94,14 +118,11 @@ export async function generateChat(
     throw new LedgerHttpError(
       503,
       "chat_not_configured",
-      "请在主机配置 DeepSeek 对话服务。"
+      "请先为本机 Web 和 Agent 设置相同的 MILO_CHAT_TOKEN。"
     );
   }
-  const endpoint =
-    process.env.MILO_AGENT_URL ||
-    `http://127.0.0.1:${process.env.AGENT_PORT || "4111"}`;
   const deadline = AbortSignal.timeout(120_000);
-  const response = await send(new URL("/chat", endpoint), {
+  const response = await send(agentEndpoint(), {
     method: "POST",
     cache: "no-store",
     redirect: "error",
@@ -132,7 +153,7 @@ export async function generateChat(
       throw new LedgerHttpError(
         503,
         "chat_not_configured",
-        "请检查主机上的 DeepSeek 和 Agent 服务配置。"
+        "请检查本机 Agent 服务和对话密钥配置。"
       );
     }
     if (response.status === 504) {

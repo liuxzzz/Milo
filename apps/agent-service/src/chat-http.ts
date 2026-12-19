@@ -22,14 +22,14 @@ export interface ChatDependencies {
   chatToken?: string | undefined;
   shutdownSignal?: AbortSignal;
 }
-function authorized(header: string | undefined, token: string) {
+export function authorized(header: string | undefined, token: string) {
   const actual = Buffer.from(header ?? "");
   const expected = Buffer.from(`Bearer ${token}`);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-async function readChatBody(request: IncomingMessage) {
-  if (Number(request.headers["content-length"]) > chatBodyLimit) {
+export async function readJsonBody(request: IncomingMessage, limit: number) {
+  if (Number(request.headers["content-length"]) > limit) {
     return { error: "body_too_large", status: 413 } as const;
   }
   const chunks: Buffer[] = [];
@@ -37,7 +37,7 @@ async function readChatBody(request: IncomingMessage) {
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += bytes.length;
-    if (size > chatBodyLimit) {
+    if (size > limit) {
       return { error: "body_too_large", status: 413 } as const;
     }
     chunks.push(bytes);
@@ -46,14 +46,11 @@ async function readChatBody(request: IncomingMessage) {
     const value: unknown = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
     );
-    const result = chatRequestSchema.safeParse(value);
-    if (result.success) {
-      return { data: result.data } as const;
-    }
+    return { data: value, status: 200 } as const;
   } catch {
     // Malformed JSON and malformed UTF-8 share the same public error.
   }
-  return { error: "invalid_chat_request", status: 400 } as const;
+  return { error: "invalid_json", status: 400 } as const;
 }
 
 export async function handleChat(
@@ -86,15 +83,17 @@ export async function handleChat(
   if (!id.success) {
     return sendJson(response, 400, { error: "invalid_chat_request" });
   }
-  const body = await readChatBody(request);
-  if (!body.data) {
-    if (body.status === 413) {
-      response.setHeader("connection", "close");
-    }
+  const body = await readJsonBody(request, chatBodyLimit);
+  if (body.status === 413) {
+    response.setHeader("connection", "close");
     return sendJson(response, body.status, { error: body.error });
   }
+  const parsed = chatRequestSchema.safeParse(body.data);
+  if (!parsed.success) {
+    return sendJson(response, 400, { error: "invalid_chat_request" });
+  }
 
-  return runChat(body.data, response, deps.chat, id.data, deps);
+  return runChat(parsed.data, response, deps.chat, id.data, deps);
 }
 
 async function runChat(

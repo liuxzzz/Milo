@@ -50,9 +50,12 @@ services:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
       MILO_CHAT_TOKEN: ${MILO_CHAT_TOKEN:-}
       MILO_WEB_URL: http://web:3000
+      MILO_MODEL_DIR: /home/node/model
       SEC_USER_AGENT: ${SEC_USER_AGENT:-}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: 4111
+    volumes:
+      - model_settings:/home/node/model
     ports:
       - "127.0.0.1:${AGENT_PORT:-4111}:4111"
     depends_on:
@@ -115,3 +118,4 @@ services:
 volumes:
   postgres_data:
   ledger_auth:
+  model_settings:

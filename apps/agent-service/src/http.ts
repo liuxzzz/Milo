@@ -6,9 +6,10 @@ import {
 import type { HealthResponse } from "@milo/domain";
 
 import { type ChatDependencies, handleChat } from "./chat-http.js";
+import { handleModel, type ModelDependencies } from "./model-http.js";
 import { sendJson } from "./responses.js";
 
-interface HealthDependencies extends ChatDependencies {
+interface HealthDependencies extends ChatDependencies, ModelDependencies {
   checkReady: () => Promise<boolean>;
 }
 
@@ -27,6 +28,10 @@ const handleRequest = async (
   dependencies: HealthDependencies
 ) => {
   const path = request.url?.split("?")[0];
+
+  if (path === "/model") {
+    return handleModel(request, response, dependencies);
+  }
 
   if (path === "/chat") {
     return handleChat(request, response, dependencies);

@@ -9,3 +9,9 @@
 **/*.log
 .DS_Store
 .pnpm-store
+
+# Private settings and OAuth storage if a custom path is used.
+**/.milo/
+**/deepseek.json
+**/credentials.sqlite*
+apps/web/public/app/

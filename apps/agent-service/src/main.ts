@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { ToolsInput } from "@mastra/core/agent";
 import { createAgentRuntime, createDeepSeekChat } from "@milo/agent";
 import { enabledMandateSources } from "@milo/contracts";
@@ -13,6 +15,18 @@ import { createChatTools } from "./chat-tools.js";
 import { parseServiceConfig } from "./config.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
+import { createModelSettings } from "./model-settings.js";
+
+// Only the isolated, synthetic evaluation enables a trace of executed tool names.
+function toolTrace(requestId?: string) {
+  return process.env.MILO_EVAL_TRACE === "1" && requestId
+    ? (toolsUsed: string[]) => {
+        process.stdout.write(
+          `MILO_EVAL ${JSON.stringify({ requestId, tools: toolsUsed })}\n`
+        );
+      }
+    : undefined;
+}
 
 const main = async () => {
   const config = parseServiceConfig(process.env);
@@ -24,77 +38,80 @@ const main = async () => {
     onPoolError: () =>
       logger.error("An idle mandate database connection failed"),
   });
-  const conversation =
-    config.chatModel && config.chatToken
-      ? createDeepSeekChat(config.chatModel)
-      : undefined;
+  const models = config.chatToken
+    ? await createModelSettings({
+        directory:
+          process.env.MILO_MODEL_DIR || join(homedir(), ".milo", "model"),
+        fallback: config.chatModel,
+        createChat: createDeepSeekChat,
+        onCloseError: () =>
+          logger.error("Failed to stop the previous chat runtime"),
+      })
+    : undefined;
   const shutdownChat = new AbortController();
   const server = createHealthServer({
     checkReady: runtime.checkReady,
     chatToken: config.chatToken,
     shutdownSignal: shutdownChat.signal,
-    chat: conversation
-      ? async (request, signal, requestId) => {
-          const { messages } = request;
-          const last = messages.at(-1);
-          if (last?.role !== "user") {
-            throw new Error("Missing user message");
-          }
-          const turn = {
-            userText: last.content,
-            recentUserTexts: messages
-              .slice(0, -1)
-              .filter((m) => m.role === "user")
-              .map((m) => m.content),
-            ...(requestId ? { requestId } : {}),
-          };
-          const tools = createChatTools(
-            database.db,
-            runtime.review,
-            !!config.filingReview.userAgent,
-            signal,
-            turn,
-            request.filing
-          );
-          // Only the isolated, synthetic evaluation enables a trace of executed tool names.
-          const reportTools =
-            process.env.MILO_EVAL_TRACE === "1" && requestId
-              ? (toolsUsed: string[]) => {
-                  process.stdout.write(
-                    `MILO_EVAL ${JSON.stringify({ requestId, tools: toolsUsed })}\n`
-                  );
-                }
-              : undefined;
-          const answer = (selectedTools: ToolsInput = tools) =>
-            conversation.reply(messages, selectedTools, signal, reportTools);
-          const research = await handleResearchNote(
-            database.db,
-            request,
-            turn,
-            signal,
-            (draftTools) =>
-              conversation.extractResearchNote(
-                last.content,
-                draftTools,
-                signal,
-                reportTools
-              )
-          );
-          if (research) {
-            return research;
-          }
-          return replyToMandateCommand(
-            turn,
-            tools,
-            async () =>
-              (await handleChatPreferenceCommand(turn, tools, answer)) ??
-              answer()
-          );
-        }
+    models,
+    chat: models
+      ? (request, signal, requestId) =>
+          models.use(async (conversation) => {
+            if (!conversation) {
+              return { text: "请在模型设置中填写 DeepSeek API Key。" };
+            }
+            const { messages } = request;
+            const last = messages.at(-1);
+            if (last?.role !== "user") {
+              throw new Error("Missing user message");
+            }
+            const turn = {
+              userText: last.content,
+              recentUserTexts: messages
+                .slice(0, -1)
+                .filter((m) => m.role === "user")
+                .map((m) => m.content),
+              ...(requestId ? { requestId } : {}),
+            };
+            const tools = createChatTools(
+              database.db,
+              runtime.review,
+              !!config.filingReview.userAgent,
+              signal,
+              turn,
+              request.filing
+            );
+            const reportTools = toolTrace(requestId);
+            const answer = (selectedTools: ToolsInput = tools) =>
+              conversation.reply(messages, selectedTools, signal, reportTools);
+            const research = await handleResearchNote(
+              database.db,
+              request,
+              turn,
+              signal,
+              (draftTools) =>
+                conversation.extractResearchNote(
+                  last.content,
+                  draftTools,
+                  signal,
+                  reportTools
+                )
+            );
+            if (research) {
+              return research;
+            }
+            return replyToMandateCommand(
+              turn,
+              tools,
+              async () =>
+                (await handleChatPreferenceCommand(turn, tools, answer)) ??
+                answer()
+            );
+          })
       : undefined,
   });
   const closeResources = () =>
-    Promise.all([database.close(), runtime.stop(), conversation?.close()]);
+    Promise.all([database.close(), runtime.stop(), models?.close()]);
 
   try {
     await runtime.start();
