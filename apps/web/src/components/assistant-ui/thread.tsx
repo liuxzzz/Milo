@@ -8,87 +8,24 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, RefreshCw, Square } from "lucide-react";
 import {
   type ChangeEvent,
-  Children,
-  isValidElement,
   type ReactNode,
   useCallback,
   useEffect,
   useRef,
 } from "react";
 import remarkGfm from "remark-gfm";
-import { MandateWorkspace } from "@/components/mandate-workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
+import type { LedgerConnection } from "./use-ledger";
 
-const ipv4Host = /^[\d.]+$/u;
-const trailingDot = /\.$/u;
-const ledgerAuthLabel = "在这台电脑授权同花顺";
-
-function linkText(children: ReactNode): string {
-  return Children.toArray(children)
-    .map((child) => {
-      if (isValidElement<{ children?: ReactNode }>(child)) {
-        return linkText(child.props.children);
-      }
-      return typeof child === "string" ? child : "";
-    })
-    .join("");
+function SourceText({ children }: { children?: ReactNode }) {
+  return children;
 }
 
-function SourceLink({
-  href,
-  children,
-}: {
-  href?: string | undefined;
-  children?: ReactNode;
-}) {
-  if (href === "/api/ledger/connect") {
-    return <a href={href}>{ledgerAuthLabel}</a>;
-  }
-  if (linkText(children).trim() === ledgerAuthLabel) {
-    return children;
-  }
-  if (!href?.startsWith("https://")) {
-    return children;
-  }
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return children;
-  }
-  const host = url.hostname.replace(trailingDot, "");
-  if (
-    !(
-      url.protocol === "https:" &&
-      host.includes(".") &&
-      !url.username &&
-      !url.password &&
-      !url.port
-    ) ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    ipv4Host.test(host) ||
-    (typeof window !== "undefined" &&
-      host === window.location.hostname.replace(trailingDot, ""))
-  ) {
-    return children;
-  }
-  return (
-    <a
-      href={url.href}
-      referrerPolicy="no-referrer"
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      {children}
-    </a>
-  );
-}
 function ChatTable({ children }: { children?: ReactNode }) {
   return (
     <section
@@ -103,7 +40,7 @@ function ChatTable({ children }: { children?: ReactNode }) {
     </section>
   );
 }
-const markdownComponents = { a: SourceLink, table: ChatTable };
+const markdownComponents = { a: SourceText, table: ChatTable };
 const remarkPlugins = [remarkGfm];
 const disallowedElements = ["img"];
 
@@ -112,7 +49,6 @@ function MarkdownText() {
     <MarkdownTextPrimitive
       className={cn(
         "min-w-0 text-base leading-7 wrap-anywhere",
-        "[&_a:focus-visible]:outline-ring [&_a]:rounded-sm [&_a]:underline [&_a]:underline-offset-4 [&_a:focus-visible]:outline-2",
         "[&_blockquote]:border-border [&_blockquote]:text-muted-foreground [&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:pl-4",
         "[&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-medium",
         "[&_pre]:bg-secondary [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:p-3 [&_pre]:text-sm",
@@ -129,15 +65,17 @@ function MarkdownText() {
 
 function ConversationMessage({ user }: { user: boolean }) {
   return (
-    <MessagePrimitive.Root className={user ? "flex justify-end py-2" : "py-4"}>
+    <MessagePrimitive.Root
+      className={user ? "flex justify-end py-3" : "pt-2 pb-6"}
+    >
       {user ? (
-        <div className="bg-secondary max-w-[90%] rounded-2xl rounded-br-md px-4 py-2.5 text-base leading-7 wrap-anywhere whitespace-pre-wrap">
+        <div className="bg-accent/65 max-w-[90%] rounded-[20px] rounded-br-md px-4 py-2.5 text-base leading-7 wrap-anywhere whitespace-pre-wrap">
           <span className="sr-only">你：</span>
           <MessagePrimitive.Parts />
         </div>
       ) : (
         <>
-          <p className="text-muted-foreground mb-1.5 text-sm font-medium">
+          <p className="mb-1 font-serif text-xl font-semibold tracking-tight">
             Milo
           </p>
           <MessagePrimitive.Parts>
@@ -149,7 +87,75 @@ function ConversationMessage({ user }: { user: boolean }) {
   );
 }
 
-function Composer({ running, id }: { running: boolean; id: string }) {
+interface Controls {
+  ledger: LedgerConnection;
+  local: boolean;
+  model: ReactNode;
+}
+
+function SyncButton({
+  ledger,
+  local,
+  running,
+}: Omit<Controls, "model"> & { running: boolean }) {
+  const { snapshot, pending, refresh } = ledger;
+  if (!snapshot?.importedAt) {
+    return null;
+  }
+  if (!snapshot.authorized && local && !running) {
+    return (
+      <Button
+        asChild
+        className="text-muted-foreground h-11 px-2 text-[13px]"
+        variant="link"
+      >
+        <a href="/api/ledger/connect">重新连接</a>
+      </Button>
+    );
+  }
+  const time = new Date(snapshot.importedAt).toLocaleString("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const label = `同步同花顺持仓，上次同步于${time}`;
+  return (
+    <Button
+      aria-label={label}
+      className="text-muted-foreground h-11 gap-1.5 rounded-full text-[13px] font-normal has-[>svg]:px-2"
+      disabled={running || pending || !snapshot.authorized}
+      onClick={refresh}
+      title={label}
+      type="button"
+      variant="ghost"
+    >
+      {pending ? (
+        "同步中…"
+      ) : (
+        <>
+          <span className="hidden sm:inline">同花顺 · </span>
+          {snapshot.holdingCount} 项持仓
+        </>
+      )}
+      <RefreshCw
+        aria-hidden
+        className={cn("size-3.5", pending && "motion-safe:animate-spin")}
+      />
+    </Button>
+  );
+}
+
+function Composer({
+  running,
+  ready,
+  id,
+  local,
+  ledger,
+  model,
+}: Controls & {
+  running: boolean;
+  ready: boolean;
+  id: string;
+}) {
   const aui = useAui();
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -168,49 +174,54 @@ function Composer({ running, id }: { running: boolean; id: string }) {
     []
   );
   return (
-    <ComposerPrimitive.Root className="chat-composer flex min-w-0 items-end gap-2 rounded-2xl border px-3 py-3 sm:px-4">
+    <ComposerPrimitive.Root className="milo-composer bg-sheet min-w-0 rounded-[22px] border p-3 transition-shadow sm:p-4">
       <ComposerPrimitive.Input
         addAttachmentOnPaste={false}
-        aria-label="投资问题"
-        className="placeholder:text-muted-foreground max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-7 outline-none"
+        aria-label="持仓问题"
+        className="placeholder:text-muted-foreground block max-h-[min(30dvh,12rem)] min-h-14 w-full resize-none bg-transparent px-2 py-1.5 text-base leading-7 outline-none sm:text-[17px]"
         maxLength={maxQuestionLength}
         onChange={saveDraft}
-        placeholder="问 Milo，或交给我一项跟踪任务…"
+        placeholder={ready ? "想了解持仓的哪些情况？" : "正在读取对话…"}
         ref={input}
         rows={1}
         submitMode="enter"
         unstable_insertNewlineOnTouchEnter
       />
-      {running ? (
-        <ComposerPrimitive.Cancel asChild>
-          <Button
-            aria-label="停止回答"
-            className="size-11 shrink-0 rounded-full"
-            onClick={refocus}
-            size="icon"
-            type="button"
-          >
-            <Square aria-hidden="true" className="size-4 fill-current" />
-          </Button>
-        </ComposerPrimitive.Cancel>
-      ) : (
-        <ComposerPrimitive.Send asChild>
-          <Button
-            aria-label="发送问题"
-            className="size-11 shrink-0 rounded-full"
-            onClick={refocus}
-            size="icon"
-            type="submit"
-          >
-            <ArrowUp aria-hidden="true" className="size-5" />
-          </Button>
-        </ComposerPrimitive.Send>
-      )}
+      <div className="flex items-center gap-1 sm:gap-2">
+        {model}
+        <div className="flex-1" />
+        <SyncButton ledger={ledger} local={local} running={running} />
+        {running ? (
+          <ComposerPrimitive.Cancel asChild>
+            <Button
+              aria-label="停止回答"
+              className="size-11 shrink-0 rounded-full"
+              onClick={refocus}
+              size="icon"
+              type="button"
+            >
+              <Square aria-hidden="true" className="size-4 fill-current" />
+            </Button>
+          </ComposerPrimitive.Cancel>
+        ) : (
+          <ComposerPrimitive.Send asChild>
+            <Button
+              aria-label="发送问题"
+              className="size-11 shrink-0 rounded-full"
+              onClick={refocus}
+              size="icon"
+              type="submit"
+            >
+              <ArrowUp aria-hidden="true" className="size-5" />
+            </Button>
+          </ComposerPrimitive.Send>
+        )}
+      </div>
     </ComposerPrimitive.Root>
   );
 }
 
-interface ThreadProps {
+interface ThreadProps extends Controls {
   error: string;
   id: string;
   notice: string;
@@ -222,6 +233,9 @@ interface ThreadProps {
   retryLabel: string;
 }
 export function MiloThread({
+  ledger,
+  local,
+  model,
   id,
   ready,
   error,
@@ -242,26 +256,23 @@ export function MiloThread({
     }
   }, [aui, recoveredDraft]);
   return (
-    <ThreadPrimitive.Root className="milo-chat">
-      {ready ? (
-        <MandateWorkspace compact={!empty} id={id} running={running} />
-      ) : (
-        <p className="workspace-loading flex-1" role="status">
-          {error ? "无法读取对话" : "正在读取对话…"}
-        </p>
-      )}
+    <ThreadPrimitive.Root className="flex h-full min-w-0 flex-col">
       <ThreadPrimitive.Viewport
         aria-label="对话记录"
-        className={cn("message-viewport", empty && "hidden")}
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5",
+          empty && "hidden"
+        )}
         scrollToBottomOnInitialize
       >
-        <div className="message-column">
+        <div className="mx-auto max-w-2xl pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
           {onOlder ? (
             <Button
+              className="text-muted-foreground mx-auto flex h-11"
               disabled={paging}
               onClick={onOlder}
               type="button"
-              variant="outline"
+              variant="link"
             >
               加载更早的消息
             </Button>
@@ -275,19 +286,22 @@ export function MiloThread({
           </ThreadPrimitive.Messages>
         </div>
       </ThreadPrimitive.Viewport>
-      <div className="compose-area">
-        <div className="compose-column">
-          <p
-            aria-live="polite"
-            className="text-muted-foreground mb-2 px-1 text-sm leading-6 empty:hidden"
-          >
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-[44.5rem] shrink-0 flex-col px-5",
+          empty
+            ? "my-auto pt-10 pb-[max(2.5rem,12dvh)]"
+            : "pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-8"
+        )}
+      >
+        {empty && <h1 className="milo-signature mb-9 text-center">Milo</h1>}
+        <div className="text-muted-foreground text-sm leading-6">
+          <p aria-live="polite" className="mb-2 px-2 empty:hidden">
             {status}
           </p>
           {error && !running && (
-            <div className="mb-2 flex flex-wrap items-center gap-x-3 px-1">
-              <p className="text-muted-foreground text-sm" role="status">
-                {error}
-              </p>
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 px-2">
+              <p role="status">{error}</p>
               <Button
                 className="min-h-11 px-1 text-sm underline"
                 onClick={onRetry}
@@ -298,12 +312,25 @@ export function MiloThread({
               </Button>
             </div>
           )}
-          <Composer id={id} running={running} />
-          <p className="text-muted-foreground mt-2 text-center text-xs">
-            发送消息会将近期对话和所用资料交给
-            DeepSeek。跟踪委托可在本机独立运行。
-          </p>
+          {ledger.error.length > 0 && (
+            <p className="mb-2 px-2" role="status">
+              {ledger.error} 仍可询问上次同步的持仓。
+            </p>
+          )}
         </div>
+        <Composer
+          id={id}
+          ledger={ledger}
+          local={local}
+          model={model}
+          ready={ready}
+          running={running}
+        />
+        {empty && (
+          <p className="text-muted-foreground mt-4 text-center text-[13px] leading-5 text-balance">
+            持仓存于本机。提问时，DeepSeek 会收到相关持仓和近期对话。
+          </p>
+        )}
       </div>
     </ThreadPrimitive.Root>
   );

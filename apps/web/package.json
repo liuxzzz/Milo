@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @milo/client build:h5 && next build",
+    "build": "next build",
     "dev": "next dev --hostname 127.0.0.1",
     "start": "next start --hostname 127.0.0.1",
     "test": "node --conditions=react-server --import tsx --test src/server/*.test.ts",

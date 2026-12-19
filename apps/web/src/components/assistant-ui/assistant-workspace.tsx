@@ -10,14 +10,23 @@ import {
   conversationPageSchema,
   conversationReplySchema,
 } from "@milo/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { readDraft, writeDraft } from "./chat-session";
 import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { writeDraft } from "./chat-session";
+import {
+  addConversation,
   ConversationApiError,
   conversationApi,
   errorText,
 } from "./conversation-api";
 import { MiloThread } from "./thread";
+import type { LedgerConnection } from "./use-ledger";
 
 interface DisplayMessage {
   content: string;
@@ -29,10 +38,10 @@ const convertMessage = (message: DisplayMessage) => message;
 function displayMessages(turns: ConversationTurn[]) {
   return turns.flatMap<DisplayMessage>((turn) => {
     const result: DisplayMessage[] = [];
-    if (!turn.announcement) {
+    if (turn.holdingsOnly) {
       result.push({ id: turn.id, role: "user", content: turn.question });
     }
-    if (turn.answer) {
+    if (turn.holdingsOnly && turn.answer) {
       result.push({
         id: `${turn.id}-answer`,
         role: "assistant",
@@ -43,14 +52,19 @@ function displayMessages(turns: ConversationTurn[]) {
   });
 }
 
+// All tabs on this single-owner installation share one dedicated holdings chat.
+const id = "7301469a-ed97-48b1-a2df-70d0bbe7ba35";
+const path = `/${id}`;
+
 export function AssistantWorkspace({
-  id,
-  onSaved,
+  ledger,
+  model,
+  local,
 }: {
-  id: string;
-  onSaved: () => void;
+  ledger: LedgerConnection;
+  model: ReactNode;
+  local: boolean;
 }) {
-  const path = `/${id}`;
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -64,10 +78,15 @@ export function AssistantWorkspace({
   const [paging, setPaging] = useState(false);
   const active = useRef<AbortController | null>(null);
   const alive = useRef<boolean>(false);
+  const initialized = useRef<boolean>(false);
   const version = useRef(0);
   const load = useCallback(async () => {
     version.current += 1;
     const revision = version.current;
+    if (!initialized.current) {
+      await addConversation(id);
+      initialized.current = true;
+    }
     const page = conversationPageSchema.parse(await conversationApi(path));
     if (!alive.current || revision !== version.current) {
       return;
@@ -81,7 +100,7 @@ export function AssistantWorkspace({
     setError(
       page.turns.at(-1)?.answer === null ? "上次提问还没有收到回答。" : ""
     );
-  }, [path]);
+  }, []);
   const reload = useCallback(async () => {
     try {
       await load();
@@ -94,22 +113,11 @@ export function AssistantWorkspace({
   useEffect(() => {
     alive.current = true;
     void reload();
-    const finished = (event: Event) => {
-      if (
-        event instanceof CustomEvent &&
-        event.detail === id &&
-        !active.current
-      ) {
-        void reload();
-      }
-    };
-    window.addEventListener("milo:reply-finished", finished);
     return () => {
-      window.removeEventListener("milo:reply-finished", finished);
       alive.current = false;
       version.current += 1;
     };
-  }, [id, reload]);
+  }, [reload]);
 
   useEffect(() => {
     if (!remoteBusy) {
@@ -118,52 +126,6 @@ export function AssistantWorkspace({
     const timer = window.setInterval(reload, 1500);
     return () => window.clearInterval(timer);
   }, [remoteBusy, reload]);
-
-  useEffect(() => {
-    if (!ready || running || remoteBusy) {
-      return;
-    }
-    let disposed = false;
-    let checking = false;
-    const check = async () => {
-      if (
-        checking ||
-        document.hidden ||
-        active.current ||
-        readDraft(id).trim()
-      ) {
-        return;
-      }
-      checking = true;
-      try {
-        const update = await conversationApi(`${path}/updates`, {});
-        if (!(disposed || active.current) && update) {
-          await reload();
-          onSaved();
-        }
-      } catch {
-        /* The next poll retries durable, unread findings. */
-      } finally {
-        checking = false;
-      }
-    };
-    const refocus = () => {
-      if (!active.current) {
-        void reload();
-        void check();
-      }
-    };
-    void check();
-    const timer = window.setInterval(check, 60_000);
-    window.addEventListener("focus", refocus);
-    document.addEventListener("visibilitychange", refocus);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refocus);
-      document.removeEventListener("visibilitychange", refocus);
-    };
-  }, [id, path, onSaved, ready, reload, remoteBusy, running]);
 
   const run = useCallback(
     async (turn: ConversationTurn, after: string | null) => {
@@ -180,7 +142,7 @@ export function AssistantWorkspace({
         const data = conversationReplySchema.parse(
           await conversationApi(
             `${path}/messages`,
-            { id: turn.id, question: turn.question, after },
+            { id: turn.id, question: turn.question, after, holdingsOnly: true },
             controller.signal
           )
         );
@@ -202,15 +164,9 @@ export function AssistantWorkspace({
       } finally {
         active.current = null;
         setRunning(false);
-        if (!alive.current) {
-          window.dispatchEvent(
-            new CustomEvent("milo:reply-finished", { detail: id })
-          );
-        }
-        onSaved();
       }
     },
-    [id, path, ready, remoteBusy, reload, onSaved]
+    [ready, remoteBusy, reload]
   );
 
   const onNew = useCallback(
@@ -225,16 +181,21 @@ export function AssistantWorkspace({
       if (!question) {
         return;
       }
-      const turn = { id: crypto.randomUUID(), question, answer: null };
+      const turn: ConversationTurn = {
+        id: crypto.randomUUID(),
+        question,
+        answer: null,
+        holdingsOnly: true,
+      };
       setTurns((previous) => [...previous, turn]);
       writeDraft("", id);
       await run(turn, turns.at(-1)?.id ?? null);
     },
-    [id, ready, remoteBusy, run, turns]
+    [ready, remoteBusy, run, turns]
   );
   const retry = useCallback(async () => {
     const last = turns.at(-1);
-    if (!(ready && last) || last.answer !== null) {
+    if (!(ready && last?.holdingsOnly) || last.answer !== null) {
       await reload();
       return;
     }
@@ -267,17 +228,18 @@ export function AssistantWorkspace({
         setPaging(false);
       }
     }
-  }, [before, paging, path]);
+  }, [before, paging]);
   const cancel = useCallback(() => {
     active.current?.abort();
     return Promise.resolve();
   }, []);
+  const lastTurn = turns.at(-1);
   const messages = useMemo(() => displayMessages(turns), [turns]);
   const runtime = useExternalStoreRuntime({
     messages,
     convertMessage,
     isDisabled: !ready || remoteBusy,
-    isSendDisabled: running || remoteBusy,
+    isSendDisabled: running || remoteBusy || ledger.pending,
     isRunning: running,
     onNew,
     onCancel: cancel,
@@ -287,13 +249,20 @@ export function AssistantWorkspace({
       <MiloThread
         error={remoteBusy ? "" : error}
         id={id}
+        ledger={ledger}
+        local={local}
+        model={model}
         notice={remoteBusy ? "Milo 正在完成这段对话的回答…" : notice}
         onOlder={before ? older : undefined}
         onRetry={retry}
         paging={paging}
         ready={ready}
         recoveredDraft={recoveredDraft}
-        retryLabel={turns.at(-1)?.answer === null ? "重试回答" : "重新加载"}
+        retryLabel={
+          lastTurn?.holdingsOnly && lastTurn.answer === null
+            ? "重试"
+            : "重新加载"
+        }
       />
     </AssistantRuntimeProvider>
   );

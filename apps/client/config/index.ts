@@ -6,8 +6,7 @@ export default defineConfig({
   designWidth: 375,
   deviceRatio: { 375: 2 },
   sourceRoot: "src",
-  outputRoot:
-    process.env.TARO_ENV === "h5" ? "../web/public/app" : "dist/weapp",
+  outputRoot: process.env.TARO_ENV === "h5" ? "dist/h5" : "dist/weapp",
   framework: "react",
   compiler: "webpack5",
   plugins: ["@tarojs/plugin-platform-h5", "@tarojs/plugin-platform-weapp"],

@@ -1,349 +1,154 @@
 "use client";
 
-import {
-  type ConversationDirectory,
-  type ConversationSummary,
-  chatRequestIdSchema,
-  conversationDirectorySchema,
-} from "@milo/contracts";
-import {
-  Activity,
-  BookOpen,
-  ChevronRight,
-  LockKeyhole,
-  Menu,
-  MessageSquare,
-  PanelLeftClose,
-  Plus,
-  SquarePen,
-} from "lucide-react";
-import Link from "next/link";
-import {
-  type MouseEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { HoldingsSnapshotEntry } from "@/components/holdings-snapshot-entry";
+import { type ModelSettings, modelSettingsSchema } from "@milo/contracts";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { AssistantWorkspace } from "./assistant-workspace";
-import {
-  chatTurnKey,
-  readChatSession,
-  readDraft,
-  writeDraft,
-} from "./chat-session";
-import {
-  addConversation,
-  conversationApi,
-  errorText,
-} from "./conversation-api";
+import { ModelControl, ModelForm, requestModel } from "./model-form";
+import { useLedger } from "./use-ledger";
 
-// Simultaneous first visits resolve to one empty conversation for the local owner.
-const firstId = "136ec381-f8e2-40fb-adce-07a5b01023ae";
-
-const selectedKey = "milo.selected-conversation";
-function lastSelected() {
-  try {
-    return sessionStorage.getItem(selectedKey);
-  } catch {
-    return null;
-  }
-}
-function selectedFromUrl() {
-  return chatRequestIdSchema.safeParse(
-    new URL(location.href).searchParams.get("chat")
-  ).data;
-}
-function navigate(id: string, replace = false) {
-  const url = new URL(location.href);
-  url.searchParams.set("chat", id);
-  if (replace) {
-    history.replaceState(null, "", url);
-  } else {
-    history.pushState(null, "", url);
-  }
-}
-
-function Navigation({
-  rows,
-  selected,
-  onSelect,
-  onCreate,
-  creating,
-  close,
-}: {
-  rows: ConversationSummary[];
-  selected: string | null;
-  onSelect: (id: string) => void;
-  onCreate: () => void;
-  creating: boolean;
-  close?: () => void;
-}) {
-  const choose = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) =>
-      onSelect(event.currentTarget.value),
-    [onSelect]
-  );
+function Welcome({ children }: { children: ReactNode }) {
   return (
-    <div className="nav-inner">
-      <div className="brand-row">
-        <span aria-hidden="true" className="milo-monogram">
-          m.
-        </span>
-        <div>
-          <div className="brand-name">Milo</div>
-          <div className="brand-caption">长期投资助手</div>
-        </div>
-        {close ? (
-          <Button
-            aria-label="关闭导航"
-            className="ml-auto size-11"
-            onClick={close}
-            size="icon"
-            variant="ghost"
-          >
-            <PanelLeftClose />
-          </Button>
-        ) : null}
-      </div>
-      <Button className="new-chat" disabled={creating} onClick={onCreate}>
-        <SquarePen size={17} />
-        新对话
-      </Button>
-      <Link className="history-item" href="/app" prefetch={false}>
-        <Activity size={15} />
-        今日投研
-      </Link>
-      <nav aria-label="历史对话" className="history-nav">
-        <h2>研究对话</h2>
-        {rows.map((row) => (
-          <button
-            aria-current={row.id === selected ? "page" : undefined}
-            className={cn("history-item", row.id === selected && "selected")}
-            key={row.id}
-            onClick={choose}
-            type="button"
-            value={row.id}
-          >
-            <MessageSquare size={15} />
-            <span>{row.title}</span>
-          </button>
-        ))}
-      </nav>
-      <div className="local-note">
-        <LockKeyhole size={15} />
-        研究记录保存在本机
-      </div>
+    <div className="flex min-h-full flex-col items-center justify-center px-5 pt-10 pb-[max(2.5rem,12dvh)]">
+      <h1 className="milo-signature mb-9">Milo</h1>
+      {children}
     </div>
   );
 }
 
-async function initialConversation(
-  refresh: () => Promise<ConversationDirectory>
-) {
-  const legacy = readChatSession();
-  const migrated = legacy[0]
-    ? (await addConversation(legacy[0].id, legacy)).id
-    : undefined;
-  const { conversations } = await refresh();
-  const link = selectedFromUrl() ?? lastSelected();
-  const existing =
-    conversations.find((row) => row.id === link)?.id ??
-    migrated ??
-    conversations[0]?.id;
-  return {
-    id: existing ?? (await addConversation(firstId)).id,
-    created: !existing,
-    migrated,
-  };
-}
-function finishMigration(migrated: string | undefined, id: string) {
-  const draft = readDraft();
-  if (draft) {
-    writeDraft(draft, migrated ?? id);
-    writeDraft("");
+function HoldingsChat({
+  settings,
+  onSave,
+  local,
+}: {
+  settings: ModelSettings;
+  onSave: (settings: ModelSettings) => void;
+  local: boolean;
+}) {
+  const ledger = useLedger();
+  const { snapshot, pending, error, refresh } = ledger;
+  const model = (
+    <ModelControl local={local} onSave={onSave} settings={settings} />
+  );
+  if (
+    snapshot?.source === "ths" &&
+    snapshot.importedAt &&
+    snapshot.holdingCount > 0
+  ) {
+    return <AssistantWorkspace ledger={ledger} local={local} model={model} />;
   }
-  if (migrated) {
-    try {
-      sessionStorage.removeItem(chatTurnKey);
-    } catch {
-      /* Storage can be disabled. */
-    }
+  const connect = snapshot && !snapshot.authorized;
+  const csv = snapshot?.source === "csv";
+  let prompt = "授权后，持仓将只读同步到本机。";
+  if (pending) {
+    prompt = snapshot ? "正在同步同花顺持仓…" : "正在读取本机持仓…";
+  } else if (error) {
+    prompt = error;
+  } else if (connect && !local) {
+    prompt = "请先在运行 Milo 的电脑上连接同花顺。";
+  } else if (csv && !connect) {
+    prompt = "同步将替换本机当前的 CSV 持仓。";
+  } else if (snapshot?.source === "ths" && !connect) {
+    prompt = "已同步同花顺，账本中暂无持仓。";
   }
-}
-function reloadPage() {
-  location.reload();
+  return (
+    <Welcome>
+      <div className="milo-composer bg-sheet w-full max-w-2xl rounded-[22px] border p-3 sm:p-4">
+        <p className="px-2 pt-1.5 pb-5 text-base text-balance" role="status">
+          {prompt}
+        </p>
+        {csv && error.length > 0 && (
+          <p className="text-muted-foreground px-2 pb-4 text-sm">
+            同步将替换本机当前的 CSV 持仓。
+          </p>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          {model}
+          {!pending && connect && local && (
+            <Button asChild className="h-11 rounded-full">
+              <a href="/api/ledger/connect">
+                连接同花顺
+                <ArrowUpRight aria-hidden />
+              </a>
+            </Button>
+          )}
+          {!(pending || connect) && (
+            <Button
+              className="h-11 rounded-full"
+              onClick={refresh}
+              type="button"
+            >
+              <RefreshCw aria-hidden />
+              {csv ? "替换并同步" : "重新同步"}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Welcome>
+  );
 }
 
 export function WorkspaceShell() {
-  const [directory, setDirectory] = useState<ConversationDirectory>({
-    conversations: [],
-    tracking: [],
-  });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
-  const changing = useRef<boolean>(false);
-  const directoryRequest = useRef(0);
-  const refresh = useCallback(async () => {
-    directoryRequest.current += 1;
-    const version = directoryRequest.current;
-    const snapshot = conversationDirectorySchema.parse(
-      await conversationApi("")
-    );
-    if (version === directoryRequest.current) {
-      setDirectory(snapshot);
-    }
-    return snapshot;
-  }, []);
-  const select = useCallback((id: string, replace = false) => {
-    setSelected(id);
+  const [settings, setSettings] = useState<ModelSettings | null>(null);
+  const [failure, setFailure] = useState(false);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setFailure(false);
     try {
-      sessionStorage.setItem(selectedKey, id);
+      const value = await requestModel("GET", undefined, signal);
+      if (!signal?.aborted) {
+        setSettings(modelSettingsSchema.parse(value));
+      }
     } catch {
-      /* The URL still identifies the conversation. */
+      if (!signal?.aborted) {
+        setFailure(true);
+      }
     }
-    if (selectedFromUrl() !== id) {
-      navigate(id, replace);
-    }
-    dialog.current?.close();
   }, []);
+  const retry = useCallback(() => load(), [load]);
   useEffect(() => {
-    let alive = true;
-    async function initialize() {
-      try {
-        const { id, migrated, created } = await initialConversation(refresh);
-        if (!alive) {
-          return;
-        }
-        finishMigration(migrated, id);
-        select(id, true);
-        if (created) {
-          await refresh();
-        }
-      } catch (cause) {
-        if (alive) {
-          setError(errorText(cause));
-        }
-      } finally {
-        if (alive) {
-          setBusy(false);
-        }
-      }
-    }
-    void initialize();
-    const pop = () => {
-      const id = selectedFromUrl();
-      if (id) {
-        select(id, true);
-      }
-    };
-    const focus = () => {
-      void refresh().catch(() => undefined);
-    };
-    window.addEventListener("popstate", pop);
-    window.addEventListener("focus", focus);
-    return () => {
-      alive = false;
-      window.removeEventListener("popstate", pop);
-      window.removeEventListener("focus", focus);
-    };
-  }, [refresh, select]);
-  const create = useCallback(async () => {
-    if (changing.current || busy) {
-      return;
-    }
-    changing.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const row = await addConversation(crypto.randomUUID());
-      setDirectory((value) => ({
-        ...value,
-        conversations: [
-          row,
-          ...value.conversations.filter((r) => r.id !== row.id),
-        ],
-      }));
-      select(row.id);
-      void refresh().catch(() => undefined);
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      changing.current = false;
-      setBusy(false);
-    }
-  }, [busy, refresh, select]);
-  const close = useCallback(() => dialog.current?.close(), []);
-  const open = useCallback(() => dialog.current?.showModal(), []);
-  const saved = useCallback(() => {
-    void refresh().catch(() => undefined);
-  }, [refresh]);
-  const nav = {
-    rows: directory.conversations,
-    selected,
-    onSelect: select,
-    onCreate: create,
-    creating: busy,
-  };
-  const title =
-    directory.conversations.find((c) => c.id === selected)?.title ?? "新对话";
-  return (
-    <div className="workspace-layout">
-      <aside className="desktop-nav">
-        <Navigation {...nav} />
-      </aside>
-      <dialog aria-label="研究空间导航" className="mobile-nav" ref={dialog}>
-        <Navigation {...nav} close={close} />
-      </dialog>
-      <section aria-label="投资研究空间" className="workspace-main">
-        <header className="workspace-bar">
-          <Button
-            aria-label="打开研究对话"
-            className="nav-trigger size-11"
-            onClick={open}
-            size="icon"
-            variant="ghost"
-          >
-            <Menu />
-          </Button>
-          <BookOpen className="bar-book" size={16} />
-          <span className="bar-label">研究空间</span>
-          <ChevronRight size={13} />
-          <span className="current-title">{title}</span>
-          <HoldingsSnapshotEntry />
-          <Button
-            aria-label="新对话"
-            className="mobile-new size-11"
-            disabled={busy}
-            onClick={create}
-            size="icon"
-            variant="ghost"
-          >
-            <Plus />
-          </Button>
-        </header>
-        {error.length > 0 && (
-          <div className="workspace-alert" role="alert">
-            {error}{" "}
-            <button onClick={reloadPage} type="button">
-              重新加载
-            </button>
-          </div>
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+  if (!settings) {
+    return (
+      <Welcome>
+        {failure === true && (
+          <>
+            <p className="text-muted-foreground text-sm" role="alert">
+              未能读取模型设置，请检查本机服务。
+            </p>
+            <Button
+              className="h-11"
+              onClick={retry}
+              type="button"
+              variant="link"
+            >
+              重新连接
+            </Button>
+          </>
         )}
-        {selected ? (
-          <AssistantWorkspace id={selected} key={selected} onSaved={saved} />
+      </Welcome>
+    );
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  if (!settings.configured) {
+    return (
+      <Welcome>
+        {local ? (
+          <div className="w-full max-w-[372px]">
+            <ModelForm onSave={setSettings} settings={settings} />
+          </div>
         ) : (
-          <div className="workspace-loading">
-            <Activity size={20} />
-            {busy ? "正在打开研究空间…" : "暂时无法打开研究空间"}
-          </div>
+          <p className="text-muted-foreground text-sm">
+            请先在运行 Milo 的电脑上设置模型。
+          </p>
         )}
-      </section>
-    </div>
+      </Welcome>
+    );
+  }
+  return (
+    <HoldingsChat local={local} onSave={setSettings} settings={settings} />
   );
 }

@@ -17,7 +17,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   redirects() {
     return Promise.resolve([
-      { source: "/app", destination: "/app/index.html", permanent: false },
+      { source: "/app", destination: "/", permanent: false },
+      { source: "/app/index.html", destination: "/", permanent: false },
       ...["/chat", "/research", "/theses", "/reviews", "/settings"].map(
         (source) => ({ source, destination: "/", permanent: true })
       ),
