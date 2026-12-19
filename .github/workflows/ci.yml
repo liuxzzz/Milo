@@ -41,8 +41,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+      - run: node scripts/setup-local.mjs
       - run: docker compose up --build -d --wait --wait-timeout 180
       - run: node scripts/smoke.mjs
+      - run: node evals/local-review/run.mjs --isolated http://127.0.0.1:3000
       - name: Check the migrated business API
         run: |
           curl -fsS http://127.0.0.1:3000/api/mandates | jq -e '.mandates == [] and .workerConfigured == false and .enabledSources == ["smic"]'

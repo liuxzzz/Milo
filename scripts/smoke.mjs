@@ -66,3 +66,43 @@ assert.ok(
   Array.isArray(directory.conversations) && Array.isArray(directory.tracking)
 );
 process.stdout.write("PASS Local research conversations and active mandates\n");
+
+const model = await fetch(new URL("/api/model", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(
+  model.status,
+  200,
+  "Model setup requires a shared MILO_CHAT_TOKEN"
+);
+const settings = await model.json();
+assert.deepEqual(Object.keys(settings).sort(), [
+  "configured",
+  "model",
+  "models",
+]);
+assert.ok(
+  Array.isArray(settings.models) &&
+    (settings.configured === true
+      ? settings.models.includes(settings.model)
+      : settings.configured === false && settings.model === null)
+);
+process.stdout.write("PASS Local model setup through Web and Agent\n");
+
+const ledger = await fetch(new URL("/api/ledger/status", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(ledger.status, 200, "Could not read local ledger status");
+const status = await ledger.json();
+assert.deepEqual(Object.keys(status).sort(), [
+  "authorized",
+  "holdingCount",
+  "importedAt",
+  "source",
+]);
+assert.ok(
+  typeof status.authorized === "boolean" &&
+    Number.isSafeInteger(status.holdingCount) &&
+    status.holdingCount >= 0
+);
+process.stdout.write("PASS Local ledger status without an external request\n");

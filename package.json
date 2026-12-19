@@ -23,6 +23,7 @@
     "infra:down": "docker compose down",
     "infra:up": "docker compose up -d --wait postgres",
     "lint:doctor": "ultracite doctor",
+    "setup:local": "node scripts/setup-local.mjs",
     "smoke": "node --env-file-if-exists=.env scripts/smoke.mjs",
     "stack:down": "docker compose down",
     "stack:up": "docker compose up --build -d --wait",
