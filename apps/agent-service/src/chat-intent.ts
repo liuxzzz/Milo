@@ -47,11 +47,19 @@ const standing =
   /每天|每日|每周|每週|每星期|长期|長期|持续|持續|定期|daily|weekly|every (?:day|week)/iu;
 const oneOff =
   /只(?:查|看|跟踪|跟进)?这一次|一次性|先不建|不用.{0,5}委托|just this once|one.off/iu;
+// A model cannot turn a CSV instruction, a question, a negation, or a
+// reference to a prior message into a fresh authorization to replace holdings.
 const refresh =
-  /^(?:导入|導入|同步|刷新|更新|重拉|重新拉取|连接|连接到|授[权權]|connect|authorize|import|refresh|sync)/iu;
+  /^(?:(?:从|使用|通过|用)同花[顺順](?:投资记账本)?(?:中|里)?)?(?:重新)?(?:导入|導入|同步|刷新|更新|重拉|拉取|连接到?|授[权權]|connect\b|authorize\b|import\b|refresh\b|sync\b)/iu;
 const ledger =
-  /持[仓倉股]|[賬账帳帐]户|账户|仓位|同花[顺順]|[账賬]本|holdings?|positions?|portfolio|ledger/iu;
-const referencedLedger = /它|这个|一下|再来|that|again/iu;
+  /持[仓倉股]|[賬账帳帐][户戶]|仓位|同花[顺順]|[账賬]本|holdings?|positions?|portfolio|ledger|tonghuashun/iu;
+const refreshWords =
+  /同花[顺順]|投资|记[账賬]本|[账賬]本|[賬账帳帐][户戶]|持[仓倉股]|仓位|一下|当前|最新|全部|所有|今天|我的|快照|明细|数据|股票|基金|从|的|中|里|吧|到|下|\b(?:my|current|latest|all|from|to|the|tonghuashun|holdings?|positions?|portfolio|ledger|account|snapshot|please)\b|\s+|[。.!！]$/giu;
+const namedSource = /同花[顺順]|\btonghuashun\b/iu;
+
+export function namesTonghuashun(turn: ChatTurn) {
+  return namedSource.test(turn.userText.normalize("NFKC"));
+}
 
 export function permitsWrite(
   action: "preference" | "refresh" | "mandate",
@@ -81,10 +89,11 @@ export function requestsWrite(
     return savePreference.test(text) || saveSuffix.test(original);
   }
   if (action === "refresh") {
+    const command = text.normalize("NFKC");
     return (
-      refresh.test(text) &&
-      (ledger.test(original) ||
-        (referencedLedger.test(text) && ledger.test(lastTopic(turn))))
+      refresh.test(command) &&
+      ledger.test(command) &&
+      command.replace(refresh, "").replace(refreshWords, "") === ""
     );
   }
   return (

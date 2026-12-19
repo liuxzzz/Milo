@@ -3,9 +3,17 @@ import {
   fetchLedgerHoldings,
   LedgerConnectionError,
 } from "@milo/connectors/ledger";
-import { createLedgerRepository } from "@milo/db";
+import {
+  confirmHoldingsCsvSchema,
+  csvMaxBytes,
+  LedgerCsvError,
+  ledgerStatusSchema,
+  parseHoldingsCsv,
+} from "@milo/contracts";
+import { createLedgerRepository, LedgerSnapshotConflictError } from "@milo/db";
+import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError } from "../ledger-access";
-import { getLedgerAccessToken } from "../ledger-oauth";
+import { getLedgerAccessToken, hasLedgerAuthorization } from "../ledger-oauth";
 import { businessDatabase } from "./database";
 
 // This deployment has one local owner. Request parameters cannot select an owner.
@@ -18,7 +26,46 @@ export function loadHoldings() {
   return repository().listAccounts(owner);
 }
 
-export async function importHoldings() {
+function configuredToken() {
+  return process.env.MILO_LEDGER_ACCESS_TOKEN?.trim();
+}
+
+function authorizationUnavailable() {
+  return new LedgerHttpError(
+    503,
+    "ledger_auth_unavailable",
+    "账本授权暂时不可用，请稍后重试。"
+  );
+}
+
+export async function loadLedgerStatus() {
+  const [snapshot, authorized] = await Promise.all([
+    loadHoldings(),
+    Boolean(configuredToken()) ||
+      hasLedgerAuthorization().catch(() => {
+        throw authorizationUnavailable();
+      }),
+  ]);
+  return ledgerStatusSchema.parse({
+    authorized,
+    source: snapshot.source ?? null,
+    importedAt: snapshot.importedAt,
+    holdingCount: snapshot.accounts.reduce(
+      (total, account) => total + account.holdings.length,
+      0
+    ),
+  });
+}
+
+export async function importHoldings(source: "ths" | "unspecified" = "ths") {
+  const snapshot = await loadHoldings();
+  if (source === "unspecified" && snapshot.source === "csv") {
+    throw new LedgerHttpError(
+      409,
+      "ledger_source_required",
+      "请明确要使用同花顺替换当前快照。"
+    );
+  }
   const started = new Date();
   const unauthorized = () =>
     new LedgerHttpError(
@@ -28,15 +75,10 @@ export async function importHoldings() {
     );
   let token: string | null;
   try {
-    token =
-      process.env.MILO_LEDGER_ACCESS_TOKEN || (await getLedgerAccessToken());
+    token = configuredToken() || (await getLedgerAccessToken());
   } catch {
     // biome-ignore lint/style/useErrorCause: OAuth transport errors may carry credentials.
-    throw new LedgerHttpError(
-      503,
-      "ledger_auth_unavailable",
-      "账本授权暂时不可用，请稍后重试。"
-    );
+    throw authorizationUnavailable();
   }
   if (!token) {
     throw unauthorized();
@@ -51,5 +93,50 @@ export async function importHoldings() {
       "未能读取完整持仓。已保留上次结果，请稍后重试。"
     );
   });
-  return repository().replaceAccounts(owner, accounts, started);
+  try {
+    return await repository().replaceAccounts(owner, accounts, started, {
+      source: "ths",
+      expectedImportedAt: snapshot.importedAt,
+    });
+  } catch (error) {
+    throw importError(error);
+  }
+}
+
+export async function importHoldingsCsv(request: Request) {
+  // JSON escaping may double the text length. The parser separately checks
+  // the decoded UTF-8 byte count and rebuilds all rows from the original CSV.
+  const body = await readBoundedJson(request, csvMaxBytes * 2 + 1024);
+  const input = confirmHoldingsCsvSchema.safeParse(body);
+  if (!input.success) {
+    throw new LedgerHttpError(
+      400,
+      "invalid_holdings_csv",
+      "请先预览并确认持仓 CSV。"
+    );
+  }
+  const { csv, expectedImportedAt } = input.data;
+  try {
+    const accounts = parseHoldingsCsv(csv);
+    return await repository().replaceAccounts(owner, accounts, new Date(), {
+      source: "csv",
+      expectedImportedAt,
+    });
+  } catch (error) {
+    throw importError(error);
+  }
+}
+
+function importError(error: unknown) {
+  if (error instanceof LedgerCsvError) {
+    return new LedgerHttpError(400, "invalid_holdings_csv", error.message);
+  }
+  if (error instanceof LedgerSnapshotConflictError) {
+    return new LedgerHttpError(
+      409,
+      "ledger_changed",
+      "当前持仓已更新，本次未保存。请核对快照时间后重新导入。"
+    );
+  }
+  return error;
 }

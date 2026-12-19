@@ -19,9 +19,22 @@ export async function POST(request: Request) {
     return ledgerJson({ status: "unavailable" }, 403);
   }
   try {
-    await importHoldings();
+    await importHoldings(
+      request.headers.get("x-milo-ledger-source") === "ths"
+        ? "ths"
+        : "unspecified"
+    );
     return ledgerJson({ status: "imported" });
   } catch (error) {
+    if (
+      error instanceof LedgerHttpError &&
+      error.code === "ledger_source_required"
+    ) {
+      return ledgerJson({ status: "source_required" });
+    }
+    if (error instanceof LedgerHttpError && error.code === "ledger_changed") {
+      return ledgerJson({ status: "snapshot_changed" });
+    }
     if (
       error instanceof LedgerHttpError &&
       error.code === "ledger_unauthorized"

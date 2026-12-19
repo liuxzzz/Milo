@@ -40,6 +40,7 @@ import {
   mandateCadence,
   mandateResearch,
   mandateSubject,
+  namesTonghuashun,
   permitsWrite,
   quotedPreference,
 } from "./chat-intent.js";
@@ -225,19 +226,35 @@ export function createChatTools(
     refresh_holdings: createTool({
       id: "refresh_holdings",
       description:
-        "仅在本人要求导入、同步或连接同花顺持仓时执行。需要授权则将固定的本机授权链接原样交给用户，授权后可再次要求导入。",
+        "本人要求导入、同步或连接同花顺持仓时执行。CSV 请引导到首页导入。需要授权则原样给出本机授权链接。",
       inputSchema: emptyInput,
       execute: () =>
         perform(async () => {
           if (!permitsWrite("refresh", turn)) {
             return limitedToRequest;
           }
-          const result = await refreshChatHoldings(signal);
+          const result = await refreshChatHoldings(
+            signal,
+            namesTonghuashun(turn)
+          );
+          if (result.status === "source_required") {
+            return {
+              status: result.status,
+              message:
+                "未更新持仓。若确认用同花顺整批替换当前快照，请说「导入同花顺持仓」。若要导入 CSV，请在首页打开「导入持仓快照」。",
+            };
+          }
+          if (result.status === "snapshot_changed") {
+            return {
+              status: result.status,
+              message: "当前快照已变化，本次同步未保存。请先核对当前快照。",
+            };
+          }
           if (result.status === "authorization_required") {
             return {
               status: result.status,
               message:
-                "[在这台电脑授权同花顺](/api/ledger/connect)。授权后回到这里说“导入持仓”。",
+                "[在这台电脑授权同花顺](/api/ledger/connect)。授权后回到这里说“导入同花顺持仓”。",
             };
           }
           return {

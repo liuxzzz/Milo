@@ -24,9 +24,17 @@ export const ledgerAccountListSchema = z.object({
   source: z.enum(["csv", "ths"]).optional(),
 });
 
+export const ledgerStatusSchema = z.strictObject({
+  authorized: z.boolean(),
+  source: z.enum(["csv", "ths"]).nullable(),
+  importedAt: z.iso.datetime().nullable(),
+  holdingCount: z.int().nonnegative(),
+});
+
 export type LedgerAccount = z.infer<typeof ledgerAccountSchema>;
 export type LedgerHolding = z.infer<typeof ledgerHoldingSchema>;
 export type LedgerAccountList = z.infer<typeof ledgerAccountListSchema>;
+export type LedgerStatus = z.infer<typeof ledgerStatusSchema>;
 
 export {
   type ChatFiling,

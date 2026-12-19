@@ -125,7 +125,9 @@ export function assertLocalLedgerRequest(request: Request, write = false) {
 // Serve strips caller-supplied identity headers and supplies the authenticated login.
 export function assertOwnerRequest(request: Request, write = false) {
   if (isLoopbackRequest(request)) {
-    assertLocalLedgerRequest(request, write);
+    // Private GETs should also refuse an explicit cross-origin browser request.
+    // Keep the standalone OAuth callback on its dedicated loopback guard.
+    assertLocalLedgerRequest(request, true);
     return;
   }
   const origin = process.env.MILO_MOBILE_ORIGIN;
@@ -145,9 +147,7 @@ export function assertOwnerRequest(request: Request, write = false) {
   ) {
     throw forbidden();
   }
-  if (write) {
-    assertOrigin(request, mobileUrl.origin, true);
-  }
+  assertOrigin(request, mobileUrl.origin, write);
 }
 
 export function ledgerJson(value: unknown, status = 200) {

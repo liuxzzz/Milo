@@ -43,6 +43,15 @@ test("snapshot reads retain missing data and currencies without exporting an acc
     importedAt,
     accounts: [account, { ...account, holdings: [], holdingsImported: false }],
   };
+  for (const view of ["positions", "summary"] as const) {
+    const local = chatHoldings(
+      { ...snapshot, source: "csv" },
+      { view, offset: 0 }
+    );
+    assert.equal(local.status, "local_only");
+    assert.deepEqual(Object.keys(local).sort(), ["message", "status"]);
+    assert.ok(!JSON.stringify(local).includes("1234"));
+  }
   const sum = chatHoldings(snapshot, { view: "summary", offset: 0 });
   assert.ok("knownMarketValues" in sum);
   assert.deepEqual(sum.knownMarketValues, [
@@ -294,4 +303,78 @@ test("only the current owner's explicit review condition can set a watch, separa
     const text = question + suffix;
     assert.equal(mandateResearch({ userText: text }, text), null);
   }
+});
+
+test("only explicit current ledger instructions can start a THS sync or switch sources", async (t) => {
+  const database = createDatabase({
+    connectionString: "postgresql://127.0.0.1:1/unused",
+  });
+  const originalToken = process.env.MILO_CHAT_TOKEN;
+  const originalUrl = process.env.MILO_WEB_URL;
+  t.after(async () => {
+    for (const [key, value] of [
+      ["MILO_CHAT_TOKEN", originalToken],
+      ["MILO_WEB_URL", originalUrl],
+    ] as const) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    await database.close();
+  });
+  process.env.MILO_CHAT_TOKEN = randomUUID();
+  process.env.MILO_WEB_URL = "http://127.0.0.1:3040";
+  const sources: (string | null)[] = [];
+  const intercept: typeof fetch = (_input, init) => {
+    const source = new Headers(init?.headers).get("x-milo-ledger-source");
+    sources.push(source);
+    return Promise.resolve(
+      Response.json({
+        status: source === "ths" ? "snapshot_changed" : "source_required",
+      })
+    );
+  };
+  t.mock.method(globalThis, "fetch", intercept);
+  const run = async (userText: string) => {
+    const { execute } = createChatTools(
+      database.db,
+      async () => ({ findings: [], hasMore: false }),
+      false,
+      new AbortController().signal,
+      {
+        requestId: randomUUID(),
+        userText,
+        recentUserTexts: ["同步同花顺持仓"],
+      }
+    ).refresh_holdings;
+    assert.ok(execute);
+    return z.object({ status: z.string() }).parse(await execute({}, {})).status;
+  };
+  const invalid = [
+    "导入 CSV 持仓",
+    "更新持仓但别用同花顺",
+    "更新本机持仓",
+    "刷新持仓会覆盖什么？",
+    "导入同花顺持仓但不要替换",
+    "同步一下",
+    "刷新它",
+    "Refresh holdings from Excel",
+    "导入交易流水到同花顺",
+    "刷新同花顺持仓吗",
+  ];
+  assert.deepEqual(
+    await Promise.all(invalid.map(run)),
+    invalid.map(() => "needs_clarification")
+  );
+  assert.deepEqual(sources, []);
+  assert.equal(await run("导入持仓"), "source_required");
+  assert.equal(await run("更新我的持仓"), "source_required");
+  assert.equal(await run("请导入同花顺持仓"), "snapshot_changed");
+  assert.equal(await run("帮我从同花顺同步当前持仓。"), "snapshot_changed");
+  assert.deepEqual(sources, [null, null, "ths", "ths"]);
+  process.env.MILO_WEB_URL = "https://example.invalid";
+  assert.equal(await run("同步同花顺持仓"), "unavailable");
+  assert.equal(sources.length, 4);
 });

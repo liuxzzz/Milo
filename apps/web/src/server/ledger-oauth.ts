@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, open } from "node:fs/promises";
+import { mkdir, open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,11 +19,44 @@ const nonce = () => randomBytes(32).toString("base64url");
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
 
+function credentialDirectory() {
+  return (
+    process.env.MILO_LEDGER_AUTH_DIR || join(homedir(), ".milo", "ledger-auth")
+  );
+}
+
+// Status reads must not create credentials, acquire a refresh lease or contact
+// the provider. Only an explicit import can establish remote token validity.
+export async function hasLedgerAuthorization() {
+  const filename = join(credentialDirectory(), "credentials.sqlite");
+  try {
+    await stat(filename);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
+  const store = new DatabaseSync(filename, { readOnly: true });
+  try {
+    store.exec("PRAGMA busy_timeout = 3000");
+    return Boolean(
+      store
+        .prepare(`
+        SELECT 1 FROM authorization WHERE id=1 AND length(trim(access))>0
+        AND (expires IS NULL OR expires>? OR length(trim(refresh))>0)
+      `)
+        .get(Date.now())
+    );
+  } finally {
+    store.close();
+  }
+}
+
 // The local user owns one authorization. SQLite atomically claims callbacks
 // and refreshes across Next.js requests and workers; business data lives in PG.
 async function withStore<T>(action: (store: DatabaseSync) => T): Promise<T> {
-  const directory =
-    process.env.MILO_LEDGER_AUTH_DIR || join(homedir(), ".milo", "ledger-auth");
+  const directory = credentialDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const filename = join(directory, "credentials.sqlite");
   const file = await open(filename, "a", 0o600);

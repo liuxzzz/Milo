@@ -1,18 +1,30 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { GET as status } from "../app/api/ledger/status/route";
 import {
   finishLedgerOAuth,
   getLedgerAccessToken,
+  hasLedgerAuthorization,
   startLedgerOAuth,
 } from "./ledger-oauth";
 
 const local = "http://127.0.0.1:3000";
 const official = "https://tzzb.10jqka.com.cn";
+
+test("private ledger status refuses cross-origin reads before accessing storage", async () => {
+  const response = await status(
+    new Request(`${local}/api/ledger/status`, {
+      headers: { origin: "https://outside.invalid" },
+    })
+  );
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+});
 
 test("loopback OAuth binds and consumes the browser state, persists privately and refreshes once", async (context) => {
   const directory = await mkdtemp(join(tmpdir(), "milo-oauth-test-"));
@@ -77,7 +89,10 @@ test("loopback OAuth binds and consumes the browser state, persists privately an
     }
   );
 
+  assert.equal(await hasLedgerAuthorization(), false);
+  assert.deepEqual(await readdir(directory), []);
   assert.equal(await getLedgerAccessToken(), null);
+  assert.equal(await hasLedgerAuthorization(), false);
   // The browser-visible host can differ from Next's internal listen address.
   const connect = new Request("http://localhost:3000/api/ledger/connect", {
     headers: { host: "127.0.0.1:3000" },
@@ -105,6 +120,7 @@ test("loopback OAuth binds and consumes the browser state, persists privately an
     new Request(callback, { headers: { cookie } })
   );
   assert.equal(issued.headers.get("location"), `${local}/?ledger=connected`);
+  assert.equal(await hasLedgerAuthorization(), true);
   assert.equal(await getLedgerAccessToken(), "test-initial-access");
   assert.equal(exchanges, 1);
   const replay = await finishLedgerOAuth(
@@ -118,6 +134,11 @@ test("loopback OAuth binds and consumes the browser state, persists privately an
   const store = new DatabaseSync(dbFile);
   try {
     store.prepare("UPDATE authorization SET expires=?").run(Date.now() - 1000);
+    assert.equal(await hasLedgerAuthorization(), true);
+    assert.equal(refreshes, 0);
+    store.exec("UPDATE authorization SET refresh=NULL");
+    assert.equal(await hasLedgerAuthorization(), false);
+    store.prepare("UPDATE authorization SET refresh=?").run("test-refresh");
   } finally {
     store.close();
   }

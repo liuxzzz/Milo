@@ -14,6 +14,12 @@ export function chatHoldings(
   snapshot: LedgerAccountList,
   selection: Selection
 ) {
+  if (snapshot.source === "csv") {
+    return {
+      status: "local_only",
+      message: "CSV 持仓仅供本机复盘。请切换到「本机复盘」查询。",
+    };
+  }
   const { accounts, importedAt } = snapshot;
   if (!importedAt) {
     return {
