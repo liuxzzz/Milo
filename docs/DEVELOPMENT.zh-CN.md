@@ -1,8 +1,8 @@
 # Milo 基础工程开发说明
 
-更新于 2026-11-19。
+更新于 2026-12-19。
 
-首页对话框支持编辑草稿，也可通过同花顺投资记账本 MCP 导入当前持仓。结果在同一对话中按来源账本展示证券代码、数量、市值、币种以及来源时点。服务端读取授权账本目录以定位持仓，股票和基金接口返回的其他内容在映射时丢弃。持仓导入可独立于 Agent 运行。
+[首页](../README.zh-CN.md#首次使用)只显示配置模型、连接同花顺和持仓对话。原有交易复盘、公告研究和跟踪服务保留独立接口，不进入持仓 Agent 的工具集。下方按日期保留的实测记录对应各自版本。
 
 ## 环境与启动
 
@@ -14,32 +14,33 @@
 本地开发：
 
 ```bash
-cp .env.example .env
+node scripts/setup-local.mjs
 pnpm install
 pnpm infra:up
 pnpm db:migrate
 pnpm dev
 ```
 
-`pnpm dev` 先构建共享包和 Taro H5，再加载根 `.env` 并启动包 watch、Next.js 开发服务器和 Agent 服务。共享包产物使用 ESM + 类型声明；各应用通过 workspace 包导入，避免跨包引用源码路径。
+`pnpm dev` 先构建共享包，再加载根 `.env` 并启动包 watch、Next.js 开发服务器和 Agent 服务。共享包产物使用 ESM + 类型声明；各应用通过 workspace 包导入，避免跨包引用源码路径。
 
 ### Taro 客户端
 
-本地 Web 启动后打开 `/app` 进入「今日投研」。Taro 客户端位于 `apps/client`。H5 产物由 Next.js 同源提供，手机通过原有的 Tailscale Serve 授权访问部署地址的 `/app`，支持添加到主屏幕。聊天、披露、任务和偏好使用现有业务 API，后台跟踪由常驻 Agent 服务执行。修改 Taro 界面后，用 `pnpm --filter @milo/client build:h5` 更新本地 H5。
+桌面和手机共用 Next.js 的 `/`。旧的 `/app`、`/app/index.html` 会重定向到首页，主屏幕入口也指向 `/`。独立的 Taro 客户端位于 `apps/client`，`pnpm --filter @milo/client build:h5` 输出到 `apps/client/dist/h5`，生产 Web 不包含其页面。
 
 `pnpm --filter @milo/client build:weapp` 输出到 `apps/client/dist/weapp`。微信开发者工具可打开 `apps/client` 预览客户端。当前小程序未接入私有工作区的身份验证。iOS、Android 原生包和桌面安装包尚未接入构建。
 
-仅开发持仓功能时可以使用 `pnpm dev:web`，需要 PostgreSQL。仅启动 Agent 可用 `pnpm dev:agent`，但仍需 PostgreSQL。缺少有效数据库配置或数据库不可达时，Agent 启动失败并返回非零退出码。
+仅启动 Web 用 `pnpm dev:web`，完整的首页流程依赖 PostgreSQL 和 Agent。仅启动 Agent 可用 `pnpm dev:agent`，但仍需 PostgreSQL。缺少有效数据库配置或数据库不可达时，Agent 启动失败并返回非零退出码。
 
-从已有迁移的数据库启动完整容器栈：
+完整容器栈通过一次性 migrate 服务迁移新库或已有数据库。升级前请备份数据库并保留已有的配置。
 
 ```bash
+node scripts/setup-local.mjs
 docker compose up --build -d --wait
 pnpm smoke
 docker compose down
 ```
 
-停止服务不会删除数据库 volume。容器端口仅绑定宿主机回环地址，当前配置用于本地开发。容器进程以非 root 用户运行，启用 init 转发信号。Web 与 Agent 分别健康检查；Web 空态界面不依赖 Agent 已就绪。
+停止服务不会删除数据库 volume。容器端口仅绑定宿主机回环地址，当前配置用于本地开发。容器进程以非 root 用户运行，启用 init 转发信号。Web 与 Agent 分别接受健康检查。首页会在 Agent 不可达时提供重试。
 
 本地进程与容器模式默认占用相同端口，切换前停止上一种模式。
 
@@ -49,14 +50,14 @@ docker compose down
 | --- | --- |
 | `apps/client` | Taro 跨端工作区，提供 H5 和微信小程序构建 |
 | `apps/web` | Next.js App Router、带持仓导入和结果展示的 assistant-ui 首页对话、Web liveness、Tailwind v4 与 Magic UI / shadcn 暖纸主题 |
-| `apps/agent-service` | Node HTTP 健康端点、环境校验、启动和信号关闭 |
-| `packages/agent` | Mastra 实例、空 Agents/Workflows/Tools 注册表、PostgresStore 与 worker 生命周期 |
-| `packages/domain` | Zod 健康响应契约、Decimal 接入；无财务规则 |
+| `apps/agent-service` | Node HTTP、服务间认证、本机复盘与云端研究分流、披露检查和进程生命周期 |
+| `packages/agent` | Mastra、复盘流程、可选模型工具、财报研究与 PostgresStore |
+| `packages/domain` | 十进制交易回放、期间归因、持仓对比与试算、披露和复查规则 |
 | `packages/connectors` | 通用 MCP 连接器及独立的同花顺只读持仓客户端 |
-| `packages/db` | Drizzle / pg 连接工厂、业务迁移与持仓快照事务 |
-| `packages/contracts` | 前后端共用的持仓响应结构 |
+| `packages/db` | Drizzle / pg 连接工厂、业务迁移、快照历史、流水版本、委托和对话事务 |
+| `packages/contracts` | CSV 解析和校验、持仓、流水、对话与复盘范围契约 |
 | `skills` | 任务规范的存放约定；无投资 Skill |
-| `evals` | 评测边界说明；无业务评测成绩 |
+| `evals` | 本机 HTTP 回归、公开披露指标评测与隔离的云端对话验收 |
 
 ## 环境变量
 
@@ -64,6 +65,10 @@ docker compose down
 
 | 变量 | 用途 |
 | --- | --- |
+| `MILO_CHAT_TOKEN` | 本机和云端对话都需要的 Web → Agent 共享密钥。首次运行初始化脚本随机生成，已有配置不会被覆盖 |
+| `MILO_OLLAMA_MODEL` | 原生 Agent 可选的本机模型。要求云推理关闭，默认 Compose 不注入此变量 |
+| `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` | 未通过首页保存模型时的备用配置 |
+| `MILO_MODEL_DIR` | 原生 Agent 设置目录，默认 `~/.milo/model`。使用项目外的私有目录。Docker 固定将 `model_settings` 卷挂在 Agent 的 `/home/node/model` |
 | `DATABASE_URL` | 本地 Web、Agent、Drizzle 的 PostgreSQL 连接串 |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | Compose 数据库初始化配置；默认值仅供本地 |
 | `POSTGRES_PORT` | PostgreSQL 宿主机端口；修改后同步调整本地 `DATABASE_URL` |
@@ -77,9 +82,9 @@ Compose 为 Web 和 Agent 注入独立的 `PGHOST`、`PGPORT`、`PGDATABASE`、`
 ## 数据库与迁移
 
 - Mastra PostgresStore 管理 `mastra` schema 的框架运行表。
-- Milo 在 `milo` schema 保存最近一次完整持仓与导入时间。首次导入前应运行仓库内的迁移。
+- Milo 在 `milo` schema 保存业务数据。`0017_portfolio_history` 增加快照来源、历史快照与交易流水。迁移前已有的快照保留并标记为同花顺来源，下次成功替换时进入历史。
 - Drizzle 迁移账本使用 `milo_migrations`，不会接管 Mastra 表。
-- 运行 `pnpm db:migrate` 会创建账户持仓表与同步记录表。
+- 原生运行 Web 和 Agent 前执行 `pnpm db:migrate` 应用所有待执行迁移。
 
 ```bash
 pnpm db:generate   # 定义业务表后生成待审查迁移
@@ -88,6 +93,31 @@ pnpm db:studio     # 本地数据库查看工具
 ```
 
 业务迁移由开发/发布步骤显式执行，不在 Web 请求中自动运行。不得让 Drizzle 从整个数据库自动生成并修改 Mastra 运行表。
+
+## 首页持仓问答
+
+| 同源 Web 接口 | 行为 |
+| --- | --- |
+| `GET /api/model` | 返回 `configured`、`model`、`models`，不含密钥，不访问 DeepSeek |
+| `POST /api/model` | 接收 `{apiKey}`，或使用 `{}` 以当前密钥刷新列表。Agent 从 `https://api.deepseek.com/models` 读取可选模型，此步不写磁盘 |
+| `PUT /api/model` | 接收 `{model, apiKey?}`。重新核对模型列表，原子保存到 `deepseek.json` 并启用新实例，已有请求沿用原实例 |
+| `GET /api/ledger/status` | 读取本机授权状态、快照来源、导入时间和持仓数，不联网，不包含账户明细。已保存的凭据或刷新令牌仍可能失效 |
+| `GET /api/ledger/connect` | 主机浏览器跳转同花顺，只申请 `tools.read`。授权回调使用 PKCE 与 HttpOnly Cookie 验证，返回首页 |
+| `POST /api/ledger/import?auto=1` | 首次授权完成或已有授权且无快照时触发。不会覆盖 CSV。明确同意替换后才调用无 `auto` 参数的版本 |
+| `POST /api/conversations/[id]/messages` | `holdingsOnly: true` 只复用持仓对话上下文。Agent 每轮读取一份固定的同花顺快照，工具只提供 `read_holdings`，详情每页最多 8 条 |
+
+模型设置写操作仅允许主机同源请求，Web 使用 `MILO_CHAT_TOKEN` 访问 Agent 的 `/model` 与 `/chat`。Agent 校验所有者和 POSIX 权限，目录默认 `0700`、文件 `0600`。本机设置以明文保存，请保护主机和备份。更换密钥后如已撤换旧密钥，请同时清理旧的环境变量。持仓问答将问题、近期持仓上下文与必要的工具结果发给 DeepSeek，工具以序号代替账户名称和 ID。金额、占比及集中度在本机按币种计算。收到不完整的明细时不能将未核实的数据当作总资产或投资收益。
+
+## 本机复盘接口
+
+| 同源 Web 接口 | 行为 |
+| --- | --- |
+| `GET /api/ledger/accounts`、`POST /api/ledger/csv` | 读取快照。独立客户端预览 CSV，确认后提交 `csv`、`expectedImportedAt` 和 `confirm: true`，服务端重新解析 |
+| `GET /api/trades`、`POST /api/trades` | 读取当前流水。提交 `csv`、`expectedRevision`、`confirm`。预览为 false，确认后才会替换。卖出超量或重复估值会被拒绝 |
+| `DELETE /api/trades` | 提交 `expectedRevision` 和 `confirm: true`。清空后仍有新版本，旧请求不能恢复已清空的流水 |
+| `POST /api/conversations/[id]/messages` | 本机模式提交 `local: true`。Web 从该会话加载上次本机范围，Agent 重新取数。云端模式排除本机轮次 |
+
+读取接口限制机主访问，拒绝跨站来源。并发导入遇到版本冲突时返回 409，需要重新读取并预览。相同记录重试不会重复写入。详见[本机 HTTP 验收](../evals/README.md#local-portfolio-review)。
 
 ## 健康检查与生命周期
 
@@ -99,7 +129,7 @@ pnpm db:studio     # 本地数据库查看工具
 
 响应字段为 `service`、`status` 和 ISO 时间 `timestamp`。Agent ready 返回 `ok` 或 `unavailable`；不返回连接串和供应商错误详情。
 
-常驻服务启动时检查 PostgreSQL 并调用 Mastra `startWorkers()`，退出时停止接收 HTTP、关闭 runtime、存储和连接池。空工作流注册表不会发起投资任务或调用模型。刷新续读、等待确认、强杀后业务恢复和幂等发布尚无业务实现，不能依据健康端点宣称已验收。
+常驻服务启动时检查 PostgreSQL 并调用 Mastra `startWorkers()`，退出时停止接收 HTTP、关闭 runtime、存储和连接池。服务就绪只表明运行时和存储可用。真实授权、模型调用、强杀后恢复和幂等发布均需按对应场景独立验证。
 
 ## 代码规范与验证
 
@@ -119,7 +149,7 @@ pnpm smoke
 
 基础测试不调用付费模型或真实账本。后续必须单独完成 ADR-001 的三项业务验收：真实 MCP、暂停后重启确认、强杀恢复且不重复发布。
 
-## 本次基础验证记录
+## 历史验证记录
 
 2026-11-16，使用隔离的 Node.js 24.22.3 / pnpm 10.34.9 工具链完成，未修改系统默认 Node：
 
@@ -144,9 +174,9 @@ pnpm smoke
 
 ## 当前持仓导入
 
-打开本机首页，在对话框中点击「导入当前持仓」。首次使用需要在同花顺浏览器授权页允许只读访问，回到同一标签页后继续导入。服务端先调用 `promptAccountSelection`，再按账本类型调用 `queryStockPosition` 或 `queryFundAccount`。前端读取 `GET /api/ledger/accounts`，手动导入使用 `POST /api/ledger/import`。重新打开页面只读取本地结果。
+在主机首页保存模型后点击「连接同花顺」。授权回到同一标签页后自动同步。服务端先调用 `promptAccountSelection`，再按账本类型调用 `queryStockPosition` 或 `queryFundAccount`。已有快照时重新打开只读本机，点击输入框中的持仓数更新。
 
-持仓按账本分组保存，明确为零的持仓数量会被过滤。未知金额、时点和币种保留为空。所有来源账本读取完整后，用一笔数据库事务发布快照。上游错误或不完整时保留上次成功结果；并发同步按开始时间决定最新结果。
+持仓按账本分组保存，明确为零的持仓数量会被过滤。未知金额、时点和币种保留为空。所有来源账本读取完整后，用一笔数据库事务发布快照。上游错误或不完整时保留上次成功结果；并发同步在发布时校验快照版本，冲突返回 409。
 
 主机 Web 绑定回环地址。手机使用仓库首页说明的私网 HTTPS 所有者身份访问；首次账本授权仍在电脑上完成。OAuth 凭据由服务端保存在 `~/.milo/ledger-auth` 或 `MILO_LEDGER_AUTH_DIR` 指定的私有目录，容器使用 `ledger_auth` 数据卷。自动化测试可以在服务端设置 `MILO_LEDGER_ACCESS_TOKEN`。若需撤销访问，可以在同花顺「AI 连接」页管理授权。[同花顺投资记账本](https://tzzb.10jqka.com.cn/pc/index.html#/mcpConnect)
 
@@ -196,3 +226,18 @@ pnpm smoke
 在隔离 PostgreSQL 17 上将公告目录固定到二季度，让旧版常驻服务读取官网 PDF 并保存结果。通过 Web 留下复查问题后，换用新版服务并恢复跟踪。常驻服务通过实时官网目录收录了三季度公告，本机 Ollama 参与指标选取。新公告的主结果和复查结果都能追溯到第 4 页，仍关联原先的本人理由和二季度判断；存量二季报摘要逐字保持一致。这个演练使用合成私人记录。完整 `pnpm verify` 通过 68 项测试，零跳过，隔离服务的四项 smoke 检查通过。
 
 在 360px 的 ego lite 视口中，用键盘从委托主结果和后续复查分别打开“公告第 4 页”，两次新标签的 PDF 查看器都定位到第 4 页（共 13 页）。历史结果中已有的页码也能打开。用户自己的备注按原文显示。用“毛利率为什么下降？”重查实际三季报时，研究结果按披露的两个数字指出毛利率环比上升。
+
+## 2026-12-19 本机投资复盘验收
+
+在独立 PostgreSQL 17 环境从 0016 升级至 0017 并重复迁移。先前的模拟同花顺快照仍可读取，替换为 CSV 后原快照进入历史。相同请求可重试，过期版本不能覆盖新记录。未指明同花顺时，研究工具无法用同步替换 CSV。
+
+原生 Web 和常驻 Agent 在未配置云端模型的隔离环境通过 6 项 smoke。[HTTP 回归](../evals/local-review/run.mjs)完成 17 轮问答，验证单笔成本、备注、继续持有试算、缺估值、账户与币种、并发替换、清空后旧请求冲突和历史图表回读。Docker Compose 也从空数据卷完成迁移和启动。浏览器验收使用 ego lite 和合成数据，覆盖首页导入、刷新后追问与窄屏图表。
+
+本轮未读取个人账户、未登录竞品，未联调真实同花顺 OAuth、DeepSeek 或 Ollama。浏览器手机视口与小程序构建不代表实体设备试用。
+
+
+## 同花顺持仓单会话验收 · 2026-12-19
+
+使用独立 PostgreSQL、生产版 Next.js、常驻 Agent 及 MCP SDK。验收时用模拟响应代替同花顺授权服务器、MCP 端点和 DeepSeek，在本机验证 PKCE 回调，浏览器从回调结果页继续自动同步。两个虚构账户的三项市值为 12,000、5,000 和 3,000 元。汇总与追问能核对 20,000 元及三项明细。询问收益率时说明缺少成交与现金流水。
+
+ego lite 检查了桌面与 390px 视口、无效密钥、模型选择和切换、回调参数清理、空仓、同步中断、重新连接、刷新恢复草稿及对话。浏览器存储中未出现模拟密钥。同步不完整时仍可读取旧持仓。独立接口回归覆盖已有 CSV 快照保护。未用真实个人账户或付费模型完成新流程。

@@ -2,60 +2,57 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-> An open-source personal investment agent for long-term shareholders.
+Milo is an open-source personal investment assistant. Connect Tonghuashun’s investment ledger, keep a snapshot of your positions on your computer and ask follow-up questions in one chat.
 
-Use **新建委托** to record why you own a business and what to check when it reports. Flag year-over-year declines in revenue, gross margin, or operating cash flow. Open **长期跟踪** to compare the original thesis with the source documents, record your judgment, and set a follow-up. This workflow runs on your host without a brokerage account or cloud model. Existing source installations should run `pnpm db:migrate` for migration 0016 before starting the services.
+[Data and privacy](#data-and-privacy) · [Product research and open-source references (Chinese)](docs/INVESTMENT-SPRITE-REFERENCES.zh-CN.md) · [AGPL-3.0](LICENSE)
 
-[Phase 1 research and design (Chinese)](docs/MILO-PHASE-1.zh-CN.md) · [Desktop review](docs/media/phase-1-review.png) · [Mobile reading](docs/media/phase-1-mobile.png)
+## Quick start
 
-Start a conversation for each investment question or company. Pick it up later from the research sidebar. Ask which stocks are in your last imported portfolio, or how SMIC's quarterly operating cash flow changed year over year. Follow up with “Which page shows last year's number?” Milo can consult local records and company filings as the conversation requires.
-
-## Start chatting
-
-For a new installation, copy `.env.example` to `.env` in the repository root. Set your `DEEPSEEK_API_KEY`. Run `openssl rand -hex 32` and enter the output as `MILO_CHAT_TOKEN` in that same file so the Web and Agent services can authenticate each other. Chat defaults to `deepseek-flash`. Start Docker and run:
+Install Node.js 24.22.3 and start Docker with Compose. Run these commands in the repository root.
 
 ```sh
+node scripts/setup-local.mjs
 docker compose up --build -d --wait
 ```
 
 [Open Milo on this computer](http://localhost:3000) · [Connect a phone](#on-your-phone)
 
-- **Personal records.** Ask about holdings, investment principles, company theses, mandates or recently collected filings. Choose **导入持仓快照** in the top-right corner of the workspace, then **导入当前持仓**. On first use, authorize read-only access to your Tonghuashun ledger on the host computer. The import resumes when you return and shows the account count, position count and import time.
-- **Public filings.** Name the company, measure and comparison period. SMIC quarterly releases are available by default. US SEC filings require `SEC_USER_AGENT` with the application name and a reachable contact address.
-- **Recurring research.** Ask “Track SMIC operating cash flow year over year every week.” Later, ask what new disclosures your mandates have collected. Keep the host running for background checks.
+The setup script creates a local `.env` from `.env.example` and generates a random database password and a separate `MILO_CHAT_TOKEN` to authenticate requests between Web and Agent. It leaves an existing `.env` untouched. If the token is missing, run `openssl rand -hex 32` and set `MILO_CHAT_TOKEN` to the output before starting the stack. Keep `.env` private and out of Git.
 
-**Data handling.** The database and API credentials stay on the host. The conversation context and tool results needed to answer a question are sent to the official DeepSeek API. These can include positions, amounts and investment preferences when requested. PostgreSQL on your host stores each conversation. Desktop and authorized mobile browsers can reopen the same history. Only the selected conversation supplies the transcript for a reply. Unsent drafts stay in their browser tab.
+## Your first conversation
 
-The public [v0.1.0 trial archive](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) contains the earlier interface. Use the current source build for DeepSeek chat.
+1. On the host computer, enter a [DeepSeek API key](https://platform.deepseek.com/api_keys) and click **继续**. Milo checks the key with DeepSeek and lists the models available to it.
+2. Pick a model and click **开始对话**. To change the key or the model later, select the model name in the composer.
+3. Click **连接同花顺** and grant read-only access on Tonghuashun. Milo imports your current stock and fund holdings when you return. An existing grant with no local snapshot also starts an import.
+4. Ask “What stocks and funds do I hold?”, “How concentrated are the largest three positions in each currency?” or “What about just the second account?”.
 
-## Try a research workflow from the terminal
+Milo reopens your conversation and reads the local snapshot. Click the position count to refresh it. An incomplete refresh leaves your last successful snapshot intact. The connector currently reads accounts and positions. Historical fills, actual cost, cash flows and live quotes are unavailable in this chat. Milo cannot place orders.
 
-With the development dependencies installed, these examples run without a ledger account, database or model.
+## Data and privacy
 
-| Command | Input and output |
-| --- | --- |
-| `pnpm demo:follow-up` | Downloads two historical SMIC releases. Replays a gross-margin mandate, an example investor decision, and a follow-up about utilization using the next release. |
-| `pnpm demo:smic` | Reads SMIC’s latest release online. The default question compares gross margin and utilization with the prior quarter. Run `pnpm demo:smic "How did operating cash flow change year over year?"` to try the year-over-year comparison. |
-| `pnpm demo:filing` | Replays figures transcribed from TSMC’s 2025 Form 20-F. After dependencies are installed, the replay runs offline. Note 13, page F-35, reports a year-over-year inventory increase of NT$240.7 million, about 0.08%. [TSMC 2025 Form 20-F](https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm) |
+- Your computer stores the portfolio, conversation, OAuth grant and model settings. Docker uses the `postgres_data`, `ledger_auth` and `model_settings` volumes. The native Agent defaults to `~/.milo/model/deepseek.json`, a plaintext file with mode `0600`. Protect the host and backups.
+- Tonghuashun handles authorization and supplies the holdings over MCP. Revoking access on [its AI connections page](https://tzzb.10jqka.com.cn/pc/index.html#/mcpConnect) leaves your local snapshot in place.
+- DeepSeek receives authenticated requests for model discovery and verification. For an answer it can receive your question, recent holdings turns, and tool results including instrument names, symbols, quantities, market values, currencies, weights and timestamps. The tool identifies accounts by number. Portfolio calculations run locally. Keep credentials and personal identifiers out of questions.
 
-To test an investment thesis, save “Did higher utilization drive the improvement in gross margin?” as a SMIC mandate, or run `pnpm demo:smic "Did higher utilization drive the improvement in gross margin?"`. In Q3 2026, SMIC attributed its quarter-over-quarter margin increase to higher utilization and a change in product mix. Utilization also rose in Q2, when the company attributed its margin increase to higher average selling prices and product mix. Open a cited page link in the conversation to check the original release. The live command reads the latest available quarter. Previously saved findings retain their original text. [Q3, page 4](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=4) · [Q2, page 4](https://smic.cdn.shwebspace.com/uploads/6a7d7c4f/ER_EN.pdf#page=4)
+Before upgrading, back up the local database. Compose runs migrations automatically. Existing records remain in the database and the holdings chat has its own history. Replacing a CSV snapshot requires confirmation. Existing `DEEPSEEK_API_KEY` and `DEEPSEEK_MODEL` values are used until a model is saved in the UI. The public [v0.1.0 archive](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) has an older interface.
 
 ## Architecture
 
-Next.js and assistant-ui serve the research workspace on desktop and mobile. The Web server authenticates the owner and calls the persistent Node.js Agent service. Mastra runs the DeepSeek tool loop. PostgreSQL stores holdings, owner preferences, mandates and filing evidence. Financial workflows validate periods, calculate changes and cite the source. An optional local Ollama model can still select evidence in background filing workflows. [Architecture decision](docs/ADR-001-MASTRA.zh-CN.md) · [Web components](apps/web/README.md)
+Next.js and assistant-ui serve a single responsive conversation. Web manages authorization, MCP import and PostgreSQL persistence. It authenticates calls to the persistent Mastra Agent service. Each answer can use one read-only holdings tool against one consistent snapshot. [Architecture](docs/ADR-001-MASTRA.zh-CN.md) · [Web components](apps/web/README.md) · [Development notes](docs/DEVELOPMENT.zh-CN.md)
 
 ## Local development
 
 Use **Node.js 24.22.3** (`.node-version`), **pnpm 10.34.9** (`packageManager`), and a running Docker engine.
 
 ```bash
+node scripts/setup-local.mjs
 pnpm install
 pnpm infra:up
 pnpm db:migrate
 pnpm dev
 ```
 
-Configure the host’s `.env` as described under “Start chatting”. The Agent service listens on `127.0.0.1:4111`. [Open Milo](http://localhost:3000)
+The Agent service listens on `127.0.0.1:4111`. [Open Milo](http://localhost:3000)
 
 Local development and the Docker installation above use the same default ports. Run one mode at a time.
 
@@ -70,7 +67,7 @@ Install Tailscale on the host and phone, sign in with the same account, and conn
 
 In the host’s local `.env`, set `MILO_MOBILE_ORIGIN` to the HTTPS origin printed by Serve, for example `https://your-host.your-tailnet.ts.net:8443`, without a trailing slash. Set `MILO_MOBILE_OWNER` to your Tailscale login. For a source build, run `docker compose up -d web` in the repository root to apply the settings. For the trial archive, run its `./Start-Milo.command` again. For a native install, restart the Web process.
 
-Open that HTTPS address on the connected phone and add it to the home screen. Keep the Web listener on loopback. The host must be online to read or update mandates. To import holdings, authorize the ledger on the host first. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+Open that HTTPS address on the connected phone and add it to the home screen. Keep the Web listener on loopback. Configure your model and authorize the ledger on the host first. Keep the host online for mobile chat. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 
 ## Build the Apple Silicon trial archive
 
@@ -96,20 +93,7 @@ pnpm verify        # Lint, build, typecheck, and foundation tests
 pnpm smoke         # Probe an already running local stack
 ```
 
-See the [development guide (简体中文)](docs/DEVELOPMENT.zh-CN.md) for environment variables, package boundaries, database migrations, and validation limits.
-
-Tell us about a public company and one question you tried. Include the filing page if the result missed something. Please keep account details on your own device. [Share workflow feedback](https://github.com/liuxzzz/Milo/issues/new?template=investment-workflow.yml)
-
-The optional local-model evaluation measures whether the model actually used the evidence tool for six financial questions and left an unsupported topic uncited. [Run the seven public examples](evals/README.md)
-
-If this workflow is useful to you, give Milo a star to help other investors find it. [Milo on GitHub](https://github.com/liuxzzz/Milo)
-
-## Planning
-
-- [Standing investment mandates and product design (简体中文)](docs/MILO-PERSONAL-AGENT.zh-CN.md)
-- [V1.0 eight-week plan (简体中文)](docs/MILO-V1-PLAN.zh-CN.md)
-- [Product and open-source research (简体中文)](docs/COMPETITORS.zh-CN.md)
-- [Architecture decision: Mastra (简体中文)](docs/ADR-001-MASTRA.zh-CN.md)
+See the [development guide (Chinese)](docs/DEVELOPMENT.zh-CN.md) for service configuration, migrations and verification limits. Earlier [local portfolio review](docs/LOCAL-REVIEW.zh-CN.md) and [investment mandate](docs/MILO-PERSONAL-AGENT.zh-CN.md) code and [evaluations](evals/README.md) remain available for developers. The homepage focuses exclusively on Tonghuashun holdings.
 
 ## License
 

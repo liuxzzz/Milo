@@ -1,3 +1,17 @@
+# Local portfolio review
+
+Use a **fresh, disposable** Compose project with its own volumes, unused loopback ports and a new `MILO_CHAT_TOKEN`. No provider key is needed. The following example assumes a fresh checkout initialized with `node scripts/setup-local.mjs`. Choose a new project name for each run.
+
+```sh
+export PORT=3377 AGENT_PORT=4177 POSTGRES_PORT=55377
+docker compose -p milo-review-test up --build -d --wait
+node scripts/smoke.mjs
+node evals/local-review/run.mjs --isolated http://127.0.0.1:3377
+docker compose -p milo-review-test down
+```
+
+The [HTTP scenario](local-review/run.mjs) refuses an existing portfolio or journal. It previews and imports synthetic trades, checks cost and hold scenarios, concurrent replacement, incomplete valuations, per-currency results, two holdings snapshots and an allocation simulation. After clearing the journal, it retries the original upload and checks for a conflict. It reads back the conversation and keeps synthetic holdings and messages in the disposable volumes. Remove only your test volumes when done. Never target a personal workspace.
+
 # Financial evidence selection
 
 Run `pnpm eval:selection` from the repository root after installing the development dependencies. Start a local Ollama daemon with cloud inference disabled and install `qwen2.5:1.5b`. The command uses that model by default. Set `MILO_TEST_OLLAMA_MODEL` to compare another installed model.

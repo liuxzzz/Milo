@@ -1,8 +1,10 @@
 # Milo Web 组件
 
-首页提供研究对话列表、当前对话和新对话入口。用户通过 assistant-ui 输入框查询数据、发起跟踪、继续追问。浏览器将提问、消息编号和上一条消息编号提交给同源 `POST /api/conversations/[id]/messages`。Web 校验机主身份，从本机数据库取出该对话的近期上下文，再调用常驻 Agent 服务。DeepSeek API 密钥只配置在 Agent 侧。
+首页只显示当前步骤。先用 shadcn/ui 的 Input、Select 和 Button 验证 DeepSeek API Key 并选模型。模型名可以打开 Dialog，复用同一表单。页面通过同源 `/api/model` 连接常驻 Agent，读取设置时只返回可用模型与当前选择。密钥不会写入浏览器存储。
 
-手机与桌面使用同一套响应式组件。对话历史保存在本机 PostgreSQL。已打开的旧版标签页首次加载新版时会迁入可读取的历史。未发送的草稿按对话保存在标签页内。首次同花顺授权仍需在主机上打开对话中的授权链接，授权完成后会回到首页。
+`use-ledger.ts` 负责一次性处理授权结果和自动导入。授权回调回到首页后，只读同步同花顺持仓到主机。已同步的用户直接进入 assistant-ui 单会话。桌面和手机共用同一页面，首次授权和密钥设置限主机操作。
+
+浏览器向 `POST /api/conversations/[id]/messages` 发送 `id`、`question`、`after` 和 `holdingsOnly: true`。Web 按机主身份校验请求和历史版本。仅持仓问答的近期上下文会随本轮问题发送。账户序号及所需持仓数据会传给 DeepSeek。对话保存在主机 PostgreSQL，未发送的提问按标签页暂存。详见[开发说明](../../docs/DEVELOPMENT.zh-CN.md)。
 
 ## 目录与主题
 
