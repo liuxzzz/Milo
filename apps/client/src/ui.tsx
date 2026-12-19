@@ -20,12 +20,14 @@ interface ControlProps {
   children: ReactNode;
   disabled?: boolean;
   onClick: () => void;
+  pressed?: boolean;
 }
 
 export function ClientButton({
   children,
   className,
   current = false,
+  pressed,
   disabled = false,
   onClick,
 }: ControlProps & { className: string; current?: boolean }) {
@@ -33,6 +35,7 @@ export function ClientButton({
     return (
       <button
         aria-current={current ? "page" : undefined}
+        aria-pressed={pressed}
         className={className}
         disabled={disabled}
         onClick={onClick}
@@ -45,7 +48,7 @@ export function ClientButton({
 
   return (
     <Button
-      ariaSelected={current}
+      ariaSelected={pressed ?? current}
       className={className}
       disabled={disabled}
       onClick={onClick}

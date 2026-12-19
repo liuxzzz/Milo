@@ -12,9 +12,10 @@ export function Capabilities({ onTrack }: { onTrack: () => void }) {
         能力
       </Text>
       <View className="card stack">
-        <Text className="card-title">持仓账本</Text>
+        <Text className="card-title">持仓与交易流水</Text>
         <Text className="muted">
-          从同花顺只读导入持仓，供对话和个人研究使用。
+          在首页的「导入持仓快照」中选择同花顺只读同步或 CSV
+          文件。在「交易流水」中导入成交 CSV 后，就可以用本机复盘核对盈亏。
         </Text>
         {accounts.error && (
           <Failure message={accounts.error} retry={accounts.reload} />
@@ -25,12 +26,15 @@ export function Capabilities({ onTrack }: { onTrack: () => void }) {
         {accounts.data && (
           <Text className="body">
             {accounts.data.importedAt
-              ? `已导入 ${accounts.data.accounts.length} 个账本 · ${timestamp(accounts.data.importedAt)}`
+              ? `${accounts.data.source === "csv" ? "CSV" : "同花顺"} · 已导入 ${accounts.data.accounts.length} 个账户 · ${timestamp(accounts.data.importedAt)}`
               : "尚未导入持仓"}
           </Text>
         )}
         <View className="actions">
-          <Action onClick={() => openWebPage("/")}>打开持仓导入 ↗</Action>
+          <Action onClick={() => openWebPage("/")}>打开首页导入 ↗</Action>
+          <Action disabled={accounts.loading} onClick={accounts.reload}>
+            刷新快照
+          </Action>
         </View>
       </View>
       <View className="card stack">

@@ -387,8 +387,84 @@ body {
   margin-bottom: 6px;
 }
 
+.review-emphasis {
+  font-weight: 700;
+}
+
+.review-code,
+.review-value {
+  font-family: "Geist Mono", "SFMono-Regular", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.review-code {
+  padding: 1px 3px;
+  font-size: 0.92em;
+  background: var(--soft);
+  border-radius: 4px;
+}
+
+.review-chart {
+  padding-top: 14px;
+  margin-top: 18px;
+  font-size: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.review-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-value {
+  max-width: 48%;
+  text-align: right;
+}
+
+.review-track {
+  position: relative;
+  height: 8px;
+  background: var(--soft);
+  border-radius: 2px;
+}
+
+.review-zero {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 1px;
+  height: 12px;
+  background: var(--muted);
+}
+
+.review-bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.review-bar.loss {
+  background: #a85616;
+}
+
 .composer .textarea {
   height: 82px;
+}
+
+/* H5 renders a native field inside the padded Taro component. */
+.composer .textarea .taro-textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  font: inherit;
+  color: inherit;
+  background: transparent;
 }
 
 .shell :focus-visible {

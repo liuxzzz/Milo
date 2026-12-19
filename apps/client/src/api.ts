@@ -172,14 +172,15 @@ export const api = {
     conversationId: string,
     id: string,
     question: string,
-    after: string | null
+    after: string | null,
+    local: boolean
   ) {
     return request(
       `/api/conversations/${conversationId}/messages`,
       conversationReplySchema,
       {
         method: "POST",
-        data: { id, question, after },
+        data: { id, question, after, ...(local ? { local: true } : {}) },
       }
     );
   },
