@@ -65,15 +65,22 @@ PORTS = {
 }
 GUIDE = """# Milo 本地试用包 · Apple Silicon
 
-启动 Docker Desktop（Compose 2.24.4 及以上），解压整个目录，双击 `Start-Milo.command`，或在该目录的终端运行：
+启动 Docker Desktop（Compose 2.24.4 及以上），解压整个目录。首次启动前，在解压目录打开终端，运行以下命令生成 Web 和 Agent 之间的连接密钥。已有 `.env` 时请保留原文件，确认其中设置了 `MILO_CHAT_TOKEN`。
 
 ```sh
-./Start-Milo.command
+(
+  set -eC
+  umask 077
+  token=$(openssl rand -hex 32)
+  printf 'MILO_CHAT_TOKEN=%s\\n' "$token" > .env
+)
 ```
 
-服务就绪后打开 http://localhost:3330 。默认使用独立的 `milo-trial` 项目。Web、Agent 和 PostgreSQL 分别监听本机端口 3330、4412 和 55432。数据库和账本授权保存在试用项目的命名数据卷中。启动使用包内镜像。试用中芯国际委托时需联网读取公开披露。源码、AGPL 许可证和产品说明随包提供。
+双击 `Start-Milo.command` 或在该目录的终端运行 `./Start-Milo.command`。服务就绪后打开 http://localhost:3330 。默认使用独立的 `milo-trial` 项目。Web、Agent 和 PostgreSQL 分别监听本机端口 3330、4412 和 55432。启动使用包内镜像。首次设置模型和同步持仓需要联网。源码、AGPL 许可证和产品说明随包提供。
 
-聊天使用 DeepSeek。首次启动前，在解压目录创建 .env，填写自己的 DEEPSEEK_API_KEY。运行 openssl rand -hex 32，把输出填入同一文件的 MILO_CHAT_TOKEN。DeepSeek 接收当前对话和回答所需的工具结果。密钥供自己的主机使用，分发试用包时请保留包内原有示例配置。
+在主机上填入自己的 DeepSeek API Key，点击「继续」获取可用模型，选中模型后点击「开始对话」。之后可点击当前模型名称切换模型或更换密钥，保存后下次提问立即生效。在对话框中点击「连接同花顺」，授权后自动将当前持仓只读同步到本机。验证和保存时，Agent 向 DeepSeek 官方模型列表接口核验密钥。提问时，DeepSeek 会收到近期持仓问答与所需的持仓数据。
+
+数据库、账本授权和模型设置分别保存在试用项目的独立数据卷中。密钥保存在仅由 Agent 挂载的 `model_settings` 卷内，文件为 `/home/node/model/deepseek.json`，仅容器内的文件所有者有读写权限。未在界面保存过设置时，仍可在 `.env` 中使用 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_MODEL`。请勿分享 `.env` 或私人数据卷。
 
 双击 `Stop-Milo.command` 或在终端运行 `./Stop-Milo.command` 可停止试用并保留数据。下次启动会在相同项目中使用原有数据卷。
 
@@ -141,7 +148,10 @@ def source_files(repo, rev):
                 n == ".env"
                 or n.startswith(".env.")
                 and n != ".env.example"
-                or n in (".git", "node_modules", ".next", ".milo", "ledger-auth", "postgres_data")
+                or n in (
+                    ".git", "node_modules", ".next", ".milo", "ledger-auth",
+                    "postgres_data", "model_settings", "deepseek.json",
+                )
                 for n in parts
             ),
             "Private/runtime path in source: " + path,
@@ -179,6 +189,8 @@ def validate_config(config, role, commit):
         ),
         "Image carries nonempty operator configuration: " + role,
     )
+    if role == "agent":
+        require(config.get("User") == "node", "The agent image must run as node.")
     if role == "postgres":
         require(env.get("PG_MAJOR") == "17", "Expected PostgreSQL 17.")
     else:
@@ -423,6 +435,20 @@ def compose_check(root, images):
                     for volume, spec in merged["volumes"].items()
                 ),
                 "Trial volume name mismatch.",
+            )
+            # The trial inherits the model volume from compose.yaml. The Web
+            # service may proxy requests but must not mount the credentials.
+            mounts = [
+                (name, volume.get("target"))
+                for name, service in merged["services"].items()
+                for volume in service.get("volumes", [])
+                if volume.get("source") == "model_settings"
+            ]
+            require(
+                mounts == [("agent-service", "/home/node/model")]
+                and merged["services"]["agent-service"]["environment"].get("MILO_MODEL_DIR")
+                == "/home/node/model",
+                "Model settings require a private Agent volume.",
             )
             require(base == merged, "Trial configuration changed unrelated Compose settings.")
 
