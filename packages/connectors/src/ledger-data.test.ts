@@ -120,6 +120,30 @@ test("empty remote directory and explicit empty holdings are legitimate complete
   assert.deepEqual(result[0]?.holdings, []);
 });
 
+function readMixedAccounts(funds: unknown) {
+  return readLedgerSnapshot((name) => {
+    if (name === "promptAccountSelection") {
+      return Promise.resolve({
+        ...stockDirectory,
+        fund_id: [{ id: "F", name: "测试基金" }],
+      });
+    }
+    if (name === "queryStockPosition") {
+      return Promise.resolve({
+        holdings: [{ stockCode: "000001", holdQuantity: "2" }],
+      });
+    }
+    return Promise.resolve({ account: { totalAsset: 0 }, funds });
+  });
+}
+
+test("an empty fund table without columns preserves the stock holdings and fund account", async () => {
+  const result = await readMixedAccounts({ columns: [], rows: [] });
+  assert.equal(result[0]?.holdings[0]?.symbol, "000001");
+  assert.equal(result[1]?.externalId, "fund:F");
+  assert.deepEqual(result[1]?.holdings, []);
+});
+
 test("missing source values remain unknown while zero value is distinct from absent quantity", async () => {
   const result = await readLedgerSnapshot((name) =>
     Promise.resolve(
@@ -184,20 +208,17 @@ test("malformed, incomplete and paginated responses abort the entire read", asyn
       )
     )
   );
-  const two = { ...stockDirectory, fund_id: [{ id: "F", name: "测试基金" }] };
-  const asset = { stockCode: "000001", holdQuantity: "2" };
-  await assert.rejects(
-    readLedgerSnapshot((name) => {
-      if (name === "promptAccountSelection") {
-        return Promise.resolve(two);
-      }
-      if (name === "queryStockPosition") {
-        return Promise.resolve({ holdings: [asset] });
-      }
-      return Promise.resolve({
-        funds: { columns: ["fundcode", "fundvalue"], rows: [["000003"]] },
-      });
-    }),
-    incomplete
+  const badFunds = [
+    { columns: ["fundcode", "fundvalue"], rows: [["000003"]] },
+    { columns: [], rows: [["000003"]] },
+    { columns: [], rows: [], hasMore: true },
+    { columns: ["fundvalue"], rows: [] },
+    { rows: [] },
+    { columns: [] },
+  ];
+  await Promise.all(
+    badFunds.map((funds) =>
+      assert.rejects(readMixedAccounts(funds), incomplete)
+    )
   );
 });

@@ -135,8 +135,14 @@ function fundRows(raw: unknown): Record<string, unknown>[] {
   }
   const table = complete(raw);
   const { columns, rows } = table;
+  if (!(Array.isArray(columns) && Array.isArray(rows))) {
+    return invalid();
+  }
+  // 同花顺 omits even the fund code column for an empty account.
+  if (columns.length === 0 && rows.length === 0) {
+    return [];
+  }
   if (
-    !(Array.isArray(columns) && Array.isArray(rows)) ||
     columns.some((key) => typeof key !== "string" || !key) ||
     new Set(columns).size !== columns.length ||
     !(columns.includes("fundcode") || columns.includes("fundCode"))
