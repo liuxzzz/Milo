@@ -207,7 +207,7 @@ export async function reviewThsTrend(
   q: string
 ): Promise<ChatResponse | undefined> {
   const { prior, today } = turn;
-  const parsed = parseTrendDates(q, today);
+  const parsed = parseTrendDates(q, today, turn.dateLikeNames);
   if (typeof parsed === "string") {
     return { text: parsed, review: prior };
   }
@@ -230,8 +230,8 @@ export async function reviewThsTrend(
   }
   if (
     monthlyRequest.test(q) ||
-    parseComparisonDates(q, today) ||
-    parseThsPeriod(q, today)
+    parseComparisonDates(q, today, undefined, turn.dateLikeNames) ||
+    parseThsPeriod(q, today, turn.dateLikeNames)
   ) {
     if (trendRef.test(q) || ordinal.test(q)) {
       return { text: staleRef, review: last };

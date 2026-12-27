@@ -30,7 +30,12 @@ const stock = {
   cash: null,
   daily: [],
   profit: null,
-  transactions: [buy, buy, { ...buy, symbol: "000013", name: "远山股份" }],
+  transactions: [
+    buy,
+    buy,
+    { ...buy, symbol: "000013", name: "远山股份" },
+    { ...buy, symbol: "000014", name: "南山一年持有A" },
+  ],
   cleared: [],
 };
 const fund = {
@@ -42,7 +47,7 @@ const fund = {
   transactions: [
     {
       ...buy,
-      name: "演示基金",
+      name: "明月基金",
       symbol: "000022",
       operation: "申购",
       fee: null,
@@ -125,4 +130,67 @@ test("an explicit account and security can replace a monthly asset filter", asyn
   assert.ok(detail.review?.kind === "ths");
   assert.deepEqual(detail.review.choices, ["#1-3"]);
   assert.ok(detail.text.includes("仅单笔可见"));
+});
+
+test("a full security name containing a date-like phrase works in a list or a follow-up", async () => {
+  const unfiltered = await ask("交易流水");
+  const code = await ask("只看000022", unfiltered);
+  const replies = await Promise.all([
+    ask("只看明月基金", unfiltered),
+    ask("明月基金的交易流水"),
+    ask("明月基金的交易时间线"),
+    ask("查明月基金的交易流水"),
+  ]);
+  for (const reply of replies) {
+    assert.deepEqual(reply.timeline, code.timeline, reply.text);
+    assert.deepEqual(reply.review, code.review);
+  }
+  assert.equal(
+    (await ask("第一笔的手续费和备注", replies[0])).timeline?.selected,
+    "#2-1"
+  );
+  const named = await ask("只看南山一年持有a", unfiltered);
+  assert.deepEqual(
+    named.timeline?.items.map((r) => r.ref),
+    ["#1-4"],
+    named.text
+  );
+});
+
+test("real dates alongside a security name still select the requested days", async () => {
+  const day = await ask("3月20日明月基金的交易流水");
+  assert.equal(day.timeline?.kind, "window", day.text);
+  assert.deepEqual(
+    day.timeline.items.map((r) => r.ref),
+    ["L1"]
+  );
+  assert.ok(day.review?.kind === "ths");
+  assert.equal(day.review.period?.start, date);
+  assert.equal(day.review.period?.end, date);
+  const pair = await ask("3月19日和3月20日明月基金的交易流水");
+  assert.ok(pair.review?.kind === "ths" && pair.review.comparison, pair.text);
+  assert.equal(pair.timeline?.items[0]?.side, "later");
+  assert.equal(pair.timeline?.count, 1);
+});
+
+test("partial names, conflicting scopes and extra dates cannot yield another security's rows", async () => {
+  const list = await ask("交易流水");
+  const other = await ask("账户1的明月基金交易流水", list);
+  assert.ok(other.text.includes("证券全名或完整代码"), other.text);
+  assert.equal(other.timeline, undefined);
+  const invalid = [
+    "只看明月",
+    "明月的交易流水",
+    "只看明月科技",
+    "只看明月基金乙",
+    "只看明月基金和未知证券",
+    "明天明月基金的交易流水",
+    "3月32日明月基金的交易流水",
+    "3月20日到明月基金的交易流水",
+    "3月19日和明月基金和明天的交易流水",
+  ];
+  for (const reply of await Promise.all(invalid.map((q) => ask(q, list)))) {
+    assert.equal(reply.timeline, undefined, reply.text);
+    assert.ok(!(reply.text.includes("#1-") || reply.text.includes("#2-")));
+  }
 });

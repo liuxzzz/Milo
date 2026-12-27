@@ -30,6 +30,7 @@ type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Snapshot = NonNullable<Scope["period"]>;
 export interface PeriodTurn {
   data: StoredThsMonth;
+  dateLikeNames?: readonly string[];
   prior: Scope | undefined;
   readRange: ReadThsRange | undefined;
   signal: AbortSignal;
@@ -349,7 +350,7 @@ export async function reviewThsPeriod(
   turn: PeriodTurn,
   q: string
 ): Promise<ChatResponse | undefined> {
-  const parsed = parseThsPeriod(q, turn.today);
+  const parsed = parseThsPeriod(q, turn.today, turn.dateLikeNames);
   if (resetMonth.test(q) || (monthlyView.test(q) && !parsed)) {
     return;
   }

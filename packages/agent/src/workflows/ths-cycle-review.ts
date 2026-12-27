@@ -20,6 +20,7 @@ import {
 } from "./ths-cycle-evidence.js";
 import { closingText, cycleOffset, cycleResponse } from "./ths-cycle-text.js";
 import { checkOpenSale } from "./ths-open-sale.js";
+import { dateLikeSecurityNames } from "./ths-period.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
 import { positionQuestion } from "./ths-position-chart.js";
 import {
@@ -385,6 +386,7 @@ export async function reviewThsHistory(
     );
   const turn = {
     data,
+    dateLikeNames: dateLikeSecurityNames(q, data.accounts),
     prior,
     readRange,
     signal,

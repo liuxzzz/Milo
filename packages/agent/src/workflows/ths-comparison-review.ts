@@ -146,7 +146,11 @@ async function answer(
 
 function resume(turn: Turn, q: string) {
   const prior = previous(turn.prior);
-  if (!prior || leave.test(q) || parseThsPeriod(q, turn.today)) {
+  if (
+    !prior ||
+    leave.test(q) ||
+    parseThsPeriod(q, turn.today, turn.dateLikeNames)
+  ) {
     return;
   }
   return prior;
@@ -186,10 +190,17 @@ export async function reviewThsComparison(
   q: string
 ): Promise<ChatResponse | undefined> {
   const { prior, today } = turn;
-  const explicit = parseComparisonDates(q, today);
+  const explicit = parseComparisonDates(
+    q,
+    today,
+    undefined,
+    turn.dateLikeNames
+  );
   const parsed =
     explicit ??
-    (prior?.period ? parseComparisonDates(q, today, prior.period) : undefined);
+    (prior?.period
+      ? parseComparisonDates(q, today, prior.period, turn.dateLikeNames)
+      : undefined);
   if (typeof parsed === "string") {
     return { text: parsed, review: prior };
   }

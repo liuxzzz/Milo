@@ -1,3 +1,4 @@
+import type { ThsHistoryAccount } from "@milo/contracts";
 import { z } from "zod";
 import { type Period, reviewPeriod } from "./review-period.js";
 
@@ -32,6 +33,48 @@ const date = z.iso.date();
 const hint =
   "请指定一个明确的日期或连续区间，例如「上周」或「2026-11-28 到 2026-12-07」。";
 const future = "无法查询未来日期，请选截至今天的期间。";
+
+// Only the unsupported-date check needs help with names like 明月基金.
+// Keep the full question for date extraction and later security validation.
+const namePart = /[\p{L}\p{N}]{2}/u;
+export function dateLikeSecurityNames(
+  question: string,
+  books: ThsHistoryAccount[]
+) {
+  if (!unsupported.test(question)) {
+    return [];
+  }
+  const names = new Set<string>();
+  const input = question.toUpperCase();
+  function collect(rows: { name: string | null }[]) {
+    for (const { name } of rows) {
+      if (!(name && unsupported.test(name))) {
+        continue;
+      }
+      const label = name.toUpperCase();
+      if (
+        input.includes(label) &&
+        namePart.test(label.replace(unsupported, " "))
+      ) {
+        names.add(label);
+      }
+    }
+  }
+  for (const book of books) {
+    collect(book.transactions);
+    collect(book.cleared ?? []);
+    collect(book.attribution?.items ?? []);
+  }
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
+function unsupportedPeriod(text: string, names: readonly string[]) {
+  let rest = names.length ? text.toUpperCase() : text;
+  for (const name of names) {
+    rest = rest.replaceAll(name, " ");
+  }
+  return unsupported.test(rest);
+}
 
 function previousPeriod(value: string, today: string) {
   let unit = "上周";
@@ -98,14 +141,15 @@ function rangeEnd(rest: string, first: Period, daily: boolean, today: string) {
 
 export function parseThsPeriod(
   question: string,
-  today: string
+  today: string,
+  names: readonly string[] = []
 ): (Period & { text: string }) | string | undefined {
   const input = question.replace(dateSpaces, "");
   // Keep offsets into input while ignoring references such as #2026-12.
   const masked = input.replace(reference, (ref) => "_".repeat(ref.length));
   const match = term.exec(masked);
   if (!match) {
-    return unsupported.test(masked) ? hint : undefined;
+    return unsupportedPeriod(masked, names) ? hint : undefined;
   }
   if (
     !date.safeParse(today).success ||
@@ -147,7 +191,7 @@ export function parseThsPeriod(
   if (
     after.test(right) ||
     term.test(other) ||
-    unsupported.test(other) ||
+    unsupportedPeriod(other, names) ||
     comparison.test(other)
   ) {
     return hint;

@@ -101,7 +101,7 @@ function interested(q: string, prior?: Scope) {
 
 function positionDates(turn: Turn, q: string) {
   const text = q.replace(reset, " ");
-  const parsed = parseThsPeriod(text, turn.today);
+  const parsed = parseThsPeriod(text, turn.today, turn.dateLikeNames);
   if (parsed && q !== text) {
     return "请选择所选月份或一个明确区间，暂不合并两次查询。";
   }

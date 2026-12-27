@@ -188,8 +188,8 @@ export async function windowContext(
   q: string
 ): Promise<WindowContext | ChatResponse | undefined> {
   const { today, prior } = turn;
-  const pair = parseComparisonDates(q, today);
-  const range = pair ? undefined : parseThsPeriod(q, today);
+  const pair = parseComparisonDates(q, today, undefined, turn.dateLikeNames);
+  const range = pair ? undefined : parseThsPeriod(q, today, turn.dateLikeNames);
   const tag = rowTag.test(q) || positionTag.test(q) || comparisonTag.test(q);
   if ((range || pair) && tag) {
     return { text: rangeChanged, review: prior };

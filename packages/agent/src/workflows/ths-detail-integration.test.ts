@@ -161,6 +161,36 @@ test("account, instrument and asset filters constrain lists and individual match
   assert.ok(purchase.text.includes("费用 未提供"));
 });
 
+test("account selection can disambiguate a full name but cannot shorten it to another security", () => {
+  const source = (name: string) => ({
+    ...data,
+    accounts: [
+      {
+        ...stock,
+        transactions: stock.transactions.map((row) => ({
+          ...row,
+          name,
+          symbol: "000001",
+        })),
+      },
+      fund,
+    ],
+  });
+  const query = "账户1的山海基金交易流水";
+  const short = ask(query, undefined, source("山海"));
+  assert.equal(short.timeline, undefined);
+  assert.ok(short.text.includes("证券全名或完整代码"));
+  const duplicate = source("山海基金");
+  assert.equal(
+    ask("山海基金交易流水", undefined, duplicate).timeline,
+    undefined
+  );
+  const exact = ask(query, undefined, duplicate);
+  assert.equal(scope(exact).account, 1);
+  assert.equal(scope(exact).symbol, "000001");
+  assert.equal(exact.timeline?.count, 7);
+});
+
 test("a new trade ranking can explicitly reset the account filter but cannot ignore conflicts", () => {
   const selected = ask("账户1的海岸科技交易流水");
   for (const q of ["全部账户最近一笔的手续费", "所有账户的第一笔备注"]) {

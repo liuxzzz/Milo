@@ -32,7 +32,7 @@ function month(i: number, profits = sample) {
     }
     return [
       {
-        name: `示例${k}`,
+        name: k === 1 ? "明月实业" : `示例${k}`,
         symbol: String(100_101 + k),
         market: "SZ",
         type: "stock",
@@ -137,6 +137,18 @@ test("the requested combined question returns an inclusive union with per-securi
   assert.ok(
     all.text.includes("100105") && all.text.includes("+9 → 未提供 → +27")
   );
+});
+test("an attribution-only name stays intact when comparing three months or filtering the trend", async () => {
+  const list = await ask(query);
+  const focus = await Promise.all([
+    ask("最近三个月明月实业的收益"),
+    ask("10月、11月和12月明月实业的收益"),
+    ask("只看明月实业", list),
+  ]);
+  for (const reply of focus) {
+    assert.deepEqual(labels(reply), ["100102"], reply.text);
+    assert.deepEqual(reply.charts?.[0]?.items[0]?.series, ["-9", "-10", "-11"]);
+  }
 });
 test("R selection keeps the indexed month and security for contribution, positions or a local trade and note", async () => {
   const list = await ask("近3个月持续拖累且正在改善的股票");

@@ -103,7 +103,13 @@ export function continuousDates(q: string, today: string) {
   return { start, end, text };
 }
 
-function extraDate(text: string, today: string, n: number, unit: string) {
+function extraDate(
+  text: string,
+  today: string,
+  n: number,
+  unit: string,
+  names?: readonly string[]
+) {
   // Descriptions like 每季度 or 连续三个月都亏 qualify the filter. Keep
   // them in the result but don't parse the same duration a second time.
   const probe = text
@@ -114,11 +120,16 @@ function extraDate(text: string, today: string, n: number, unit: string) {
   return (
     recent.test(text) ||
     implicit.test(text) ||
-    Boolean(parseThsPeriod(probe, today))
+    Boolean(parseThsPeriod(probe, today, names))
   );
 }
 
-function relative(q: string, today: string, match: RegExpExecArray) {
+function relative(
+  q: string,
+  today: string,
+  match: RegExpExecArray,
+  names?: readonly string[]
+) {
   const { count = "", complete, unit = "" } = match.groups ?? {};
   const n = numberOf(count);
   // An existing "近7天" request denotes one range unless daily analysis is explicit.
@@ -144,7 +155,7 @@ function relative(q: string, today: string, match: RegExpExecArray) {
   const head = q.slice(0, match.index).replace(prefix, "").trim();
   const tail = q.slice(match.index + match[0].length).replace(suffix, "");
   const text = combine(head, tail).replace(leading, "").trim();
-  if (extraDate(text, today, n, unit)) {
+  if (extraDate(text, today, n, unit, names)) {
     return hint;
   }
   const periods = Array.from({ length: n }, (_, index) => {
@@ -224,11 +235,12 @@ function remaining(parts: string[], found: Map<number, Period>) {
 
 export function parseTrendDates(
   q: string,
-  today: string
+  today: string,
+  names?: readonly string[]
 ): TrendDates | string | undefined {
   const match = recent.exec(q);
   if (match) {
-    return relative(q, today, match);
+    return relative(q, today, match, names);
   }
   const parts = q.split(join);
   if (parts.length < 5) {
@@ -245,7 +257,7 @@ export function parseTrendDates(
   for (let i = 0; i < parts.length; i += 2) {
     const raw = parts[i] ?? "";
     const value = normalized(raw, today, year, previous);
-    const period = parseThsPeriod(value, today);
+    const period = parseThsPeriod(value, today, names);
     if (!period) {
       continue;
     }

@@ -76,7 +76,8 @@ const views = new Map<View, RegExp>([
   ["trades", /交易|成交|流水|买卖|手续费/gu],
   ["summary", /盈亏|收益|赚|亏|盈利|损益|复盘|月报|概况|总览|总结|表现/gu],
 ]);
-const contributionTarget = /[\p{L}\p{N}]/u;
+const extraLabel = /[\p{L}\p{N}]/u;
+const lookupVerb = /^\s*[看查]\s*$/u;
 const unknownTarget = /[A-Z0-9]|\p{Script=Han}{2,}/iu;
 const topics =
   /同花顺|投资账本|投资|账户|账号|证券|代码|股票|个股|基金|标的|资产|变动|变化|记录|明细|统计|数据|历史|金额|实际|总体/gu;
@@ -106,7 +107,7 @@ function viewOf(text: string): View | undefined {
 }
 
 // Fail closed when a name/code remains after the known scope was removed.
-function unknownFilter(text: string, view: View) {
+function unknownFilter(text: string, view: View, symbol?: string) {
   let rest = (view === "contribution" ? stripContributionWords(text) : text)
     .replace(relativeMonth, " ")
     .replace(dates, " ")
@@ -115,7 +116,10 @@ function unknownFilter(text: string, view: View) {
   for (const words of views.values()) {
     rest = rest.replace(words, " ");
   }
-  return (view === "contribution" ? contributionTarget : unknownTarget).test(
+  if (symbol && lookupVerb.test(rest)) {
+    return false;
+  }
+  return (view === "contribution" || symbol ? extraLabel : unknownTarget).test(
     rest
   );
 }
@@ -362,10 +366,9 @@ function resolveSelection(
   prior?: Scope,
   mode: SelectionMode = "month"
 ) {
-  const lookup = securityIn(
-    input,
-    data.accounts.filter((_, i) => !explicit || i + 1 === explicit)
-  );
+  // Recognize full labels before interpreting words inside them. The
+  // selected accounts must then resolve those same labels unambiguously.
+  const lookup = securityIn(input, data.accounts);
   const { text } = lookup;
   const { asset, requestedType, account, kind, instrument, previous } =
     resolveFilters(lookup, explicit, prior, mode);
@@ -383,9 +386,7 @@ function resolveSelection(
     Boolean((asset || requestedType) && !symbolReference.test(text));
   const symbol = found.symbol ?? (resetSymbol ? undefined : previous?.symbol);
   const issue =
-    found.ambiguous || (lookup.symbol && !found.symbol)
-      ? unknownSecurity
-      : undefined;
+    found.ambiguous || lookup.text !== found.text ? unknownSecurity : undefined;
   return {
     issue,
     available,
@@ -557,7 +558,7 @@ function chooseScope(
   ) {
     return `当前月报无法核实这项请求。${guide}`;
   }
-  if (unknownFilter(text, view)) {
+  if (unknownFilter(text, view, symbol)) {
     return unknownSecurity;
   }
   if (!(requested || target)) {

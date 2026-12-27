@@ -25,10 +25,10 @@ const startsInCode = /^\w/u;
 const day = z.iso.date();
 const hint = "请指定两个不重叠的日期或区间，例如「对比上周和本周的收益归因」。";
 
-function periods(parts: string[], today: string) {
+function periods(parts: string[], today: string, names?: readonly string[]) {
   const found: Part[] = [];
   for (let index = 0; index < parts.length; index += 2) {
-    const period = parseThsPeriod(parts[index] ?? "", today);
+    const period = parseThsPeriod(parts[index] ?? "", today, names);
     if (period) {
       found.push({ index, period });
     }
@@ -85,7 +85,8 @@ function ordered(a: Period, b: Period, today: string, text: string) {
 export function parseComparisonDates(
   q: string,
   today: string,
-  prior?: Period
+  prior?: Period,
+  names?: readonly string[]
 ): ComparisonDates | string | undefined {
   const words = q.split(join);
   if (words.length === 1 && !implicit.test(q)) {
@@ -96,7 +97,7 @@ export function parseComparisonDates(
   );
   // A comma alone does not request a comparison, but “对比本周、上周” does.
   const parts = explicit ? words.flatMap((word) => word.split(comma)) : words;
-  const [first, second, extra] = periods(parts, today);
+  const [first, second, extra] = periods(parts, today, names);
   if (!first) {
     return;
   }
