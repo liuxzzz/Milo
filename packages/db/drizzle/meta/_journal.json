@@ -141,6 +141,13 @@
       "when": 1798366797767,
       "tag": "0019_stock_total_asset",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798390787930,
+      "tag": "0020_periodic_reviews",
+      "breakpoints": true
     }
   ]
 }

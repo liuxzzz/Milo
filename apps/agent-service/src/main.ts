@@ -14,6 +14,7 @@ import {
   createLedgerRepository,
   createMandateRepository,
   createThsHistoryRepository,
+  periodicRepository,
   readHoldingFilings,
   readInvestmentProfile,
   tradeRepository,
@@ -27,6 +28,7 @@ import { replyToHoldings } from "./holdings-reply.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
 import { createModelSettings } from "./model-settings.js";
+import { startPeriodicWorker } from "./periodic-worker.js";
 
 // Only the isolated, synthetic evaluation enables a trace of executed tool names.
 function toolTrace(requestId?: string) {
@@ -197,9 +199,13 @@ const main = async () => {
     enabledMandateSources(config.filingReview.userAgent),
     () => logger.error("Unable to poll for scheduled mandates")
   );
+  const stopPeriodic = startPeriodicWorker(
+    periodicRepository(database.db),
+    () => logger.error("Unable to process scheduled ledger reviews")
+  );
   const stopServices = async () => {
     try {
-      await stopWorker();
+      await Promise.all([stopWorker(), stopPeriodic()]);
     } finally {
       await closeResources();
     }

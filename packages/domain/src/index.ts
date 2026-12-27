@@ -53,6 +53,12 @@ export {
   holdingLimitPercent,
 } from "./memory-limits.js";
 export {
+  isPeriodicRequest,
+  latestReviewDue,
+  reviewWindow,
+} from "./periodic-calendar.js";
+export { buildPeriodicDigest } from "./periodic-digest.js";
+export {
   analyzePortfolio,
   type PortfolioReport,
   type PortfolioScenario,

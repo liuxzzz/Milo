@@ -21,7 +21,9 @@ function ownedBy(ownerId: string) {
   return eq(thsMonths.ownerId, ownerId);
 }
 
-function asStored(row: typeof thsMonths.$inferSelect): StoredThsMonth {
+export function storedThsMonth(
+  row: typeof thsMonths.$inferSelect
+): StoredThsMonth {
   const { month, through, accounts, revision, importedAt } = row;
   return {
     ...thsMonthSchema.parse({ month, through, accounts }),
@@ -50,7 +52,7 @@ export function createThsHistoryRepository(db: Database) {
         .where(
           and(ownedBy(ownerId), eq(thsMonths.month, thsMonthKey.parse(month)))
         );
-      return row ? asStored(row) : null;
+      return row ? storedThsMonth(row) : null;
     },
     async readRange(
       ownerId: string,
@@ -69,7 +71,7 @@ export function createThsHistoryRepository(db: Database) {
         .from(thsMonths)
         .where(and(owner, between(thsMonths.month, first, last)))
         .orderBy(asc(thsMonths.month));
-      return rows.map(asStored);
+      return rows.map(storedThsMonth);
     },
     async list(ownerId: string): Promise<ThsMonthSummary[]> {
       const rows = await db
@@ -111,7 +113,7 @@ export function createThsHistoryRepository(db: Database) {
         );
         const [old] = await tx.select().from(thsMonths).where(where);
         if (old && sameContents(old, next)) {
-          return asStored(old);
+          return storedThsMonth(old);
         }
         if (
           (old?.revision ?? null) !== expectedRevision ||

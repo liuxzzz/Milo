@@ -54,6 +54,10 @@ In **本机复盘**, choose a synced month and select **查看操作习惯**. Mi
 
 Save trading rules separately in **个人记忆**. Examples include **每日交易不超过3笔** and **每月交易不超过10笔**. These caps apply across all accounts and are skipped when you filter to one account. **同一证券同日不双向交易** checks for buys and sells of the same security in one account on the same day. A report compares past trades with the rules saved when it was generated. A deviation does not establish which rules applied at the time of the trade.
 
+Open **定期复盘** from the bell on the home screen or under **本机复盘**. Weekly and monthly reviews are off by default. Confirm each plan separately. At 09:00 Beijing time, Monday’s review covers the previous week and the review on the first of each month covers the previous calendar month.
+
+Choose **全部提醒** for every report or **仅原则偏差** for deviations only. Alerts appear only in Milo. Both settings flag missing ledger months. Open **待补同步** and select **打开月报同步** to sync them manually. Follow-ups from a report use the same dates and the latest local records and principles.
+
 Ask **交易时间线** for the selected month's transaction timeline, or **11月30日到12月4日的交易时间线** for a date range. Each page shows up to six entries, newest first, by posting date or fund confirmation date. A shared date does not establish the order of execution. Select a row for its fee and note, then choose **返回时间线** to return to the same page. Monthly references look like `#1-3` and date-range references like `L1`.
 
 Ask **最近一次清仓的交易时间线** to follow a closed stock position from its first purchase to the final sale. Milo labels opening trades, additions, reductions and exits when it can verify the running quantity. Select a step such as `T2` to check the original ledger entry. Only the latest timeline in the selected review month accepts follow-ups.

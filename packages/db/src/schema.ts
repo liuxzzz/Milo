@@ -7,6 +7,9 @@ import type {
   LedgerAccount,
   LedgerHolding,
   Mandate,
+  PeriodicBody,
+  PeriodicCadence,
+  PeriodicPlan,
   StoredFilingEvidence,
   ThsMonth,
   WatchMetric,
@@ -108,6 +111,71 @@ export const thsMonthHistory = miloSchema.table(
       columns: [row.ownerId, row.month],
       foreignColumns: [thsMonths.ownerId, thsMonths.month],
     }).onDelete("cascade"),
+  ]
+);
+
+export const periodicPlans = miloSchema.table(
+  "periodic_plans",
+  {
+    ownerId: text("owner_id").notNull(),
+    cadence: text("cadence").$type<PeriodicCadence>().notNull(),
+    enabled: boolean("enabled").notNull(),
+    revision: uuid("revision").notNull(),
+    nextDueAt: timestamp("next_due_at", { withTimezone: true, precision: 3 }),
+    alertMode: text("alert_mode").$type<PeriodicPlan["alertMode"]>().notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.ownerId, row.cadence] }),
+    check("periodic_cadence", sql`${row.cadence} in ('weekly', 'monthly')`),
+    check("periodic_due", sql`${row.enabled} = (${row.nextDueAt} is not null)`),
+    check(
+      "periodic_alert_mode",
+      sql`${row.alertMode} in ('all', 'deviations')`
+    ),
+  ]
+);
+
+export const periodicEditions = miloSchema.table(
+  "periodic_editions",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    cadence: text("cadence").$type<PeriodicCadence>().notNull(),
+    revision: uuid("revision").notNull(),
+    start: date("start_date").notNull(),
+    end: date("end_date").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    readAt: timestamp("read_at", { withTimezone: true, precision: 3 }),
+    alert: boolean("alert").notNull(),
+    body: jsonb("body").$type<PeriodicBody>().notNull(),
+  },
+  (row) => [
+    foreignKey({
+      name: "periodic_edition_plan",
+      columns: [row.ownerId, row.cadence],
+      foreignColumns: [periodicPlans.ownerId, periodicPlans.cadence],
+    }),
+    unique("periodic_edition_period").on(row.ownerId, row.cadence, row.start),
+    check("periodic_range", sql`${row.start} <= ${row.end}`),
+    check(
+      "periodic_body",
+      sql`coalesce(${row.body}->>'kind' = 'ready' or (${row.body}->>'kind' = 'missing' and ${row.alert}), false)`
+    ),
+    index("periodic_inbox").on(
+      row.ownerId,
+      row.createdAt.desc(),
+      row.id.desc()
+    ),
+    index("periodic_missing")
+      .on(row.ownerId, row.cadence, row.start)
+      .where(sql`${row.body}->>'kind' = 'missing'`),
   ]
 );
 

@@ -106,3 +106,56 @@ assert.ok(
     status.holdingCount >= 0
 );
 process.stdout.write("PASS Local ledger status without an external request\n");
+
+const reviews = await fetch(new URL("/api/periodic-reviews", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(reviews.status, 200, "Could not open the periodic review inbox");
+const reviewPage = await reviews.json().catch(() => null);
+const cadences = new Set(["weekly", "monthly"]);
+assert.ok(
+  Array.isArray(reviewPage?.plans) &&
+    reviewPage.plans.length <= cadences.size &&
+    reviewPage.plans.every(
+      (plan) =>
+        cadences.has(plan?.cadence) &&
+        typeof plan.enabled === "boolean" &&
+        ["all", "deviations"].includes(plan.alertMode)
+    ) &&
+    Array.isArray(reviewPage.items) &&
+    reviewPage.items.length <= 8 &&
+    reviewPage.items.every(
+      (item) =>
+        cadences.has(item?.cadence) &&
+        typeof item.id === "string" &&
+        typeof item.alert === "boolean" &&
+        ["missing", "ready"].includes(item.body?.kind)
+    ) &&
+    Number.isSafeInteger(reviewPage.unread) &&
+    reviewPage.unread >= 0 &&
+    (reviewPage.before === null ||
+      (typeof reviewPage.before === "string" &&
+        reviewPage.before === reviewPage.items.at(-1)?.id)),
+  "Unexpected response from the periodic review inbox"
+);
+process.stdout.write("PASS Local periodic review inbox\n");
+
+const reviewCount = await fetch(
+  new URL("/api/periodic-reviews/unread", webUrl),
+  {
+    signal: AbortSignal.timeout(5000),
+  }
+);
+assert.equal(
+  reviewCount.status,
+  200,
+  "Could not read the periodic review count"
+);
+const badge = await reviewCount.json().catch(() => null);
+assert.ok(
+  Number.isSafeInteger(badge?.unread) &&
+    badge.unread >= 0 &&
+    Object.keys(badge).length === 1,
+  "Expected only an unread periodic review count"
+);
+process.stdout.write("PASS Local periodic review unread count only\n");

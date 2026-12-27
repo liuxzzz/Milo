@@ -35,6 +35,7 @@ export {
   createMandateRepository,
   MandateConflictError,
 } from "./mandate-repository.js";
+export { periodicRepository } from "./periodic-reviews.js";
 export { miloSchema } from "./schema.js";
 
 export type DatabaseOptions = {
