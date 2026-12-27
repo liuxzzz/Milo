@@ -106,7 +106,9 @@ Ask **所选月交易流水** to return to the selected month and use a referenc
 
 Sync every month from opening to closing, including months outside the requested dates. Older reports may require a fresh sync to include the number of closures. After a report changes, return to the original month selection and repeat the query for fresh references. In a holding-period review, ask **T3 这笔卖出后还剩多少股？** about a numbered trade or **完整复盘** to return to the full list.
 
-The ledger’s reported profit covers the entire holding period. For a single closed long position with ordinary stock trades, Milo checks the trade sequence and remaining shares. It uses moving average cost including fees to calculate each sale’s realized profit only when the currency is known and the amounts reconcile with the ledger. With an unknown currency, you can still see the reported profit and any verified changes in quantity.
+The ledger may combine several round trips in one row for a stock. Ask **清仓复盘** and then **第2次清仓** to find the second round trip in chronological order. Ask **这次一共赚了多少** for its result. Trade numbers run continuously across the row. **最近一次清仓** opens the last round trip, and **完整复盘** returns to the full list.
+
+For ordinary long stock trades, Milo traces the shares from each opening purchase to the sale that brings the balance back to zero. The number of closures must match the ledger. If the sequence is ambiguous or the count differs, Milo keeps the grouped record intact. With a verified quantity history, Milo can still show share movements when the currency is unknown. It calculates the cost of each sale using a fee-inclusive moving average and shows per-cycle fees and profit only when the currency is known and both totals reconcile with the ledger.
 
 ## Data and privacy
 

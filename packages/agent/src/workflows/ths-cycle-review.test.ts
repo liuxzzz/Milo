@@ -405,7 +405,7 @@ test("missing, short, unrelated, overlapping or changed monthly evidence does no
     })
   );
 });
-test("known quantities stay separate when currency or costs are missing and aggregated rows are never split", async () => {
+test("known quantities stay separate when currency or costs are missing and unproven groupings are not split", async () => {
   const partial = await ask(
     "清仓复盘",
     undefined,
@@ -431,8 +431,17 @@ test("known quantities stay separate when currency or costs are missing and aggr
       const grouped = month(b.through, [
         { ...closing, cleared: [{ ...closed, cycleCount }] },
       ]);
-      const answer = await ask("清仓复盘", undefined, grouped, never);
+      const answer = await ask(
+        "清仓复盘",
+        undefined,
+        grouped,
+        cycleCount ? asyncRange(a, grouped) : never
+      );
       assert.ok(answer.text.includes(cycleCount ? "汇总了 2 次" : "重新同步"));
+      if (cycleCount) {
+        assert.ok(answer.text.includes("归零次数"));
+      }
+      assert.equal(answer.timeline, undefined);
       assert.equal(answer.review, undefined);
     })
   );
@@ -651,4 +660,279 @@ test("window and replay filters retain the list kind and reject conflicting T di
   const later = await ask("只看后期", empty, b, never);
   assert.equal(pairedRows(later).kind, "cleared");
   assert.deepEqual(pairedRows(later).choices, [1]);
+});
+
+function multiMonth() {
+  const first = month(a.through, [
+    other,
+    { ...book, transactions: [fill(openDate, 10, 100)] },
+  ]);
+  const last = month(b.through, [
+    {
+      ...book,
+      transactions: [
+        fill(closeDate, 19, 50, "卖出"),
+        fill("2026-01-12", 20, 50, "买入", "重新建仓"),
+        fill("2026-01-09", 8, 100, "卖出"),
+        fill("2026-01-08", 14, 100, "卖出", "兑现部分收益"),
+        fill("2026-01-07", 12, 100),
+        fill("2026-01-06", 10, 100),
+        fill("2026-01-02", 12, 100, "卖出"),
+      ],
+      cleared: [
+        {
+          ...closed,
+          cycleCount: 3,
+          profit: "142",
+          fee: "8",
+          buyPrice: null,
+          sellPrice: null,
+        },
+      ],
+    },
+  ]);
+  return { first, last };
+}
+
+test("a grouped closing splits only on verified flats and retains global trade numbers across pages", async () => {
+  const { first, last } = multiMonth();
+  const query = (q: string, prior?: ChatResponse) =>
+    ask(q, prior, last, asyncRange(first, last));
+  const result = await query("清仓复盘");
+  assert.equal(result.timeline?.cycleCount, 3, result.text);
+  assert.deepEqual(
+    result.timeline.items.map((r) => [
+      r.ref,
+      r.cycleNumber,
+      r.phase,
+      r.realized,
+    ]),
+    [
+      ["T1", 1, "建仓", undefined],
+      ["T2", 1, "清仓", "198.00"],
+      ["T3", 2, "建仓", undefined],
+      ["T4", 2, "加仓", undefined],
+      ["T5", 2, "减仓", "298.00"],
+      ["T6", 2, "清仓", "-302.00"],
+    ]
+  );
+  assert.ok(
+    result.text.includes("加仓 1 次") && result.text.includes("减仓 1 次"),
+    result.text
+  );
+  assert.ok(result.text.includes("已实现盈亏 142.00"), result.text);
+  assert.ok(
+    result.text.includes("第 1 次") && result.text.includes("盈亏 198.00"),
+    result.text
+  );
+  assert.ok(
+    result.text.includes("第 2 次") && result.text.includes("盈亏 -4.00"),
+    result.text
+  );
+  const page2 = await query("下一页", result);
+  assert.equal(page2.timeline?.offset, 6);
+  assert.deepEqual(
+    page2.timeline.items.map((r) => [
+      r.ref,
+      r.cycleNumber,
+      r.basis,
+      r.realized,
+    ]),
+    [
+      ["T7", 3, "1001.00", undefined],
+      ["T8", 3, "1001.00", "-52.00"],
+    ]
+  );
+  const sale = await query("T8", page2);
+  assert.equal(sale.timeline?.selected, "T8");
+  assert.ok(
+    sale.text.includes("第 3 次") &&
+      sale.text.includes("原月报 2026-01 · 流水 #1-1"),
+    sale.text
+  );
+  assert.deepEqual((await query("返回时间线", sale)).timeline, page2.timeline);
+  assert.deepEqual((await query("上一页", page2)).timeline, result.timeline);
+  const latest = await query("最近一次清仓的交易时间线");
+  assert.equal(latest.timeline?.offset, 6, latest.text);
+  assert.equal(cycle(latest).cycleNumber, 3);
+  const again = await query("这次一共赚了多少", latest);
+  assert.equal(cycle(again).cycleNumber, 3, again.text);
+  assert.ok(again.text.includes("盈亏 -52.00"));
+  const entire = await query(
+    "帮我复盘一下演示制造，从第一次买入到最后清仓，我一共操作了多少次？"
+  );
+  assert.equal(entire.timeline?.offset, 0, entire.text);
+  assert.ok(entire.text.includes("8 条流水"));
+  const reduction = await query("第一次减仓赚了多少", latest);
+  assert.ok(
+    !(reduction.timeline || reduction.text.includes("198.00")),
+    reduction.text
+  );
+  const second = await query("第2次清仓", sale);
+  assert.equal(cycle(second).cycleNumber, 2);
+  assert.equal(second.timeline?.offset, 0);
+  assert.ok(
+    !second.text.includes("T1　") && second.text.includes("T3　"),
+    second.text
+  );
+  assert.ok(
+    second.text.includes("盈亏 -4.00") && !second.text.includes("第 1 次"),
+    second.text
+  );
+  assert.equal(cycle(await query("费用呢", second)).cycleNumber, 2);
+  assert.equal(cycle(await query("第三次赚了多少", second)).cycleNumber, 3);
+  assert.equal(cycle(await query("完整复盘", second)).cycleNumber, undefined);
+  const invalid = await query("第4次清仓", second);
+  assert.deepEqual(invalid.review, second.review);
+  assert.ok(
+    !(invalid.timeline || invalid.text.includes("盈亏 142")),
+    invalid.text
+  );
+  const changed = await ask(
+    "第3次清仓",
+    second,
+    last,
+    asyncRange({ ...first, revision: randomUUID() }, last)
+  );
+  assert.ok(changed.text.includes("已更新") && !changed.review, changed.text);
+});
+
+test("single and paired windows locate the correct cycle for D, L, and T follow-ups", async () => {
+  const { first, last } = multiMonth();
+  const range: ReadThsRange = async (start, end) =>
+    [first, last].filter((m) => m.month >= start && m.month <= end);
+  const query = (q: string, prior?: ChatResponse) => ask(q, prior, last, range);
+  await Promise.all(
+    ["2026年1月2日到2026年1月15日", "2026年1月9日和2026年1月15日"].map(
+      async (dates) => {
+        const list = await query(`${dates}的清仓记录`);
+        assert.ok(
+          list.text.includes("D1") && list.text.includes("汇总 3 次"),
+          list.text
+        );
+        const all = await query("D1", list);
+        assert.equal(all.timeline?.cycleCount, 3, all.text);
+        assert.ok(
+          all.text.includes("第 1 次") && all.text.includes("第 2 次"),
+          all.text
+        );
+        const third = await query("第3次清仓", all);
+        assert.equal(third.timeline?.offset, 6, third.text);
+        assert.ok(
+          third.review?.kind === "ths" &&
+            third.review.windowRows?.replay?.cycleNumber === 3,
+          third.text
+        );
+        const fees = await query("费用呢", third);
+        const again = await query("这次一共赚了多少", third);
+        assert.equal(again.timeline?.offset, 6, again.text);
+        assert.ok(again.text.includes("盈亏 -52.00"));
+        const compare = "2026年1月9日和2026年1月15日哪些股票扭亏为盈？";
+        const fresh = await query(compare);
+        assert.ok(!fresh.text.includes("未能确认要查看的记录"), fresh.text);
+        assert.deepEqual(await query(compare, third), fresh);
+        assert.ok(
+          fees.text.includes("第 3 次") && fees.text.includes("复算费用 2.00"),
+          fees.text
+        );
+        assert.ok(!(await query("第9次清仓", third)).timeline);
+        assert.deepEqual((await query("返回列表", third)).review, list.review);
+        const sale = await query("T5", third);
+        assert.equal(sale.timeline?.selected, "T5", sale.text);
+        assert.ok(
+          sale.text.includes("第 2 次") &&
+            sale.text.includes("盈亏 -4.00") &&
+            sale.text.includes("已实现盈亏 298.00"),
+          sale.text
+        );
+        assert.equal((await query("返回时间线", sale)).timeline?.offset, 0);
+        const trades = await query(`${dates}的卖出流水`);
+        const check = await query("L2 这笔卖出赚了多少", trades);
+        const total = await query("L2 这笔卖出一共赚了多少", trades);
+        assert.equal(total.timeline?.selected, "T6", total.text);
+        assert.equal(check.timeline?.selected, "T6", check.text);
+        assert.ok(
+          check.text.includes("第 2 次") &&
+            check.text.includes("已实现盈亏 -302.00"),
+          check.text
+        );
+        const stale = await ask("第二次清仓", third, last, async (start, end) =>
+          (await range(start, end)).map((m) =>
+            m.month === first.month ? { ...m, revision: randomUUID() } : m
+          )
+        );
+        assert.ok(
+          stale.text.includes("已更新") && !stale.timeline && !stale.review,
+          stale.text
+        );
+      }
+    )
+  );
+});
+
+const uncheckedPnl = /分摊成本|盈亏 198|盈亏 -52|盈亏 -4|复算费用/u;
+const unpricedReason = /缺少明确币种|核对不一致/u;
+test("a grouped clearing can trace quantities without pricing any segment when reconciliation fails", async () => {
+  const { first, last } = multiMonth();
+  const [, priorBook] = first.accounts;
+  const [lastBook] = last.accounts;
+  const clearing = lastBook?.cleared?.[0];
+  assert.ok(priorBook && lastBook && clearing);
+  await Promise.all(
+    (
+      [
+        [month(a.through, [{ ...priorBook, currency: null }]), last],
+        [
+          first,
+          month(b.through, [
+            { ...lastBook, cleared: [{ ...clearing, profit: "92" }] },
+          ]),
+        ],
+        [
+          first,
+          month(b.through, [
+            { ...lastBook, cleared: [{ ...clearing, fee: "9" }] },
+          ]),
+        ],
+      ] as const
+    ).map(async ([early, late]) => {
+      const query = (q: string, prior?: ChatResponse) =>
+        ask(q, prior, late, asyncRange(early, late));
+      const all = await query("清仓复盘");
+      const results = await Promise.all([
+        all,
+        query("T2", all),
+        query("第3次清仓", all),
+      ]);
+      for (const result of results) {
+        assert.equal(result.timeline?.cycleCount, 3, result.text);
+        assert.ok(
+          result.timeline.items.every(
+            (r) => r.phase && r.cycleNumber && !r.realized && !r.basis
+          )
+        );
+        assert.doesNotMatch(result.text, uncheckedPnl);
+        assert.match(result.text, unpricedReason);
+      }
+    })
+  );
+  const sameDay = month(b.through, [
+    {
+      ...lastBook,
+      transactions: lastBook.transactions.map((r, i) =>
+        i === 1 ? { ...r, date: closeDate } : r
+      ),
+    },
+  ]);
+  const rejected = await ask(
+    "清仓复盘",
+    undefined,
+    sameDay,
+    asyncRange(first, sameDay)
+  );
+  assert.ok(
+    rejected.text.includes("同日") && rejected.text.includes("汇总了 3 次"),
+    rejected.text
+  );
+  assert.ok(!(rejected.review || rejected.timeline));
 });

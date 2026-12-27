@@ -12,6 +12,7 @@ import { bindReviewAction } from "../components/assistant-ui/review-action";
 import {
   type TimelineItem,
   timelineDetails,
+  timelineJumps,
   timelinePage,
   timelineTarget,
 } from "../components/assistant-ui/timeline-ui";
@@ -73,6 +74,49 @@ const cycle: ReviewTimeline = {
     },
   ],
 };
+
+function grouped(offset: number): ReviewTimeline {
+  // The third and sixth cycles each straddle a six-row page boundary.
+  const entries: TimelineItem[] = [];
+  function trade(
+    cycleNumber: number,
+    phase: TimelineItem["phase"],
+    before: string,
+    after: string,
+    quantity: string
+  ) {
+    const n = entries.length + 1;
+    entries.push({
+      ...item,
+      operation: "已隐藏",
+      date: `2026-12-${String(n).padStart(2, "0")}`,
+      ref: `T${n}`,
+      price: null,
+      amount: null,
+      fee: null,
+      cycleNumber,
+      phase,
+      before,
+      after,
+      quantity,
+    });
+  }
+  const full = "1.00000000000000000001";
+  trade(1, "建仓", "0", "1", "1");
+  trade(1, "加仓", "1", full, "+1e-20");
+  trade(1, "清仓", full, "0", full);
+  for (let n = 2; n <= 7; n += 1) {
+    trade(n, "建仓", "0", "20", "20");
+    trade(n, "清仓", "20", "0", "20");
+  }
+  return {
+    kind: "cycle",
+    count: entries.length,
+    cycleCount: 7,
+    offset,
+    items: entries.slice(offset, offset + 6),
+  };
+}
 
 function answer(timeline: ReviewTimeline, review: ConversationTurn["review"]) {
   return conversationTurnSchema.parse({
@@ -256,4 +300,215 @@ test("older answers and other modes cannot submit. Follow-up bodies never carry 
     holdingsOnly: true,
     messages: [{ role: "user", content: "持仓" }],
   });
+});
+
+test("multi-cycle pages require exact movements, stable boundaries and feasible hidden steps", () => {
+  const first = grouped(0);
+  const second = grouped(6);
+  const end = grouped(12);
+  for (const page of [first, second, end]) {
+    assert.ok(reviewTimelineSchema.safeParse(page).success);
+  }
+  function changed(
+    page: ReviewTimeline,
+    index: number,
+    patch: Partial<TimelineItem>
+  ) {
+    return {
+      ...page,
+      items: page.items.map((r, i) => (i === index ? { ...r, ...patch } : r)),
+    };
+  }
+  for (const invalid of [
+    { ...first, cycleCount: undefined },
+    { ...first, cycleCount: 1 },
+    { ...first, cycleCount: 8 },
+    { ...end, cycleCount: 6 },
+    { ...second, offset: 0 },
+    { ...second, selected: "T6" },
+    { ...second, items: second.items.slice(1) },
+    { ...monthly, cycleCount: 2 },
+    { ...monthly, kind: "window", cycleCount: 2 },
+    changed(monthly, 1, { cycleNumber: 1 }),
+    changed(cycle, 0, { cycleNumber: 1 }),
+    changed(first, 0, { cycleNumber: 2 }),
+    changed(first, 1, { cycleNumber: undefined }),
+    changed(first, 1, { phase: "减仓" }),
+    changed(first, 1, { quantity: "0" }),
+    changed(first, 1, { quantity: "-1e-20" }),
+    changed(first, 1, { quantity: "1e-21" }),
+    changed(first, 1, { quantity: "1e+99999999999999999" }),
+    changed(first, 2, { after: "1e-80" }),
+    changed(first, 3, { before: "1" }),
+    changed(first, 3, { cycleNumber: 1 }),
+    changed(first, 3, { cycleNumber: 3 }),
+    changed(first, 3, { date: "2026-12-03" }),
+    changed(first, 3, { account: 1 }),
+    changed(first, 3, { currency: null }),
+    changed(first, 4, { cycleNumber: 3 }),
+    changed(second, 0, { ref: "T1" }),
+    changed(second, 0, { before: "21" }),
+    changed(end, 2, { phase: "减仓", after: "1", quantity: "19" }),
+    // The page would need an extra earlier trade to start this many cycles.
+    {
+      ...second,
+      count: 18,
+      cycleCount: 8,
+      items: second.items.map((r) => ({
+        ...r,
+        cycleNumber: (r.cycleNumber ?? 0) + 1,
+      })),
+    },
+    { ...first, count: 14 },
+  ]) {
+    assert.equal(
+      reviewTimelineSchema.safeParse(invalid).success,
+      false,
+      JSON.stringify(invalid)
+    );
+  }
+});
+
+test("cycle jumps use the nearest off-page cycle, never restart T references, and stay local", () => {
+  const page = grouped(6);
+  const scope = {
+    ...base,
+    view: "cleared" as const,
+    account: 2,
+    offset: 6,
+    cycle: { index: 1, versions: [revision], cycleNumber: 4 },
+  };
+  const turn = answer(page, scope);
+  const target = timelineTarget(turn, month, false);
+  assert.ok(target);
+  assert.equal(timelinePage(page).range, "第 7–12 笔，共 15 笔 · 共 7 次清仓");
+  const [close, open] = page.items;
+  assert.ok(close && open);
+  assert.equal(timelineDetails(close).phase, "第 3 次 · 清仓");
+  assert.equal(timelineDetails(open).phase, "第 4 次 · 建仓");
+  assert.equal(timelineDetails(open).cost, undefined);
+  assert.equal(timelineDetails(close).realized, undefined);
+  assert.deepEqual(timelineJumps(monthly), []);
+  assert.deepEqual(timelineJumps(cycle), []);
+  assert.deepEqual(timelineJumps(grouped(0)), ["第4次清仓"]);
+  assert.deepEqual(timelineJumps(page), ["第2次清仓", "第7次清仓"]);
+  assert.deepEqual(timelineJumps(grouped(12)), ["第5次清仓"]);
+  for (const q of ["T7", "T12", "上一页", "下一页", "第2次清仓", "第7次清仓"]) {
+    const request = target.request(q);
+    assert.ok(request);
+    assert.deepEqual(
+      JSON.parse(chatPayload([turn, { id: randomUUID(), ...request }]).body),
+      {
+        local: true,
+        historyMonth: month,
+        review: turn.review,
+        messages: [{ role: "user", content: q }],
+      }
+    );
+  }
+  for (const q of [
+    "T1",
+    "T13",
+    "第1次清仓",
+    "第3次清仓",
+    "第8次清仓",
+    "第7次清仓 备注",
+  ]) {
+    assert.equal(target.request(q), null);
+  }
+  assert.equal(timelineTarget(turn, month, true), null);
+  assert.equal(timelineTarget(turn, "2026-11", false), null);
+  const detail = answer(
+    { ...page, selected: "T7" },
+    {
+      ...scope,
+      cycle: { index: 1, versions: [revision], step: 7 },
+    }
+  );
+  const selected = timelineTarget(detail, month, false);
+  assert.ok(selected);
+  for (const value of ["T7", "第2次清仓", "上一页", "下一页"]) {
+    assert.equal(selected.request(value), null);
+  }
+  assert.equal(selected.request("T8")?.question, "T8");
+  assert.equal(selected.request("返回时间线")?.question, "返回时间线");
+});
+
+test("verified money survives re-entry, but mixed cost coverage is rejected", () => {
+  const items = [1, 2].flatMap((cycleNumber) =>
+    cycle.items.map((r, i) => ({
+      ...r,
+      ref: `T${(cycleNumber - 1) * 2 + i + 1}`,
+      date: `2026-${cycleNumber === 1 ? "11" : "12"}-0${i + 1}`,
+      account: cycleNumber,
+      cycleNumber,
+    }))
+  );
+  const page = { ...cycle, count: 4, cycleCount: 2, items };
+  const turn = answer(page, {
+    ...base,
+    view: "cleared",
+    account: 2,
+    cycle: { index: 1, versions: [randomUUID(), revision] },
+  });
+  assert.ok(turn.timeline);
+  assert.deepEqual(timelineJumps(turn.timeline), []);
+  const [, , buy, sale] = turn.timeline.items;
+  assert.ok(buy && sale);
+  assert.equal(timelineDetails(buy).cost, "含费买入成本 8.0100");
+  assert.equal(timelineDetails(sale).realized, "已实现盈亏 0.00");
+  const partial = items.map((row) =>
+    row.cycleNumber === 1
+      ? row
+      : {
+          ...row,
+          basis: undefined,
+          realized: undefined,
+        }
+  );
+  assert.equal(
+    reviewTimelineSchema.safeParse({ ...page, items: partial }).success,
+    false
+  );
+});
+
+test("selected cycle must match the visible page for monthly and window replays", () => {
+  const page = grouped(6);
+  const cycleScope = { index: 1, versions: [revision], cycleNumber: 3 };
+  const review = {
+    ...base,
+    view: "cleared" as const,
+    account: 2,
+    offset: 6,
+    cycle: cycleScope,
+  };
+  const turn = answer(page, review);
+  const replay = { offset: 6, cycleNumber: 3, versions: [revision] };
+  const windowRows = {
+    kind: "cleared" as const,
+    offset: 0,
+    choices: [1],
+    selected: 1,
+    replay,
+  };
+  const window = {
+    ...base,
+    view: "contribution" as const,
+    period: { start: "2026-12-01", end: "2026-12-20", versions: [revision] },
+    windowRows,
+  };
+  assert.ok(answer(page, window).timeline);
+  for (const invalid of [
+    { ...review, cycle: { ...cycleScope, cycleNumber: 7 } },
+    { ...review, offset: 0 },
+    {
+      ...window,
+      windowRows: { ...windowRows, replay: { ...replay, cycleNumber: 1 } },
+    },
+  ]) {
+    assert.equal(
+      conversationTurnSchema.safeParse({ ...turn, review: invalid }).success,
+      false
+    );
+  }
 });

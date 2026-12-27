@@ -10,6 +10,7 @@ import {
   type TimelineAction,
   type TimelineItem,
   timelineDetails,
+  timelineJumps,
   timelinePage,
   timelineTitles,
 } from "./timeline-ui";
@@ -145,6 +146,7 @@ function TimelineHeader({
   ask: Ask;
 }) {
   const { direction, range, more, back } = timelinePage(timeline);
+  const jumps = timelineJumps(timeline);
   const run = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => ask?.(event.currentTarget.value),
     [ask]
@@ -197,8 +199,27 @@ function TimelineHeader({
           </div>
         )}
       </div>
+      {ask !== undefined && jumps.length > 0 && (
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          <span className="text-muted-foreground text-xs">跳转至</span>
+          {jumps.map((question) => (
+            <Button
+              className="min-h-11 px-2 text-[13px]"
+              key={question}
+              onClick={run}
+              type="button"
+              value={question}
+              variant="secondary"
+            >
+              {question}
+            </Button>
+          ))}
+        </div>
+      )}
       <p className="text-muted-foreground mt-1 text-xs leading-5">
-        账户序号沿用原月报，同日顺序仅供展示。
+        {timeline.cycleCount
+          ? "每次持仓从建仓到清仓，账户序号沿用原月报。"
+          : "账户序号沿用原月报，同日顺序仅供展示。"}
         {ask !== undefined && !timeline.selected && "选一笔查看详情。"}
       </p>
     </figcaption>

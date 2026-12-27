@@ -3,7 +3,8 @@ import type { ReviewScope } from "./trades.js";
 
 export const timelinePageSize = 6;
 const index = z.int().positive();
-const numeric = z.string().regex(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu);
+const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
+const numeric = z.string().regex(decimal);
 const reported = numeric.max(80).nullable();
 const derived = numeric.max(512);
 const text = z
@@ -30,6 +31,7 @@ const item = z
     quantity: reported,
     amount: reported,
     fee: reported,
+    cycleNumber: index.optional(),
     phase: z.enum(["建仓", "加仓", "减仓", "清仓"]).optional(),
     before: derived.optional(),
     after: derived.optional(),
@@ -38,7 +40,7 @@ const item = z
   })
   .refine((r) => {
     if (!r.phase) {
-      return !(r.before || r.after || r.basis || r.realized);
+      return !(r.before || r.after || r.basis || r.realized || r.cycleNumber);
     }
     if (!(r.before && r.after && r.quantity) || r.book !== "stock") {
       return false;
@@ -59,10 +61,76 @@ const timeline = z.strictObject({
   kind: z.enum(["month", "window", "cycle"]),
   offset: z.int().nonnegative().multipleOf(timelinePageSize),
   count: index,
+  cycleCount: z.int().min(2).optional(),
   selected: reference.optional(),
   items: z.array(item).min(1).max(timelinePageSize),
 });
 export type ReviewTimeline = z.infer<typeof timeline>;
+type Step = ReviewTimeline["items"][number];
+
+// The source quantity has at most 80 characters and the quantity trace
+// limits exponents to ±144. A fixed scale keeps small residuals exact.
+function units(raw: string | null | undefined) {
+  if (!raw || raw.length > 512 || raw.startsWith("-") || !decimal.test(raw)) {
+    return;
+  }
+  const [mantissa = "", exponent = "0"] = raw.toLowerCase().split("e");
+  const power = Number(exponent);
+  if (Math.abs(power) > 144) {
+    return;
+  }
+  const [whole = "", fraction = ""] = mantissa.split(".");
+  const pad = 224 + power - fraction.length;
+  if (pad >= 0) {
+    return BigInt(whole + fraction + "0".repeat(pad));
+  }
+}
+
+function verifiedMovement(row: Step) {
+  const before = units(row.before);
+  const after = units(row.after);
+  const quantity = units(row.quantity);
+  if (before === undefined || after === undefined || !quantity || !row.phase) {
+    return false;
+  }
+  const buy = row.phase === "建仓" || row.phase === "加仓";
+  return (
+    (before === 0n) === (row.phase === "建仓") &&
+    (after === 0n) === (row.phase === "清仓") &&
+    after === (buy ? before + quantity : before - quantity)
+  );
+}
+
+function validCycleNumber(t: ReviewTimeline, row: Step, n: number) {
+  const { cycleCount, count } = t;
+  const { cycleNumber, phase } = row;
+  if (!(cycleNumber && cycleCount) || cycleNumber > cycleCount) {
+    return false;
+  }
+  const open = phase === "建仓";
+  const close = phase === "清仓";
+  // Even on an interior page there must be room for an opening and a
+  // closing in every other cycle, and for this cycle's hidden endpoints.
+  return (
+    (cycleNumber === 1 && open) === (n === 1) &&
+    (cycleNumber === cycleCount && close) === (n === count) &&
+    n - 1 >= (cycleNumber - 1) * 2 + Number(!open) &&
+    count - n >= (cycleCount - cycleNumber) * 2 + Number(!close)
+  );
+}
+
+function followsCycle(prior: Step, row: Step) {
+  return (
+    prior.date < row.date &&
+    prior.after === row.before &&
+    prior.currency === row.currency &&
+    (prior.date.slice(0, 7) !== row.date.slice(0, 7) ||
+      prior.account === row.account) &&
+    prior.cycleNumber !== undefined &&
+    row.cycleNumber === prior.cycleNumber + Number(prior.phase === "清仓")
+  );
+}
+
 function correctStep(t: ReviewTimeline, i: number) {
   const [first] = t.items;
   const row = t.items[i];
@@ -79,6 +147,13 @@ function correctStep(t: ReviewTimeline, i: number) {
   ) {
     return false;
   }
+  if (t.cycleCount !== undefined) {
+    return (
+      verifiedMovement(row) &&
+      validCycleNumber(t, row, n) &&
+      (!prior || followsCycle(prior, row))
+    );
+  }
   return (
     !row.phase ||
     ((row.phase === "建仓") === (n === 1) &&
@@ -89,8 +164,17 @@ function correctStep(t: ReviewTimeline, i: number) {
 
 function correctOrder(t: ReviewTimeline) {
   const cycle = t.kind === "cycle";
+  if (
+    t.cycleCount !== undefined &&
+    (!cycle || t.cycleCount > t.count / 2 || t.count > 999_999_999)
+  ) {
+    return false;
+  }
 
   return t.items.every((row, i) => {
+    if ((row.cycleNumber === undefined) !== (t.cycleCount === undefined)) {
+      return false;
+    }
     const prior = t.items[i - 1];
     if (prior && (cycle ? prior.date > row.date : prior.date < row.date)) {
       return false;
@@ -142,6 +226,17 @@ function matchesCycle(t: ReviewTimeline, s: Scope) {
   const w = s.windowRows;
   const replay = w?.replay ?? s.cycle;
   if (!replay || (w ? !w.replay || s.cycle : !monthlyCycle(t, s))) {
+    return false;
+  }
+  const selectedCycle = replay.cycleNumber;
+  if (
+    selectedCycle !== undefined &&
+    !t.items.some(
+      (row) =>
+        row.cycleNumber === selectedCycle &&
+        (!t.selected || t.selected === row.ref)
+    )
+  ) {
     return false;
   }
   return (

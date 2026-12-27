@@ -6,6 +6,7 @@ import {
   timelinePageSize,
 } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
+import { requestedCycle } from "./ths-cycle-choice.js";
 import {
   type ClosingTarget,
   type CycleEvidence,
@@ -39,8 +40,7 @@ type WindowScope = Scope & { windowRows: NonNullable<Scope["windowRows"]> };
 type Item = WindowTrade | WindowClosing;
 const side = { earlier: "前期", later: "后期", period: "所选区间" };
 const extraNumber = /\d/u;
-const summary =
-  /完整复盘|清仓复盘|整个持有期|从建仓到清仓|一共|合计|加仓|减仓/u;
+const summary = /完整复盘|清仓复盘|整个持有期|从建仓到清仓/u;
 const follow =
   /到底|核对|分摊|整个|从建仓到清仓|加仓|减仓|几次|几笔|几股|原因|如何|盈利|亏损|算出|计算|余下|该笔|刚才|这次|当时|有没有/gu;
 const invalid =
@@ -51,7 +51,7 @@ function navigation(q: string) {
 }
 
 function cycleQuestion(scope: WindowScope, q: string) {
-  if (navigation(q)) {
+  if (navigation(q) || requestedCycle(q) !== undefined) {
     return true;
   }
   const tag = rowTag.exec(q)?.[0].toUpperCase();
@@ -218,6 +218,10 @@ function cyclePage(
   evidence: CycleEvidence
 ): CyclePage | string {
   const { replay } = scope.windowRows;
+  const choice = requestedCycle(q);
+  if (choice !== undefined) {
+    return { offset: 0, cycleNumber: choice };
+  }
   if (navigation(q)) {
     return replayPage(q, replay);
   }
@@ -242,7 +246,11 @@ function cyclePage(
       return "清仓证据中没有这笔卖出，无法核对单笔成本与盈亏。";
     }
   }
-  return { offset: step ? 0 : (replay?.offset ?? 0), step };
+  return {
+    offset: step ? 0 : (replay?.offset ?? 0),
+    step,
+    cycleNumber: step ? undefined : replay?.cycleNumber,
+  };
 }
 
 function origin(scope: WindowScope, item: Item) {
@@ -308,13 +316,11 @@ export async function windowCycle(
       `${label}\n\n所查区间内未找到唯一对应的清仓记录，无法核对该笔卖出的成本与已实现盈亏。请核对清仓日期或扩大查询范围。`
     );
   }
-  const heading = `${label}\n\n清仓在${side[closing.side]}，以下清仓编号和账户序号按 ${closing.month.month} 原月报列示。持有期盈亏覆盖从建仓到清仓的全部流水，不代表区间盈亏。`;
   const count = closing.row.cycleCount;
-  if (count !== 1) {
-    const reason = count
-      ? `该行汇总了 ${count} 次清仓，无法拆成独立持有期。`
-      : "月报缺少清仓次数，请重新同步清仓月。";
-    return reply(`${heading}\n\n${reason}`);
+  const source = count && count > 1 ? "汇总记录的最后一次清仓" : "清仓";
+  const heading = `${label}\n\n${source}在${side[closing.side]}，以下清仓编号和账户序号按 ${closing.month.month} 原月报列示。持有期盈亏覆盖从建仓到清仓的全部流水，不代表区间盈亏。`;
+  if (!count) {
+    return reply(`${heading}\n\n月报缺少清仓次数，请重新同步清仓月。`);
   }
   const target: ClosingTarget = {
     account: closing.sourceAccount,
@@ -358,7 +364,10 @@ export async function windowCycle(
     return reply(result.text);
   }
   const replay = {
-    ...page,
+    step: result.review.cycle.step,
+    ...(result.review.cycle.cycleNumber && {
+      cycleNumber: result.review.cycle.cycleNumber,
+    }),
     offset: result.review.offset ?? 0,
     versions: evidence.versions,
   };

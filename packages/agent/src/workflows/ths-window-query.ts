@@ -1,5 +1,8 @@
 import type { ReviewScope } from "@milo/contracts";
+import { parseComparisonDates } from "./ths-comparison-dates.js";
 import { comparisonTag, wantsOne } from "./ths-comparison-selection.js";
+import { requestedCycle } from "./ths-cycle-choice.js";
+import { parseThsPeriod } from "./ths-period.js";
 import { nextPage } from "./ths-review.js";
 import { backToTimeline, previousPage } from "./ths-timeline.js";
 
@@ -59,7 +62,21 @@ export function backToList(q: string) {
 export function needsPair(q: string) {
   return paired.test(q);
 }
-export function wantsWindow(q: string, prior?: Scope) {
+// A fresh dated P&L question leaves the replay. For example, the 亏 in
+// 扭亏为盈 should not turn a new comparison into a follow-up about a sale.
+function followsReplay(q: string, today: string, prior: Scope) {
+  if (!(prior.windowRows?.replay && cycleTopic.test(q)) || wantsOne(q)) {
+    return false;
+  }
+  return !(
+    parseComparisonDates(q, today, prior.period) || parseThsPeriod(q, today)
+  );
+}
+
+export function wantsWindow(q: string, today: string, prior?: Scope) {
+  if (requestedCycle(q) !== undefined) {
+    return Boolean(prior?.windowRows?.replay);
+  }
   if (monthlyRequest.test(q)) {
     return false;
   }
@@ -90,7 +107,7 @@ export function wantsWindow(q: string, prior?: Scope) {
     comparisonTag.test(q) ||
     positionTag.test(q) ||
     changeAccount.test(q) ||
-    Boolean(prior.windowRows.replay && cycleTopic.test(q) && !wantsOne(q))
+    followsReplay(q, today, prior)
   );
 }
 

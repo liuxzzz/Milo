@@ -220,6 +220,7 @@ const windowRowsSchema = z
     replay: z
       .strictObject({
         offset: z.int().nonnegative(),
+        cycleNumber: z.int().positive().optional(),
         step: z.int().positive().optional(),
         versions: z.array(z.uuid()).min(1).max(1200),
       })
@@ -288,6 +289,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       cycle: z
         .strictObject({
           index: z.int().positive(),
+          cycleNumber: z.int().positive().optional(),
           versions: z.array(z.uuid()).min(1).max(1200),
           step: z.int().positive().optional(),
         })

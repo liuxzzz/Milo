@@ -8,6 +8,7 @@ import { thsTradeSide } from "@milo/domain";
 import { reviewThsCalendar } from "./ths-calendar-review.js";
 import { reviewThsComparison } from "./ths-comparison-review.js";
 import { retainCurveOrigin, reviewThsCurve } from "./ths-curve-review.js";
+import { requestedCycle } from "./ths-cycle-choice.js";
 import {
   type ClosingTarget,
   collectCycle,
@@ -45,6 +46,7 @@ const closingTag = /C[1-9]\d*-[1-9]\d*/iu;
 const openPosition = /(?:未|没)清仓/u;
 const stepTag = /(?<![A-Z0-9])T(?<step>[1-9]\d*)(?![A-Z0-9])/iu;
 const latest = /(?:上次|最近|最新|最后)(?:的)?(?:一次|一笔|一条|1次|1笔)?清仓/u;
+const entireHistory = /从.*到|全程|整个持有期|完整复盘/u;
 const full =
   /清仓.*复盘|复盘.*清仓|建仓.*清仓|开仓.*清仓|完整复盘|持有期复盘|交易全程|整个持有期|完整交易|清仓过程|清仓详情|清仓.*加仓/u;
 const follow =
@@ -54,7 +56,7 @@ const cycleWords =
 const pinned = /这只|那只|它|这笔|该笔|这次|上面|刚才/u;
 const detailQuestion = /盈亏|赚|亏|利润|成本|收益|余量|剩余|还剩/u;
 const summary =
-  /完整复盘|交易全程|整个持有期|建仓.*清仓|持有期|一共|总共|加仓|减仓|几次|几笔/u;
+  /完整复盘|交易全程|整个持有期|建仓.*清仓|持有期|加仓|减仓|几次|几笔/u;
 const unknown =
   "请指定清仓所在月、一个账户和完整证券名称或代码。可先查「清仓记录」，再回复对应的 C 编号。";
 
@@ -102,6 +104,7 @@ async function showCycle(
   target: ClosingTarget,
   options: {
     resume?: boolean;
+    cycleNumber?: number | undefined;
     step?: number | undefined;
     entry?: number;
     offset?: number;
@@ -109,13 +112,11 @@ async function showCycle(
 ): Promise<ChatResponse> {
   const { data, prior, readRange, signal } = turn;
   const { closing } = target;
-  if (closing.cycleCount !== 1) {
+  if (!closing.cycleCount) {
     return unavailable(
       data,
       target,
-      closing.cycleCount
-        ? `该行汇总了 ${closing.cycleCount} 次清仓，无法拆成独立的持有期。`
-        : "月报没有清仓次数，请重新同步清仓月。缺少次数时无法确认单次持有期。"
+      "月报没有清仓次数，请重新同步清仓月。缺少次数时无法确认单次持有期。"
     );
   }
   const expected = options.resume ? prior?.cycle?.versions : undefined;
@@ -141,7 +142,13 @@ async function showCycle(
       ) + 1
     : options.step;
   const offset = options.offset ?? 0;
-  return cycleResponse(data, target, evidence, { step, offset }, prior);
+  return cycleResponse(
+    data,
+    target,
+    evidence,
+    { step, offset, cycleNumber: options.cycleNumber },
+    prior
+  );
 }
 
 async function fromSale(
@@ -219,8 +226,8 @@ function chooseClosing(
 async function explicitCycle(turn: Turn, q: string): Promise<ChatResponse> {
   const { data, prior, today } = turn;
   const tag = closingTag.exec(q)?.[0].toUpperCase();
-  const anchor =
-    !tag && (pinned.test(q) || q === "完整复盘") ? prior : undefined;
+  const anchored = pinned.test(q) || q === "完整复盘";
+  const anchor = anchored && !tag ? prior : undefined;
   const selection = closingSelection(
     data,
     q.replace(closingTag, " "),
@@ -237,11 +244,17 @@ async function explicitCycle(turn: Turn, q: string): Promise<ChatResponse> {
   ) {
     return { text: unknown };
   }
-  const result = chooseClosing(data, scope, tag, latest.test(text), prior);
+  const recent = latest.test(text);
+  const result = chooseClosing(data, scope, tag, recent, prior);
   if ("text" in result) {
     return result;
   }
-  return await showCycle(turn, result, {});
+  return await showCycle(turn, result, {
+    cycleNumber:
+      recent && !entireHistory.test(text) && result.closing.cycleCount !== 1
+        ? result.closing.cycleCount
+        : undefined,
+  });
 }
 
 function resumeCycle(turn: Turn, q: string, scope: Scope) {
@@ -254,6 +267,10 @@ function resumeCycle(turn: Turn, q: string, scope: Scope) {
   );
   if (!(target && cycle)) {
     return { text: "清仓记录已变化，请重新查询。" };
+  }
+  const choice = requestedCycle(q);
+  if (choice !== undefined) {
+    return showCycle(turn, target, { resume: true, cycleNumber: choice });
   }
   if (tag && q.replace(stepTag, " ").replace(cycleWords, "").trim()) {
     return { text: unknown };
@@ -270,14 +287,24 @@ function resumeCycle(turn: Turn, q: string, scope: Scope) {
       review: scope,
     };
   }
-  const current = summary.test(q) ? undefined : cycle.step;
-  const step = tag ? Number(tag.groups?.step) : current;
-  let offset = 0;
   if (next || previous) {
-    offset =
-      (scope.offset ?? 0) + (next ? timelinePageSize : -timelinePageSize);
+    const delta = next ? timelinePageSize : -timelinePageSize;
+    return showCycle(turn, target, {
+      resume: true,
+      offset: (scope.offset ?? 0) + delta,
+    });
   }
-  return showCycle(turn, target, { resume: true, step, offset });
+  if (tag) {
+    return showCycle(turn, target, {
+      resume: true,
+      step: Number(tag.groups?.step),
+    });
+  }
+  const reset = cycle.cycleNumber ? entireHistory.test(q) : summary.test(q);
+  const focus = reset
+    ? {}
+    : { step: cycle.step, cycleNumber: cycle.cycleNumber };
+  return showCycle(turn, target, { resume: true, ...focus });
 }
 
 export async function reviewThsHistory(
@@ -332,7 +359,8 @@ export async function reviewThsHistory(
   }
   if (
     prior?.cycle &&
-    (nextPage.test(q) ||
+    (requestedCycle(q) !== undefined ||
+      nextPage.test(q) ||
       previousPage.test(q) ||
       backToTimeline.test(q) ||
       stepTag.test(q) ||

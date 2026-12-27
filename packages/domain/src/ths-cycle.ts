@@ -14,6 +14,16 @@ interface Effect extends QuantityEffect {
   basis: Decimal;
   realized: Decimal | null;
 }
+interface QuantityCycle {
+  bought: Decimal;
+  first: number;
+  last: number;
+  sold: Decimal;
+}
+interface PricedCycle extends QuantityCycle {
+  fees: Decimal;
+  profit: Decimal;
+}
 
 // THS allows 80-character decimal strings, including scientific notation.
 // With exponents bounded to ±60 a product can span 122 integer places and
@@ -88,9 +98,12 @@ export function traceThsQuantity(rows: Transactions, closed: Closed) {
   if (issue) {
     return reject(issue);
   }
+  const expected = closed.cycleCount === undefined ? 1 : closed.cycleCount;
   let bought = new Money(0);
   let sold = new Money(0);
+  let settled = new Money(0);
   const effects: QuantityEffect[] = [];
+  const cycles: QuantityCycle[] = [];
   for (const row of rows) {
     const side = thsTradeSide(row.operation);
     if (!side) {
@@ -110,15 +123,29 @@ export function traceThsQuantity(rows: Transactions, closed: Closed) {
     if (after.lt(0)) {
       return reject("卖出数量超过当时持仓，无法从零持仓还原。");
     }
-    if (after.isZero() && row.date !== closed.closeDate) {
-      return reject("持仓在清仓日前已归零，不能将多段持仓合并。");
-    }
     effects.push({ side, before, after });
+    if (after.isZero()) {
+      if (expected === 1 && row.date !== closed.closeDate) {
+        return reject("持仓在清仓日前已归零，不能将多段持仓合并。");
+      }
+      // At a flat position cumulative buys and sells are identical. Number
+      // each segment against the original timeline, including partial sales.
+      cycles.push({
+        first: (cycles.at(-1)?.last ?? 0) + 1,
+        last: effects.length,
+        bought: bought.minus(settled),
+        sold: sold.minus(settled),
+      });
+      settled = bought;
+    }
   }
   if (!bought.eq(sold)) {
     return reject("清仓日仍有剩余持仓，无法核实本次清仓。");
   }
-  return { ok: true as const, bought, sold, effects };
+  if (cycles.length !== expected) {
+    return reject("流水归零次数与汇总的清仓次数不一致，无法拆分持有期。");
+  }
+  return { ok: true as const, bought, sold, cycles, effects };
 }
 
 function priceFill(
@@ -152,6 +179,35 @@ function priceFill(
   return { cash, fee, basis, realized: cash.minus(basis) };
 }
 
+function priceCycle(
+  rows: Transactions,
+  steps: QuantityEffect[],
+  cycle: QuantityCycle,
+  effects: Effect[]
+): PricedCycle | string {
+  let fees = new Money(0);
+  let profit = new Money(0);
+  let cost = new Money(0);
+  for (let index = cycle.first - 1; index < cycle.last; index += 1) {
+    const step = steps[index];
+    const row = rows[index];
+    if (!(row && step)) {
+      return "流水与数量记录不对应。";
+    }
+    const fill = priceFill(row, step, cost);
+    if (typeof fill === "string") {
+      return fill;
+    }
+    const { basis, realized, cash, fee } = fill;
+    effects.push({ ...step, basis, realized });
+    cost = step.side === "买入" ? cost.plus(basis) : cost.minus(basis);
+    fees = fees.plus(fee);
+    // A flat round trip reconciles to cash without any allocation rounding.
+    profit = profit.plus(cash);
+  }
+  return { ...cycle, fees, profit };
+}
+
 /** Call with a single verified account, market and uninterrupted period.
  * No inferred opening lot is allowed, even when the closing total matches. */
 export function replayThsCycle(
@@ -173,23 +229,18 @@ export function replayThsCycle(
   }
   let fees = new Money(0);
   let profit = new Money(0);
-  let cost = new Money(0);
   const effects: Effect[] = [];
-  for (const [index, step] of trace.effects.entries()) {
-    const row = rows[index];
-    if (!row) {
-      return reject("流水与数量记录不对应。");
+  const cycles: PricedCycle[] = [];
+  // Only the complete group has provider totals. Reconcile once, before
+  // exposing any individual cycle or fill, without rounding the segments.
+  for (const cycle of trace.cycles) {
+    const priced = priceCycle(rows, trace.effects, cycle, effects);
+    if (typeof priced === "string") {
+      return reject(priced);
     }
-    const fill = priceFill(row, step, cost);
-    if (typeof fill === "string") {
-      return reject(fill);
-    }
-    const { basis, realized, cash, fee } = fill;
-    effects.push({ ...step, basis, realized });
-    cost = step.side === "买入" ? cost.plus(basis) : cost.minus(basis);
-    fees = fees.plus(fee);
-    // A flat round trip reconciles to cash without any allocation rounding.
-    profit = profit.plus(cash);
+    cycles.push(priced);
+    fees = fees.plus(priced.fees);
+    profit = profit.plus(priced.profit);
   }
   if (!sameCents(fees, reportedFees)) {
     return reject("逐笔费用合计与清仓总费用核对不一致。");
@@ -197,5 +248,5 @@ export function replayThsCycle(
   if (!sameCents(profit, reportedProfit)) {
     return reject("复算盈亏与清仓记录核对不一致。");
   }
-  return { ...trace, fees, profit, effects };
+  return { ...trace, cycles, fees, profit, effects };
 }

@@ -44,7 +44,9 @@ function line(context: Rows, item: Row, n: number) {
   if ("date" in row) {
     return `- L${n} · ${origin} · ${safe(row.operation)}，数量 ${value(row.quantity)}，金额 ${value(row.amount)}，费用 ${value(row.fee)}`;
   }
-  return `- D${n} · ${origin} 清仓，建仓日 ${row.openDate}，持有期盈亏 ${value(row.profit)}，费用 ${value(row.fee)}`;
+  const count = row.cycleCount;
+  const label = count && count > 1 ? `清仓（汇总 ${count} 次）` : "清仓";
+  return `- D${n} · ${origin} ${label}，建仓日 ${row.openDate}，持有期盈亏 ${value(row.profit)}，费用 ${value(row.fee)}`;
 }
 
 function heading(context: Rows, scope: WindowScope) {

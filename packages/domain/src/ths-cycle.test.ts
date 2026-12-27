@@ -78,13 +78,27 @@ test("moving average includes fees once and follows a partial sale and another p
   assert.equal(result.sold.toString(), "5");
   assert.equal(result.fees.toString(), "1");
   assert.equal(result.profit.toString(), "10");
+  assert.deepEqual(result.cycles, [
+    {
+      first: 1,
+      last: 4,
+      bought: result.bought,
+      sold: result.sold,
+      fees: result.fees,
+      profit: result.profit,
+    },
+  ]);
+  assert.deepEqual(
+    replayThsCycle(rows, { ...closed, cycleCount: 1 }, "CNY"),
+    result
+  );
   assert.deepEqual(
     result.effects.map(({ side, before, after, basis, realized }) => [
       side,
       before.toString(),
       after.toString(),
       basis.toString(),
-      realized?.toString() ?? null,
+      realized === null ? null : realized.toString(),
     ]),
     [
       ["买入", "0", "3", "30.3", null],
@@ -239,9 +253,13 @@ test("quantity tracing ignores monetary evidence and exposes no monetary result"
   assert.equal(trace.sold.toString(), "5");
   assert.deepEqual(Object.keys(trace).sort(), [
     "bought",
+    "cycles",
     "effects",
     "ok",
     "sold",
+  ]);
+  assert.deepEqual(trace.cycles, [
+    { first: 1, last: 4, bought: trace.bought, sold: trace.sold },
   ]);
   assert.deepEqual(
     trace.effects.map(({ side, before, after }) => [
@@ -295,5 +313,199 @@ test("unit-only tracing still rejects invalid order, identity, operations and im
       replayThsCycle(entries, closed, "CNY")
     );
     assert.equal(traceThsQuantity(entries, closed).ok, false);
+  }
+});
+
+const reopen: Transaction = {
+  ...buy,
+  date: "2026-01-07",
+  price: "2",
+  fee: "0.01",
+  amount: "-6.01",
+};
+const trim: Transaction = {
+  ...sell,
+  date: "2026-01-08",
+  price: "1",
+  fee: "0.01",
+  amount: "0.99",
+};
+const exit: Transaction = {
+  ...close,
+  date: "2026-01-09",
+  quantity: "2",
+  price: "2",
+  fee: "0.02",
+  amount: "3.98",
+};
+const grouped = [...rows, reopen, trim, exit];
+const summary: Closed = {
+  ...closed,
+  closeDate: exit.date,
+  cycleCount: 2,
+  fee: "1.04",
+  profit: "8.96",
+};
+
+test("multiple verified cycles retain global fill numbers and restart the moving basis after each close", () => {
+  const source = structuredClone(grouped);
+  const result = replayThsCycle(grouped, summary, "CNY");
+  assert.ok(result.ok);
+  assert.deepEqual(grouped, source);
+  assert.deepEqual(
+    result.cycles.map(({ first, last, bought, sold, fees, profit }) => [
+      first,
+      last,
+      bought.toString(),
+      sold.toString(),
+      fees.toString(),
+      profit.toString(),
+    ]),
+    [
+      [1, 4, "5", "5", "1", "10"],
+      [5, 7, "3", "3", "0.04", "-1.04"],
+    ]
+  );
+  assert.equal(result.bought.toString(), "8");
+  assert.equal(result.sold.toString(), "8");
+  assert.equal(result.fees.toString(), "1.04");
+  assert.equal(result.profit.toString(), "8.96");
+  assert.equal(result.effects.length, 7);
+  const [opened, partial, finalSale] = result.effects.slice(4);
+  assert.ok(opened && partial && finalSale);
+  assert.ok(opened.before.isZero() && finalSale.after.isZero());
+  assert.equal(opened.basis.toString(), "6.01");
+  assert.equal(partial.basis.toFixed(10), "2.0033333333");
+  assert.ok(partial.basis.plus(finalSale.basis).eq(opened.basis));
+  assert.ok(partial.realized && finalSale.realized);
+  assert.ok(partial.realized.plus(finalSale.realized).eq("-1.04"));
+});
+
+test("repeated fractional lots close exactly without borrowing quantity from an earlier cycle", () => {
+  const lots = ["1e-60", "9007199254740993", "0.3"];
+  const fills = lots.flatMap((quantity, i) => [
+    { ...buy, quantity, date: `2026-01-0${2 * i + 1}` },
+    { ...sell, quantity, date: `2026-01-0${2 * i + 2}` },
+  ]);
+  const record = {
+    ...closed,
+    openDate: "2026-01-01",
+    closeDate: "2026-01-06",
+    cycleCount: 3,
+  };
+  const trace = traceThsQuantity(fills, record);
+  assert.ok(trace.ok);
+  assert.equal(trace.cycles.length, lots.length);
+  for (const [i, cycle] of trace.cycles.entries()) {
+    assert.equal(cycle.first, 2 * i + 1);
+    assert.equal(cycle.last, 2 * i + 2);
+    assert.ok(cycle.bought.eq(lots[i] ?? "0") && cycle.sold.eq(cycle.bought));
+  }
+  assert.ok(rejected(fills, { ...record, cycleCount: 2 }).includes("归零次数"));
+});
+
+test("the number of complete flat positions must match the reported count regardless of final balance", () => {
+  for (const cycleCount of [
+    0,
+    -1,
+    1.5,
+    3,
+    Number.MAX_SAFE_INTEGER,
+    Number.NaN,
+  ]) {
+    const record = { ...summary, cycleCount };
+    const failure = traceThsQuantity(grouped, record);
+    assert.ok(!failure.ok);
+    assert.ok(failure.reason.includes("归零次数"));
+    assert.deepEqual(replayThsCycle(grouped, record, "CNY"), failure);
+  }
+  assert.equal(
+    rejected(grouped, { ...summary, cycleCount: 1 }),
+    "持仓在清仓日前已归零，不能将多段持仓合并。"
+  );
+  assert.ok(rejected(rows, { ...closed, cycleCount: 2 }).includes("归零次数"));
+});
+
+test("same-day reopenings, oversells, residual units and non-trades invalidate the entire group", () => {
+  for (const [tail, reason] of [
+    [[{ ...reopen, date: close.date }, trim, exit], "同日"],
+    [[{ ...reopen, date: trim.date }, trim, exit], "同日"],
+    [[trim, reopen, exit], "日期"],
+    [[{ ...reopen, operation: "转入" }, trim, exit], "普通买卖"],
+    [[reopen, { ...trim, operation: "分红" }, exit], "普通买卖"],
+    [[reopen, { ...trim, quantity: "4" }, exit], "超过"],
+    [[reopen, trim, { ...exit, quantity: "1" }], "剩余"],
+    [[reopen, trim, { ...exit, symbol: "000002" }], "证券代码"],
+    [[reopen, trim, { ...exit, date: "2026-01-10" }], "首末笔"],
+  ] as const) {
+    const entries = [...rows, ...tail];
+    const failure = traceThsQuantity(entries, summary);
+    assert.ok(!failure.ok && failure.reason.includes(reason), reason);
+    assert.deepEqual(replayThsCycle(entries, summary, "CNY"), failure);
+  }
+});
+
+test("quantity groups survive missing money but cash results are atomic across all cycles", () => {
+  const trace = traceThsQuantity(grouped, summary);
+  assert.ok(trace.ok);
+  assert.equal(trace.cycles.length, 2);
+  for (const cycle of trace.cycles) {
+    assert.deepEqual(Object.keys(cycle).sort(), [
+      "bought",
+      "first",
+      "last",
+      "sold",
+    ]);
+  }
+  for (const patch of [
+    { amount: "3.99" },
+    { price: null },
+    { fee: null },
+    { fee: "-0.01" },
+  ]) {
+    const failed = [...rows, reopen, trim, { ...exit, ...patch }];
+    assert.deepEqual(traceThsQuantity(failed, summary), trace);
+    rejected(failed, summary);
+  }
+  rejected(grouped, summary, null);
+  for (const patch of [
+    { fee: null },
+    { profit: null },
+    { fee: "1" },
+    { profit: "10" },
+  ]) {
+    rejected(grouped, { ...summary, ...patch });
+  }
+});
+
+test("reconcile sub-cent cash and fees only after summing every cycle at full precision", () => {
+  const price = "9007199254740993";
+  const fills = [buy, sell, add, close].map((row) => ({
+    ...row,
+    quantity: "1",
+    price,
+    amount: price,
+    fee: "0.002",
+  }));
+  const record = { ...closed, cycleCount: 2, fee: "0.01", profit: "-0.01" };
+  const result = replayThsCycle(fills, record, "HKD");
+  assert.ok(result.ok);
+  assert.equal(result.fees.toString(), "0.008");
+  assert.equal(result.profit.toString(), "-0.008");
+  assert.equal(result.cycles.length, 2);
+  for (const cycle of result.cycles) {
+    assert.equal(cycle.fees.toString(), "0.004");
+    assert.equal(cycle.profit.toString(), "-0.004");
+  }
+  // Either rounded totals differ or their difference is at least half a cent.
+  for (const discrepancy of ["0.004", "0.013", "0.014"]) {
+    assert.ok(
+      rejected(fills, { ...record, fee: discrepancy }).includes("费用合计")
+    );
+    assert.ok(
+      rejected(fills, { ...record, profit: `-${discrepancy}` }).includes(
+        "复算盈亏"
+      )
+    );
   }
 });

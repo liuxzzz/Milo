@@ -2,6 +2,7 @@ import type { ChatResponse } from "@milo/contracts";
 import { timelinePageSize as pageSize } from "@milo/contracts";
 import { reviewThsComparison } from "./ths-comparison-review.js";
 import { comparisonTag } from "./ths-comparison-selection.js";
+import { requestedCycle } from "./ths-cycle-choice.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
 import { reviewThsPositions } from "./ths-position-review.js";
 import { nextPage } from "./ths-review.js";
@@ -188,7 +189,12 @@ function showEdge(turn: Turn, rows: Rows, scope: WindowScope, q: string) {
 }
 
 function isNavigation(q: string) {
-  return nextPage.test(q) || previousPage.test(q) || backToTimeline.test(q);
+  return (
+    nextPage.test(q) ||
+    previousPage.test(q) ||
+    backToTimeline.test(q) ||
+    requestedCycle(q) !== undefined
+  );
 }
 
 function movePage(rows: Rows, scope: WindowScope, q: string) {
@@ -309,7 +315,7 @@ export async function reviewWindowRows(
   q: string
 ): Promise<ChatResponse | undefined> {
   const { prior } = turn;
-  if (!wantsWindow(q, prior)) {
+  if (!wantsWindow(q, turn.today, prior)) {
     return;
   }
   if (originalRef.test(q) && prior?.windowRows) {
