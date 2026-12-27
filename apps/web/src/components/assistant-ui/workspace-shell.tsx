@@ -5,14 +5,34 @@ import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AssistantWorkspace } from "./assistant-workspace";
+import { MemoryLauncher } from "./memory-dialog";
 import { ModelControl, ModelForm, requestModel } from "./model-form";
+import { PeriodicDialog } from "./periodic-dialog";
+import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
 import { useLedger } from "./use-ledger";
+
+function LocalControls() {
+  const [open, setOpen] = useState(false);
+  const { unread, failed, refresh } = usePeriodicInbox();
+  const show = useCallback(() => setOpen(true), []);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <div className="flex items-baseline gap-2">
+      <MemoryLauncher />
+      <PeriodicButton failed={failed} onOpen={show} unread={unread} />
+      {open === true && (
+        <PeriodicDialog command="" onClose={close} onUpdate={refresh} />
+      )}
+    </div>
+  );
+}
 
 function Welcome({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-5 pt-10 pb-[max(2.5rem,12dvh)]">
       <h1 className="milo-signature mb-9">Milo</h1>
       {children}
+      <LocalControls />
     </div>
   );
 }

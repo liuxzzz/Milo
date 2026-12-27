@@ -9,9 +9,11 @@ import {
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import {
+  reviewHabitsSchema,
   reviewPositionChartSchema,
   reviewTimelineSchema,
 } from "@milo/contracts";
+import { isPeriodicRequest, isPersonalMemoryRequest } from "@milo/domain";
 import { ArrowUp, RefreshCw, Square } from "lucide-react";
 import {
   type ChangeEvent,
@@ -28,6 +30,7 @@ import type { AllocationAction } from "./allocation-ui";
 import type { CalendarAction } from "./calendar-ui";
 import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
 import type { CurveAction } from "./curve-ui";
+import type { HabitsAction } from "./habits-ui";
 import { HistoryDialog } from "./history-dialog";
 import { allocationMode } from "./history-ui";
 import type { PositionAction } from "./position-ui";
@@ -35,6 +38,8 @@ import { ReviewAllocation } from "./review-allocation";
 import { ReviewCalendarList } from "./review-calendars";
 import { ReviewCurveList } from "./review-curves";
 import { ReviewFigures } from "./review-figures";
+import { ReviewHabitsCard } from "./review-habits";
+import { ReviewHoldingFilings } from "./review-holding-filings";
 import { ReviewPosition } from "./review-position";
 import { ReviewTimelineCard } from "./review-timeline";
 import type { TimelineAction } from "./timeline-ui";
@@ -124,8 +129,35 @@ function MarkdownText({
   );
 }
 
+function useReviewCards() {
+  const metadata = useAuiState((state) => state.message.metadata.custom);
+  const { habits, timeline, positionChart, historyLabel } = metadata;
+  const review = typeof historyLabel === "string";
+  return {
+    historyLabel,
+    charts: metadata.charts,
+    calendars: metadata.calendars,
+    curves: metadata.curves,
+    holdingFilings: metadata.holdingFilings,
+    allocationChart: metadata.allocationChart,
+    habits:
+      !review || habits === undefined
+        ? undefined
+        : reviewHabitsSchema.safeParse(habits).data,
+    timeline:
+      !review || timeline === undefined
+        ? undefined
+        : reviewTimelineSchema.safeParse(timeline).data,
+    positionChart:
+      !review || positionChart === undefined
+        ? undefined
+        : reviewPositionChartSchema.safeParse(positionChart).data,
+  };
+}
+
 function ConversationMessage({
   user,
+  habitsAction,
   positionAction,
   timelineAction,
   allocationAction,
@@ -133,6 +165,7 @@ function ConversationMessage({
   curveAction,
 }: {
   user: boolean;
+  habitsAction: HabitsAction | undefined;
   positionAction: PositionAction | undefined;
   timelineAction: TimelineAction | undefined;
   allocationAction: AllocationAction | undefined;
@@ -144,21 +177,16 @@ function ConversationMessage({
     charts,
     calendars,
     curves,
+    habits,
     allocationChart,
-    positionChart: rawPosition,
-    timeline: rawTimeline,
-  } = useAuiState((state) => state.message.metadata.custom);
-  const timeline =
-    typeof historyLabel === "string" && rawTimeline !== undefined
-      ? reviewTimelineSchema.safeParse(rawTimeline).data
-      : undefined;
-  const positionChart =
-    typeof historyLabel === "string" && rawPosition !== undefined
-      ? reviewPositionChartSchema.safeParse(rawPosition).data
-      : undefined;
+    holdingFilings,
+    positionChart,
+    timeline,
+  } = useReviewCards();
   return (
     <MessagePrimitive.Root
       className={user ? "flex justify-end py-3" : "pt-2 pb-6"}
+      data-habits-answer={habits ? "" : undefined}
       data-timeline-answer={timeline ? "" : undefined}
     >
       {user ? (
@@ -179,16 +207,22 @@ function ConversationMessage({
           {positionChart !== undefined && (
             <ReviewPosition ask={positionAction?.ask} chart={positionChart} />
           )}
-          <MessagePrimitive.Parts>
-            {({ part }) =>
-              part.type === "text" ? (
-                <MarkdownText
-                  foldPositions={positionChart?.kind === "list"}
-                  foldTrades={Boolean(timeline && !timeline.selected)}
-                />
-              ) : null
-            }
-          </MessagePrimitive.Parts>
+          {holdingFilings === undefined ? (
+            <MessagePrimitive.Parts>
+              {({ part }) =>
+                part.type === "text" ? (
+                  <MarkdownText
+                    foldPositions={positionChart?.kind === "list"}
+                    foldTrades={Boolean(timeline && !timeline.selected)}
+                  />
+                ) : null
+              }
+            </MessagePrimitive.Parts>
+          ) : (
+            <div className="leading-7 wrap-anywhere whitespace-pre-wrap">
+              <MessagePrimitive.Parts />
+            </div>
+          )}
           {typeof historyLabel === "string" && charts !== undefined && (
             <ReviewFigures charts={charts} />
           )}
@@ -204,6 +238,9 @@ function ConversationMessage({
           {timeline !== undefined && (
             <ReviewTimelineCard ask={timelineAction?.ask} timeline={timeline} />
           )}
+          {habits !== undefined && (
+            <ReviewHabitsCard ask={habitsAction?.ask} report={habits} />
+          )}
           {typeof historyLabel === "string" &&
             allocationChart !== undefined && (
               <ReviewAllocation
@@ -211,6 +248,13 @@ function ConversationMessage({
                 chart={allocationChart}
               />
             )}
+          {typeof historyLabel === "string" && holdingFilings !== undefined && (
+            <ReviewHoldingFilings
+              ask={allocationAction?.ask}
+              canOpenArchive={allocationAction?.canOpenArchive === true}
+              report={holdingFilings}
+            />
+          )}
         </>
       )}
     </MessagePrimitive.Root>
@@ -218,11 +262,15 @@ function ConversationMessage({
 }
 
 interface Controls {
+  clearPrompt: () => void;
   ledger: LedgerConnection;
   local: boolean;
   model: ReactNode;
   month: string | null;
-  onSelectMonth: (month: string | null) => void;
+  onMemory: () => void;
+  onPeriodic: () => void;
+  onSelectMonth: (month: string | null, report?: "habits") => void;
+  syncPrompt: string | null;
 }
 
 function SyncButton({
@@ -282,7 +330,7 @@ function composerLabels(month: string | null) {
   if (month === allocationMode) {
     return {
       label: "本机持仓分布问题",
-      prompt: "输入 H1 看明细，或问「查看最新持仓分布」",
+      prompt: "输入 H1 看明细，或问「持仓财报」「查看最新持仓分布」",
     };
   }
   return month
@@ -301,6 +349,10 @@ function Composer({
   ledger,
   model,
   month,
+  onMemory,
+  onPeriodic,
+  clearPrompt,
+  syncPrompt,
   onSelectMonth,
 }: Controls & {
   running: boolean;
@@ -318,8 +370,13 @@ function Composer({
     }
   }, [aui, id]);
   const saveDraft = useCallback(
-    (event: ChangeEvent<HTMLTextAreaElement>) =>
-      writeDraft(event.target.value, id),
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      const text = event.target.value;
+      writeDraft(
+        isPersonalMemoryRequest(text) || isPeriodicRequest(text) ? "" : text,
+        id
+      );
+    },
     [id]
   );
   const refocus = useCallback(
@@ -327,9 +384,11 @@ function Composer({
     []
   );
   const switchMode = useCallback(
-    (value: string | null) => {
-      onSelectMonth(value);
-      refocus();
+    (value: string | null, report?: "habits") => {
+      onSelectMonth(value, report);
+      if (!report) {
+        refocus();
+      }
     },
     [onSelectMonth, refocus]
   );
@@ -356,10 +415,14 @@ function Composer({
       <div className="flex items-center gap-1 sm:gap-2">
         {!month && model}
         <HistoryDialog
+          clearPrompt={clearPrompt}
           disabled={disabled}
           local={local}
           month={month}
           onEnter={switchMode}
+          onMemory={onMemory}
+          onPeriodic={onPeriodic}
+          syncPrompt={syncPrompt}
         />
         <div className="flex-1" />
         {month ? (
@@ -417,11 +480,13 @@ interface ThreadProps extends Controls {
   calendarAction: CalendarAction | undefined;
   curveAction: CurveAction | undefined;
   error: string;
+  habitsAction: HabitsAction | undefined;
   id: string;
   notice: string;
   onOlder: (() => Promise<void>) | undefined;
   onRetry: () => Promise<void>;
   paging: boolean;
+  periodicButton: ReactNode;
   positionAction: PositionAction | undefined;
   ready: boolean;
   recoveredDraft: { question: string } | null;
@@ -429,6 +494,7 @@ interface ThreadProps extends Controls {
   timelineAction: TimelineAction | undefined;
 }
 export function MiloThread({
+  habitsAction,
   positionAction,
   timelineAction,
   allocationAction,
@@ -438,6 +504,11 @@ export function MiloThread({
   local,
   model,
   month,
+  onMemory,
+  onPeriodic,
+  clearPrompt,
+  syncPrompt,
+  periodicButton,
   onSelectMonth,
   id,
   ready,
@@ -499,6 +570,11 @@ export function MiloThread({
                       ? curveAction
                       : undefined
                   }
+                  habitsAction={
+                    message.id === habitsAction?.messageId
+                      ? habitsAction
+                      : undefined
+                  }
                   positionAction={
                     message.id === positionAction?.messageId
                       ? positionAction
@@ -555,30 +631,37 @@ export function MiloThread({
             )}
         </div>
         <Composer
+          clearPrompt={clearPrompt}
           id={id}
           ledger={ledger}
           local={local}
           model={model}
           month={month}
+          onMemory={onMemory}
+          onPeriodic={onPeriodic}
           onSelectMonth={onSelectMonth}
           ready={ready}
           running={running}
+          syncPrompt={syncPrompt}
         />
-        {month ? (
-          <p
-            className="text-success mt-2 text-center text-[13px] leading-5 text-balance"
-            role="status"
-          >
-            复盘仅在本机处理，不会发给 DeepSeek。
-          </p>
-        ) : (
-          <p
-            className="text-muted-foreground mt-2 text-center text-[13px] leading-5 text-balance"
-            role="status"
-          >
-            DeepSeek 会收到你的问题、相关持仓和近期持仓对话。
-          </p>
-        )}
+        <div className="mt-1 flex items-center justify-between gap-2 pl-2">
+          {month ? (
+            <p
+              className="text-success text-[13px] leading-5 text-pretty"
+              role="status"
+            >
+              复盘仅在本机处理，不会发给 DeepSeek。
+            </p>
+          ) : (
+            <p
+              className="text-muted-foreground text-[13px] leading-5 text-pretty"
+              role="status"
+            >
+              DeepSeek 会收到你的问题、相关持仓和近期持仓对话。
+            </p>
+          )}
+          {periodicButton}
+        </div>
       </div>
     </ThreadPrimitive.Root>
   );

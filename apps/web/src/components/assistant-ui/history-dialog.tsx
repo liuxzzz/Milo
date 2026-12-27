@@ -3,8 +3,10 @@
 import type { ThsMonthSummary } from "@milo/contracts";
 import {
   ArrowUpRight,
+  Bell,
   CalendarDays,
   ChartNoAxesColumn,
+  NotebookPen,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -37,10 +39,18 @@ import {
 interface PickerProps {
   local: boolean;
   month: string | null;
-  onEnter: (month: string) => void;
+  onEnter: (month: string, report?: "habits") => void;
+  onMemory: () => void;
+  onPeriodic: () => void;
 }
 
-function HistoryPicker({ local, month, onEnter }: PickerProps) {
+function HistoryPicker({
+  local,
+  month,
+  onEnter,
+  onMemory,
+  onPeriodic,
+}: PickerProps) {
   const id = useId();
   const latest = currentMonth();
   const [selected, setSelected] = useState(
@@ -91,6 +101,10 @@ function HistoryPicker({ local, month, onEnter }: PickerProps) {
     [rows, expired]
   );
   const enter = useCallback(() => onEnter(selected), [onEnter, selected]);
+  const habits = useCallback(
+    () => onEnter(selected, "habits"),
+    [onEnter, selected]
+  );
   const allocation = useCallback(() => onEnter(allocationMode), [onEnter]);
   const sync = useCallback(async () => {
     if (!(rows && valid) || syncing) {
@@ -136,17 +150,50 @@ function HistoryPicker({ local, month, onEnter }: PickerProps) {
       <Button
         className="bg-sheet min-h-14 w-full justify-start shadow-none"
         disabled={syncing}
-        onClick={allocation}
+        onClick={onMemory}
         type="button"
         variant="outline"
       >
-        <ChartNoAxesColumn aria-hidden className="text-success" />
-        查看持仓分布
+        <NotebookPen aria-hidden className="text-success" />
+        个人记忆
         <span className="text-muted-foreground text-xs font-normal">
-          无需月报
+          期限与投资原则
         </span>
         <ArrowUpRight aria-hidden className="ml-auto" />
       </Button>
+      <Button
+        className="bg-sheet min-h-14 w-full justify-start shadow-none"
+        disabled={syncing}
+        onClick={onPeriodic}
+        type="button"
+        variant="outline"
+      >
+        <Bell aria-hidden className="text-success" />
+        定期复盘
+        <span className="text-muted-foreground text-xs font-normal">
+          周报与月报提醒
+        </span>
+        <ArrowUpRight aria-hidden className="ml-auto" />
+      </Button>
+      <div>
+        <Button
+          className="bg-sheet min-h-14 w-full justify-start shadow-none"
+          disabled={syncing}
+          onClick={allocation}
+          type="button"
+          variant="outline"
+        >
+          <ChartNoAxesColumn aria-hidden className="text-success" />
+          查看持仓分布
+          <span className="text-muted-foreground text-xs font-normal">
+            无需月报
+          </span>
+          <ArrowUpRight aria-hidden className="ml-auto" />
+        </Button>
+        <p className="text-muted-foreground mt-2 text-[13px] leading-5">
+          进入持仓分布后，问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
+        </p>
+      </div>
       <div>
         <label className="text-sm font-medium" htmlFor={id}>
           复盘月份
@@ -206,6 +253,21 @@ function HistoryPicker({ local, month, onEnter }: PickerProps) {
         )}
         {error.length > 0 && <p className="text-destructive">{error}</p>}
       </div>
+      {summary && (
+        <Button
+          className="bg-sheet min-h-14 w-full flex-wrap justify-start gap-y-1 whitespace-normal shadow-none"
+          disabled={syncing || !valid}
+          onClick={habits}
+          type="button"
+          variant="outline"
+        >
+          查看操作习惯
+          <span className="text-muted-foreground text-xs font-normal">
+            交易频率与原则偏差
+          </span>
+          <ArrowUpRight aria-hidden className="ml-auto" />
+        </Button>
+      )}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {!rows && error.length > 0 && (
           <Button className="h-11" onClick={retry} type="button">
@@ -250,16 +312,42 @@ export function HistoryDialog({
   local,
   month,
   onEnter,
+  onMemory,
+  onPeriodic,
+  syncPrompt,
+  clearPrompt,
   disabled,
-}: PickerProps & { disabled: boolean }) {
-  const [open, setOpen] = useState(false);
+}: PickerProps & {
+  disabled: boolean;
+  syncPrompt: string | null;
+  clearPrompt: () => void;
+}) {
+  const [manual, setManual] = useState(false);
+  const open = manual || syncPrompt !== null;
+  const setOpen = useCallback(
+    (value: boolean) => {
+      setManual(value);
+      if (!value) {
+        clearPrompt();
+      }
+    },
+    [clearPrompt]
+  );
+  const periodic = useCallback(() => {
+    setOpen(false);
+    onPeriodic();
+  }, [onPeriodic, setOpen]);
+  const memory = useCallback(() => {
+    setOpen(false);
+    onMemory();
+  }, [onMemory, setOpen]);
   const modeLabel = month === allocationMode ? "持仓分布" : month;
   const enter = useCallback(
-    (value: string) => {
+    (value: string, report?: "habits") => {
       setOpen(false);
-      onEnter(value);
+      onEnter(value, report);
     },
-    [onEnter]
+    [onEnter, setOpen]
   );
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -287,11 +375,17 @@ export function HistoryDialog({
       <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-md sm:p-8">
         <DialogTitle>同花顺账本复盘</DialogTitle>
         <DialogDescription className="leading-6">
-          问「这周的仓位变化图」查看买卖和仓位，或用「交易时间线」「最近一次清仓的交易时间线」回顾持有过程。还可以问「盈亏日历」「收益曲线和最大回撤」或「最近三个月，哪些股票持续拖累收益？」复盘问题和数据留在本机，不会发给
+          选好月份后，问「操作习惯」核对交易频率与投资原则，或用「交易时间线」「最近一次清仓的交易时间线」回顾持有过程。还可以问「这周的仓位变化图」「盈亏日历」「收益曲线和最大回撤」或「最近三个月，哪些股票持续拖累收益？」复盘问题和数据留在本机，不会发给
           DeepSeek。
         </DialogDescription>
         {open === true && (
-          <HistoryPicker local={local} month={month} onEnter={enter} />
+          <HistoryPicker
+            local={local}
+            month={syncPrompt ?? month}
+            onEnter={enter}
+            onMemory={memory}
+            onPeriodic={periodic}
+          />
         )}
       </DialogContent>
     </Dialog>

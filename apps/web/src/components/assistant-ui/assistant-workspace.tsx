@@ -10,12 +10,15 @@ import {
   type ConversationTurn,
   conversationPageSchema,
   conversationReplySchema,
+  type HoldingFilings,
   type ReviewCalendars,
   type ReviewCharts,
   type ReviewCurves,
+  type ReviewHabits,
   type ReviewPositionChart,
   type ReviewTimeline,
 } from "@milo/contracts";
+import { isPeriodicRequest, isPersonalMemoryRequest } from "@milo/domain";
 import {
   type ReactNode,
   useCallback,
@@ -34,6 +37,7 @@ import {
   errorText,
 } from "./conversation-api";
 import { curveTarget } from "./curve-ui";
+import { habitsTarget, startHabits } from "./habits-ui";
 import {
   allocationMode,
   chatScope,
@@ -44,6 +48,10 @@ import {
   saveSelectedMonth,
   turnMode,
 } from "./history-ui";
+import { MemoryDialog } from "./memory-dialog";
+import { PeriodicDialog } from "./periodic-dialog";
+import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
+import { parseMemoryEdit } from "./personal-memory";
 import { positionTarget } from "./position-ui";
 import { bindReviewAction, type ReviewRequest } from "./review-action";
 import { MiloThread } from "./thread";
@@ -57,9 +65,11 @@ interface DisplayMessage {
     custom: {
       historyLabel: string;
       allocationChart?: AllocationChart;
+      holdingFilings?: HoldingFilings;
       charts?: ReviewCharts;
       calendars?: ReviewCalendars;
       curves?: ReviewCurves;
+      habits?: ReviewHabits;
       positionChart?: ReviewPositionChart;
       timeline?: ReviewTimeline;
     };
@@ -90,9 +100,13 @@ function displayMessages(turns: ConversationTurn[]) {
               ...(turn.allocationChart && {
                 allocationChart: turn.allocationChart,
               }),
+              ...(turn.holdingFilings && {
+                holdingFilings: turn.holdingFilings,
+              }),
               ...(turn.charts?.length && { charts: turn.charts }),
               ...(turn.calendars?.length && { calendars: turn.calendars }),
               ...(turn.curves?.length && { curves: turn.curves }),
+              ...(turn.habits && { habits: turn.habits }),
               ...(turn.positionChart && { positionChart: turn.positionChart }),
               ...(turn.timeline && { timeline: turn.timeline }),
             },
@@ -118,6 +132,15 @@ export function AssistantWorkspace({
   local: boolean;
 }) {
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
+  const inbox = usePeriodicInbox();
+  const [periodic, setPeriodic] = useState<string | null>(null);
+  const openPeriodic = useCallback(() => setPeriodic(""), []);
+  const closePeriodic = useCallback(() => setPeriodic(null), []);
+  const [syncPrompt, setSyncPrompt] = useState<string | null>(null);
+  const clearPrompt = useCallback(() => setSyncPrompt(null), []);
+  const [memory, setMemory] = useState<string | null>(null);
+  const openMemory = useCallback(() => setMemory(""), []);
+  const closeMemory = useCallback(() => setMemory(null), []);
   const [before, setBefore] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [month, setMonth] = useState(() => readSelectedMonth(id));
@@ -263,6 +286,18 @@ export function AssistantWorkspace({
       if (!question) {
         return;
       }
+      if (isPeriodicRequest(question)) {
+        writeDraft("", draftId);
+        setPeriodic(question);
+        return;
+      }
+      // Memory commands open a local confirmation form. Never append the
+      // text to the shared transcript or send it as a holdings question.
+      if (isPersonalMemoryRequest(question) || parseMemoryEdit(question)) {
+        writeDraft("", draftId);
+        setMemory(question);
+        return;
+      }
       const turn: ConversationTurn = {
         id: crypto.randomUUID(),
         question,
@@ -340,8 +375,17 @@ export function AssistantWorkspace({
     },
     [blocked, lastTurn, month, run]
   );
+  const sendReview = useCallback(
+    (request: ReviewRequest, after: string | null) => {
+      const turn = { ...request, id: crypto.randomUUID() };
+      figureTurn.current = turn.id;
+      setTurns((previous) => [...previous, turn]);
+      return run(turn, after, request.historyMonth);
+    },
+    [run]
+  );
   const selectMonth = useCallback(
-    (value: string | null) => {
+    (value: string | null, report?: "habits") => {
       if (active.current || blocked) {
         return;
       }
@@ -350,6 +394,10 @@ export function AssistantWorkspace({
       setError("");
       setNotice("");
       setRecoveredDraft(null);
+      if (report === "habits" && value) {
+        const request = startHabits(value, lastTurn);
+        return request ? sendReview(request, lastTurn?.id ?? null) : undefined;
+      }
       if (
         value === allocationMode &&
         !(lastTurn?.allocation && lastTurn.answer === null)
@@ -357,7 +405,25 @@ export function AssistantWorkspace({
         return submitAllocation(latestAllocation, lastTurn?.id ?? null, true);
       }
     },
-    [blocked, lastTurn, submitAllocation]
+    [blocked, lastTurn, sendReview, submitAllocation]
+  );
+  const reviewEdition = useCallback(
+    (value: string, question: string) => {
+      if (active.current || blocked || lastTurn?.answer === null) {
+        return;
+      }
+      selectMonth(value);
+      return sendReview(
+        {
+          question: `全部账户，${question}`,
+          historyMonth: value,
+          local: true,
+          answer: null,
+        },
+        lastTurn?.id ?? null
+      );
+    },
+    [blocked, lastTurn, selectMonth, sendReview]
   );
   function submitReview(request: ReviewRequest, after: string) {
     if (
@@ -368,10 +434,7 @@ export function AssistantWorkspace({
     ) {
       return;
     }
-    const turn = { ...request, id: crypto.randomUUID() };
-    figureTurn.current = turn.id;
-    setTurns((previous) => [...previous, turn]);
-    return run(turn, after);
+    return sendReview(request, after);
   }
   const calendarAction = bindReviewAction(
     calendarTarget(lastTurn, month, blocked),
@@ -403,18 +466,32 @@ export function AssistantWorkspace({
           submitAllocation
         )}
         calendarAction={calendarAction}
+        clearPrompt={clearPrompt}
         curveAction={curveAction}
         error={remoteBusy ? "" : issue}
+        habitsAction={bindReviewAction(
+          habitsTarget(lastTurn, month, blocked),
+          submitReview
+        )}
         id={draftId}
         ledger={ledger}
         local={local}
         model={model}
         month={month}
         notice={remoteBusy ? "Milo 正在完成这段对话的回答…" : notice}
+        onMemory={openMemory}
         onOlder={before ? older : undefined}
+        onPeriodic={openPeriodic}
         onRetry={retry}
         onSelectMonth={selectMonth}
         paging={paging}
+        periodicButton={
+          <PeriodicButton
+            failed={inbox.failed}
+            onOpen={openPeriodic}
+            unread={inbox.unread}
+          />
+        }
         positionAction={bindReviewAction(
           positionTarget(lastTurn, month, blocked),
           submitReview
@@ -422,11 +499,26 @@ export function AssistantWorkspace({
         ready={ready && !remoteBusy}
         recoveredDraft={recoveredDraft?.id === draftId ? recoveredDraft : null}
         retryLabel={interrupted ? "重试" : "重新加载"}
+        syncPrompt={syncPrompt}
         timelineAction={bindReviewAction(
           timelineTarget(lastTurn, month, blocked),
           submitReview
         )}
       />
+      {periodic !== null && (
+        <PeriodicDialog
+          command={periodic}
+          onClose={closePeriodic}
+          onReview={
+            blocked || lastTurn?.answer === null ? undefined : reviewEdition
+          }
+          onSync={blocked ? undefined : setSyncPrompt}
+          onUpdate={inbox.refresh}
+        />
+      )}
+      {memory !== null && (
+        <MemoryDialog command={memory} onClose={closeMemory} />
+      )}
     </AssistantRuntimeProvider>
   );
 }
