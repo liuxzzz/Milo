@@ -1,7 +1,7 @@
 import type { LedgerHolding, ThsHistoryAccount } from "@milo/contracts";
 import { Decimal } from "decimal.js";
 import { z } from "zod";
-import { thsTradeSide } from "./ths-cycle.js";
+import { thsCurrencyCode, thsTradeSide } from "./ths-cycle.js";
 
 type Row = ThsHistoryAccount["transactions"][number];
 type Amount = Decimal | null;
@@ -22,6 +22,12 @@ interface Effect {
   before: Decimal;
   date: string;
 }
+interface Sale extends Omit<Effect, "action"> {
+  basis: Decimal;
+  netProceeds: Decimal;
+  realized: Decimal;
+  remaining: Decimal;
+}
 type Endpoint = ReturnType<typeof readThsPosition>;
 interface Analysis {
   bought: Amount;
@@ -34,6 +40,7 @@ interface Analysis {
   notes: string[];
   opening: Endpoint | null;
   reconciled: boolean;
+  sales: Sale[];
   sold: Amount;
   valuation: {
     change: Decimal;
@@ -59,7 +66,6 @@ const Percentage = Money.clone({ precision: 960 });
 const zero = new Money(0);
 const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
 const day = z.iso.date();
-const units = new Set(Intl.supportedValuesOf("currency"));
 
 function amount(raw?: string | null) {
   if (!raw || raw.length > 80 || !numeric.test(raw)) {
@@ -72,18 +78,15 @@ function amount(raw?: string | null) {
   return value.isFinite() && Math.abs(value.e) <= 60 ? value : null;
 }
 
-function currencyCode(raw: string | null) {
-  const code = raw?.trim().toUpperCase();
-  return code && units.has(code) ? code : null;
-}
-
 /** A missing row in a verified complete snapshot establishes zero units.
  * A row with unavailable fields supplies no such evidence. */
 export function readThsPosition(point: Point) {
   const { holding } = point;
   const notes: string[] = [];
-  const accountCurrency = currencyCode(point.currency);
-  const currency = holding ? currencyCode(holding.currency) : accountCurrency;
+  const accountCurrency = thsCurrencyCode(point.currency);
+  const currency = holding
+    ? thsCurrencyCode(holding.currency)
+    : accountCurrency;
   const totalAsset = amount(point.totalAsset);
   const costPrice = amount(holding?.costPrice);
   const unitsHeld = holding ? amount(holding.quantity) : zero;
@@ -338,6 +341,53 @@ function quotedPlaces(raw: string) {
   return Math.max(2, places - Number(exp ?? 0));
 }
 
+function matchesTotal(raw: string | undefined, basis: Decimal) {
+  if (raw === undefined) {
+    return true;
+  }
+  const total = amount(raw);
+  return total?.gte(0) && basis.toDecimalPlaces(quotedPlaces(raw)).eq(total);
+}
+
+// The existing inventory replay prefers an explicit opening total and
+// starts from zero for an empty holding. A sale also needs any other
+// supplied cost evidence to agree with that starting point.
+function matchesOpening(input: Input, opening: Endpoint, basis: Decimal) {
+  const holding = input.opening?.holding;
+  const quote = holding?.costPrice;
+  const { quantity, costPrice } = opening;
+  if (quantity?.isZero()) {
+    return (
+      (!holding ||
+        holding.marketValue === null ||
+        opening.marketValue?.isZero()) &&
+      matchesTotal(holding?.costBasis, zero) &&
+      (quote === undefined || costPrice?.isZero())
+    );
+  }
+  return (
+    quote === undefined ||
+    (quantity &&
+      costPrice?.gte(0) &&
+      basis.div(quantity).toDecimalPlaces(quotedPlaces(quote)).eq(costPrice))
+  );
+}
+
+function partialSale(step: Effect, cost: Decimal, netProceeds: Decimal): Sale {
+  const { date, before, after } = step;
+  const remaining = cost.mul(after).div(before);
+  const basis = cost.minus(remaining);
+  return {
+    date,
+    before,
+    after,
+    basis,
+    remaining,
+    netProceeds,
+    realized: netProceeds.minus(basis),
+  };
+}
+
 function replayCost(input: Input, rows: Row[], out: Analysis) {
   const { opening, closing, effects, notes } = out;
   if (!(opening && closing?.quantity?.gt(0) && effects.length)) {
@@ -349,6 +399,8 @@ function replayCost(input: Input, rows: Row[], out: Analysis) {
     notes.push("无法确定期初剩余成本，未复算含费成本。");
     return;
   }
+  const sales: Sale[] = [];
+  const uninterrupted = restart < 0 && matchesOpening(input, opening, basis);
   for (let i = Math.max(0, restart); i < rows.length; i += 1) {
     const step = effects[i];
     const row = rows[i];
@@ -364,9 +416,13 @@ function replayCost(input: Input, rows: Row[], out: Analysis) {
     }
     // Buy fees increase inventory cost. A sale consumes the proportional
     // basis only; its fee changes proceeds, not the remaining unit cost.
-    basis = trade.buy
-      ? basis.minus(trade.cash)
-      : basis.mul(step.after).div(step.before);
+    if (trade.buy) {
+      basis = basis.minus(trade.cash);
+    } else {
+      const sale = partialSale(step, basis, trade.cash);
+      basis = sale.remaining;
+      sales.push(sale);
+    }
   }
   const costPrice = basis.div(closing.quantity);
   const quote = input.closing?.holding?.costPrice;
@@ -375,6 +431,14 @@ function replayCost(input: Input, rows: Row[], out: Analysis) {
       ? costPrice.toDecimalPlaces(quotedPlaces(quote)).eq(closing.costPrice)
       : null;
   out.cost = { basis, costPrice, matches };
+  // A later bad fill or a contradictory endpoint invalidates every sale.
+  if (
+    uninterrupted &&
+    matches &&
+    matchesTotal(input.closing?.holding?.costBasis, basis)
+  ) {
+    out.sales = sales;
+  }
 }
 
 function compareEndpoints(input: Input, rows: Row[], out: Analysis) {
@@ -382,7 +446,7 @@ function compareEndpoints(input: Input, rows: Row[], out: Analysis) {
   if (!(out.reconciled && opening && closing)) {
     return;
   }
-  const currency = currencyCode(input.currency);
+  const currency = thsCurrencyCode(input.currency);
   if (
     !currency ||
     [opening, closing].some(
@@ -416,6 +480,7 @@ export function analyzeThsPosition(input: Input): Analysis {
     inferredClosing: null,
     reconciled: false,
     effects: [],
+    sales: [],
     valuation: null,
     weightChange: null,
     weightEffects: null,

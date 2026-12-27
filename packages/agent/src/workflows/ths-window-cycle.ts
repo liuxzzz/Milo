@@ -19,7 +19,9 @@ import {
   cycleOffset,
   cycleResponse,
 } from "./ths-cycle-text.js";
+import { checkOpenSale } from "./ths-open-sale.js";
 import type { PeriodTurn } from "./ths-period-review.js";
+import type { ReadPositionSnapshots } from "./ths-position-review.js";
 import { nextPage } from "./ths-review.js";
 import { backToTimeline, previousPage } from "./ths-timeline.js";
 import {
@@ -34,6 +36,7 @@ import type {
   WindowTrade,
 } from "./ths-window-rows.js";
 import { operationMatches } from "./ths-window-rows.js";
+import { type Rows, tradeDetail } from "./ths-window-text.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type WindowScope = Scope & { windowRows: NonNullable<Scope["windowRows"]> };
@@ -126,7 +129,7 @@ function closingForSale(windows: WindowSource[], sale: WindowTrade) {
           continue;
         }
         if (match) {
-          return;
+          return null;
         }
         match = {
           account: sale.account,
@@ -283,13 +286,72 @@ function replayIssue(
   }
 }
 
-export async function windowCycle(
-  turn: PeriodTurn,
+type SaleTurn = PeriodTurn & {
+  positionSnapshots?: ReadPositionSnapshots | undefined;
+};
+
+async function openSale(
+  turn: SaleTurn,
   scope: WindowScope,
-  windows: WindowSource[],
+  rows: Rows,
+  item: WindowTrade,
+  q: string
+): Promise<ChatResponse> {
+  if (
+    scope.windowRows.replay ||
+    summary.test(q) ||
+    stepTag.test(q) ||
+    navigation(q) ||
+    requestedCycle(q) !== undefined
+  ) {
+    return {
+      text: `${origin(scope, item)}\n\n所查区间内未找到唯一对应的清仓记录，无法还原完整持有期。`,
+      review: scope,
+    };
+  }
+  const source = rows.windows.find((w) => w.side === item.side);
+  if (!source) {
+    return { text: staleHistory };
+  }
+  const check = await checkOpenSale({
+    source,
+    scope,
+    book: item.book,
+    row: item.row,
+    read: turn.positionSnapshots,
+    signal: turn.signal,
+  });
+  if (check.stale) {
+    return { text: check.text };
+  }
+  if (!check.snapshotAt) {
+    return tradeDetail(
+      rows,
+      scope,
+      item,
+      `所查区间内未找到唯一对应的清仓记录。${check.text}暂时无法核对这笔卖出的已实现盈亏。`
+    );
+  }
+  const page = { ...scope.windowRows, saleSnapshotAt: check.snapshotAt };
+  return tradeDetail(rows, { ...scope, windowRows: page }, item, check.text);
+}
+
+function supportedRow(item: Item) {
+  return (
+    item.book.kind === "stock" &&
+    item.row.symbol &&
+    (!isTrade(item) || thsTradeSide(item.row.operation) === "卖出")
+  );
+}
+
+export async function windowCycle(
+  turn: SaleTurn,
+  scope: WindowScope,
+  rows: Rows,
   item: Item,
   q: string
 ): Promise<ChatResponse> {
+  const { windows } = rows;
   turn.signal.throwIfAborted();
   const reply = (text: string) => ({ text, review: scope });
   if (!cycleQuestion(scope, q)) {
@@ -303,14 +365,13 @@ export async function windowCycle(
     return { text: "选中的记录已变化，请重新查询流水或清仓记录。" };
   }
   const label = origin(scope, item);
-  if (
-    item.book.kind !== "stock" ||
-    !item.row.symbol ||
-    (isTrade(item) && thsTradeSide(item.row.operation) !== "卖出")
-  ) {
+  if (!supportedRow(item)) {
     return reply(`${label}\n\n请指定股票账户的普通卖出流水或清仓记录。`);
   }
   const closing = isTrade(item) ? closingForSale(windows, item) : item;
+  if (closing === undefined && isTrade(item)) {
+    return openSale(turn, scope, rows, item, q);
+  }
   if (!closing) {
     return reply(
       `${label}\n\n所查区间内未找到唯一对应的清仓记录，无法核对该笔卖出的成本与已实现盈亏。请核对清仓日期或扩大查询范围。`
@@ -374,6 +435,9 @@ export async function windowCycle(
   return {
     ...result,
     text: `${heading}\n\n${result.text}`,
-    review: { ...scope, windowRows: { ...scope.windowRows, replay } },
+    review: {
+      ...scope,
+      windowRows: { ...scope.windowRows, replay, saleSnapshotAt: undefined },
+    },
   };
 }

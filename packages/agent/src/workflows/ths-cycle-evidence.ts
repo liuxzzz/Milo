@@ -1,4 +1,5 @@
 import type { StoredThsMonth, ThsHistoryAccount } from "@milo/contracts";
+import { thsCurrencyCode } from "@milo/domain";
 
 export type ReadThsRange = (
   first: string,
@@ -23,7 +24,6 @@ interface SourceBook {
   book: ThsHistoryAccount;
   month: string;
 }
-const isoCurrency = /^[A-Za-z]{3}$/u;
 
 export function rangeMonths(first: string, last: string) {
   const result: string[] = [];
@@ -91,12 +91,6 @@ function overlaps(book: ThsHistoryAccount, target: ClosingTarget) {
   );
 }
 
-function accountCurrency(book: ThsHistoryAccount) {
-  return book.currency && isoCurrency.test(book.currency)
-    ? book.currency.toUpperCase()
-    : null;
-}
-
 function joinRecords(sources: SourceBook[], target: ClosingTarget) {
   const { closing } = target;
   if (!closing.symbol) {
@@ -116,7 +110,7 @@ function joinRecords(sources: SourceBook[], target: ClosingTarget) {
     if (book.profitUnavailable) {
       return `${month} 的股票账户只返回区间外的净值点，不能确认持有期内的交易覆盖。`;
     }
-    currencies.add(accountCurrency(book));
+    currencies.add(thsCurrencyCode(book.currency));
     // Calendar labels may be abbreviated. Only market and type serve as
     // disambiguators. No calendar P&L is used to reconstruct a sale.
     for (const item of book.attribution?.items.filter(

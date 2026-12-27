@@ -14,6 +14,7 @@ interface Selection {
   end: string;
   snapshots: LedgerAccountList[];
   start: string;
+  strictBoundaries?: boolean;
   symbol: string;
   through: string;
 }
@@ -144,7 +145,8 @@ function readAccount(snapshot: LedgerAccountList, id: string) {
 
 function readSnapshot(
   source: ReturnType<typeof readAccount>,
-  target: { name: string | undefined; symbol: string }
+  target: { name: string | undefined; symbol: string },
+  strictBoundaries: boolean
 ) {
   if (!source) {
     return;
@@ -154,12 +156,12 @@ function readSnapshot(
   const matches = holdings.filter((h) => h.symbol === target.symbol);
   const holding = matches[0] ?? null;
   const name = target.name ?? holding?.name;
-  if (
+  const ambiguous =
     matches.length > 1 ||
     (target.name && holding?.name && target.name !== holding.name) ||
     (name &&
-      holdings.some((h) => h.name === name && h.symbol !== target.symbol))
-  ) {
+      holdings.some((h) => h.name === name && h.symbol !== target.symbol));
+  if (ambiguous && !strictBoundaries) {
     return;
   }
   const time = sourceTime(sourceAsOf, importedAt);
@@ -172,7 +174,7 @@ function readSnapshot(
       ...(totalAsset === undefined ? {} : { totalAsset }),
     },
   };
-  return { time, value };
+  return { time, value, ambiguous };
 }
 
 function sameAsset(total: string | undefined, evidence: string[]) {
@@ -220,7 +222,12 @@ function boundary(
     ) {
       continue;
     }
-    if (found && !isDeepStrictEqual(found.point.holding, value.point.holding)) {
+    // Never fall back to a different import to price a sale if a matching
+    // closing balance supplies contradictory security identities.
+    if (
+      snapshot.ambiguous ||
+      (found && !isDeepStrictEqual(found.point.holding, value.point.holding))
+    ) {
       return;
     }
     found ??= value;
@@ -245,10 +252,12 @@ export function selectPositionPoints(input: Selection): Points {
   if (!target) {
     return { notes: ["证券名称、代码、市场或品种存在冲突，未关联持仓。"] };
   }
-  const reads = accounts.map((source) => readSnapshot(source, target));
+  const reads = accounts.map((source) =>
+    readSnapshot(source, target, input.strictBoundaries ?? false)
+  );
   const result: Points = { notes: [] };
   // The first slot is the current import, even if it is CSV or incomplete.
-  if (reads[0]) {
+  if (reads[0] && !reads[0].ambiguous) {
     result.latest = reads[0].value;
   }
   if (

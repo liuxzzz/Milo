@@ -53,6 +53,9 @@ function analyze(patch: Partial<Input> = {}) {
   assert.deepEqual(input, original);
   assert.doesNotMatch(JSON.stringify(result), hidden);
   assert.doesNotMatch(result.notes.join(""), hiddenInNotes);
+  if (!result.cost?.matches) {
+    assert.deepEqual(result.sales, []);
+  }
   return result;
 }
 
@@ -277,6 +280,183 @@ test("independent moving average uses net cash or gross turnover, never entry co
   assert.equal(mismatch.cost?.matches, false);
   assert.equal(mismatch.cost?.costPrice.toString(), "9.66");
   assert.equal(mismatch.closing?.costPrice?.toString(), "-1");
+});
+
+test("an empty opening with positive market value cannot anchor a sale", () => {
+  const end = {
+    ...closing,
+    holding: { ...holding, quantity: "1", costPrice: "10.10" },
+  };
+  const conflict = {
+    ...opening,
+    holding: { ...holding, quantity: "0", costPrice: "0" },
+  };
+  assert.equal(analyze({ opening: empty, closing: end }).sales.length, 1);
+  assert.deepEqual(analyze({ opening: conflict, closing: end }).sales, []);
+});
+
+test("each partial sale consumes its own moving cost and deducts its fee once", () => {
+  const add = {
+    ...buy,
+    date: "2026-01-06",
+    quantity: "1",
+    price: "7",
+    amount: "7",
+    fee: "0.02",
+  };
+  const trim = {
+    ...sell,
+    date: "2026-01-07",
+    quantity: "3",
+    price: "8",
+    amount: "24",
+    fee: "0.11",
+  };
+  const end = {
+    ...closing,
+    holding: { ...holding, quantity: "1", costBasis: "9.00" },
+  };
+  const result = analyze({ rows: [trim, sell, add, buy], closing: end });
+  assert.ok(result.notes.join("").includes("期初账本单位成本"));
+  assert.deepEqual(
+    result.sales.map((sale) => [
+      sale.date,
+      sale.before.toString(),
+      sale.after.toString(),
+      sale.basis.toString(),
+      sale.remaining.toString(),
+      sale.netProceeds.toString(),
+      sale.realized.toString(),
+    ]),
+    [
+      [sell.date, "5", "3", "19.32", "28.98", "23.8", "4.48"],
+      [trim.date, "4", "1", "27", "9", "23.89", "-3.11"],
+    ]
+  );
+  assert.ok(result.cost?.basis.eq(9));
+  for (const patch of [{ fee: null }, { amount: "23.90" }, { fee: "-1" }]) {
+    const invalid = analyze({
+      rows: [buy, sell, add, { ...trim, ...patch }],
+      closing: end,
+    });
+    assert.ok(invalid.reconciled);
+    assert.equal(invalid.cost, null);
+    assert.deepEqual(invalid.sales, []);
+  }
+});
+
+test("sale costs preserve fractional fees and quantities above the safe integer range", () => {
+  const costPrice = "1.000000000000000001";
+  const sold = "9007199254740992";
+  const { sales } = analyze({
+    opening: {
+      ...opening,
+      holding: { ...holding, quantity: "9007199254740993", costPrice },
+    },
+    closing: { ...closing, holding: { ...holding, quantity: "1", costPrice } },
+    rows: [{ ...sell, price: "1", quantity: sold, amount: sold, fee: "1e-18" }],
+  });
+  const [sale] = sales;
+  assert.ok(sale);
+  assert.equal(sale.basis.toString(), "9007199254740992.009007199254740992");
+  assert.equal(sale.remaining.toString(), costPrice);
+  assert.equal(
+    sale.netProceeds.toString(),
+    "9007199254740991.999999999999999999"
+  );
+  assert.equal(sale.realized.toString(), "-0.009007199254740993");
+});
+
+test("a verified flat opening permits recurring sale costs at the closing quote precision", () => {
+  const fills = [
+    { ...buy, price: "1", fee: "1", amount: "3" },
+    { ...sell, price: "2", quantity: "1", amount: "1.8" },
+  ];
+  const end = { ...closing, holding: { ...holding, costPrice: "1.3333" } };
+  const result = analyze({ opening: empty, rows: fills, closing: end });
+  const [sale] = result.sales;
+  assert.ok(sale);
+  assert.equal(sale.basis.toFixed(16), "1.3333333333333333");
+  assert.equal(sale.remaining.toFixed(16), "2.6666666666666667");
+  assert.equal(sale.realized.toFixed(16), "0.4666666666666667");
+  assert.ok(sale.remaining.plus(sale.basis).eq(4));
+  const finer = analyze({
+    opening: empty,
+    rows: fills,
+    closing: { ...end, holding: { ...holding, costPrice: "1.33330" } },
+  });
+  assert.equal(finer.cost?.matches, false);
+  assert.deepEqual(finer.sales, []);
+  const flat = { ...holding, quantity: "0", marketValue: "0", costPrice: "0" };
+  for (const patch of [
+    { costBasis: "0.00001" },
+    { costBasis: "NaN" },
+    { costPrice: "0.0001" },
+    { costPrice: "-5" },
+    { costPrice: "NaN" },
+  ]) {
+    const conflicting = analyze({
+      opening: { ...opening, holding: { ...flat, ...patch } },
+      rows: fills,
+      closing: end,
+    });
+    assert.equal(conflicting.cost?.matches, true);
+    assert.deepEqual(conflicting.sales, []);
+  }
+});
+
+test("independent inventory results survive conflicting or incomplete sale evidence", () => {
+  const { costPrice: _price, ...withoutPrice } = holding;
+  const initial = { ...withoutPrice, costBasis: "18" };
+  const explicit = analyze({ opening: { ...opening, holding: initial } });
+  assert.equal(explicit.sales.length, 1);
+  assert.ok(!explicit.notes.join("").includes("期初账本单位成本"));
+  for (const costPrice of ["9.01", "-2", "NaN"]) {
+    const result = analyze({
+      opening: { ...opening, holding: { ...initial, costPrice } },
+    });
+    assert.ok(result.cost?.matches);
+    assert.deepEqual(result.sales, []);
+  }
+  for (const costBasis of ["28.979", "-28.98", "NaN"]) {
+    const result = analyze({
+      closing: { ...closing, holding: { ...closing.holding, costBasis } },
+    });
+    assert.ok(result.cost?.matches);
+    assert.deepEqual(result.sales, []);
+  }
+  const totalOnly = analyze({
+    closing: {
+      ...closing,
+      holding: { ...withoutPrice, quantity: "3", costBasis: "28.98" },
+    },
+  });
+  assert.equal(totalOnly.cost?.matches, null);
+  assert.deepEqual(totalOnly.sales, []);
+  for (const start of [withoutPrice, { ...holding, costBasis: "-18" }]) {
+    const result = analyze({ opening: { ...opening, holding: start } });
+    assert.equal(result.cost, null);
+    assert.deepEqual(result.sales, []);
+  }
+});
+
+test("a reopening suppresses partial sales on both sides of the flat position", () => {
+  const result = analyze({
+    opening: empty,
+    rows: [
+      buy,
+      sell,
+      { ...sell, date: "2026-01-06", quantity: "1", amount: "12" },
+      { ...buy, date: "2026-01-07" },
+      { ...sell, date: "2026-01-08" },
+    ],
+    closing: {
+      ...closing,
+      holding: { ...holding, quantity: "1", costPrice: "10.10" },
+    },
+  });
+  assert.ok(result.reconciled && result.cost?.matches);
+  assert.deepEqual(result.sales, []);
 });
 
 test("a zero opening permits an initial purchase and a later reopening starts a separate inventory", () => {

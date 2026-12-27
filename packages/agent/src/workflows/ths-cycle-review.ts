@@ -16,6 +16,7 @@ import {
   staleHistory,
 } from "./ths-cycle-evidence.js";
 import { closingText, cycleOffset, cycleResponse } from "./ths-cycle-text.js";
+import { checkOpenSale } from "./ths-open-sale.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
 import { positionQuestion } from "./ths-position-chart.js";
 import {
@@ -34,8 +35,9 @@ import {
   previousPage,
   timelineQuestion,
 } from "./ths-timeline.js";
-
+import { describeTrade, tradeFollowUp } from "./ths-trade-detail.js";
 import { reviewThsTrend } from "./ths-trend-review.js";
+import { requestedAction } from "./ths-window-query.js";
 import { reviewWindowRows } from "./ths-window-review.js";
 
 export type { ReadThsRange } from "./ths-cycle-evidence.js";
@@ -50,11 +52,11 @@ const entireHistory = /从.*到|全程|整个持有期|完整复盘/u;
 const full =
   /清仓.*复盘|复盘.*清仓|建仓.*清仓|开仓.*清仓|完整复盘|持有期复盘|交易全程|整个持有期|完整交易|清仓过程|清仓详情|清仓.*加仓/u;
 const follow =
-  /再看|看看|查看|请|当时|我|这次|这个|这一?笔|这一?次|那笔|刚才|从头|整个|持有期|卖出后|买入后|清仓后|这段|的|期间|一共|总共|中间|还有|到底|实际|有没有|有没|有|没|了|呢|还|剩|是多少|多少钱|多大|几次|几笔|多少|为什么|怎么|如何|买|卖|原因|理由|手续费|费用|盈亏|收益|赚|亏|成本|余量|数量|持仓|备注|操作|记录|交易|明细|分摊|加仓|减仓|加过仓|减过仓|算|[笔钱次的股了入出吗啊和是看，。？！、,\s?!]/gu;
+  /再看|看看|查看|请|当时|我|这次|这个|这一?笔|这一?次|那笔|刚才|从头|整个|持有期|卖出后|买入后|清仓后|这段|的|期间|一共|总共|中间|还有|到底|实际|有没有|有没|有|没|了|呢|还|剩|是多少|多少钱|多大|几次|几笔|多少|为什么|怎么|如何|买|卖|原因|理由|手续费|费用|已实现盈亏|已实现收益|净盈亏|净赚|盈利|亏损|净额|几股|利润|盈亏|收益|赚|亏|成本|余量|数量|持仓|备注|操作|记录|交易|明细|分摊|加仓|减仓|加过仓|减过仓|算|[笔钱元次的股了入出吗啊和是看，。？！、,\s?!]/gu;
 const cycleWords =
-  /最近|最新|最后|一次|一笔|一条|1次|1笔|上次|同花顺|投资账本|复盘|完整|全部|建仓|开仓|清仓|持有期|操作|交易|全程|编号|账户|证券|股票|个股|基金|代码|直接|查看|看看|记录|详情|明细|过程|还原|一下|再看|之前|刚才|这只|那只|这笔|这次|这个|一共|总共|已经|实际|到底|期间|当时|为什么|原因|理由|有没有|加仓|减仓|买入|卖出|手续费|费用|成本|数量|盈利|持仓|余量|盈亏|收益|多少|几次|几笔|备注|中间|第一次|第一|整个|下|怎么|加过仓|减过仓|分摊|几股|剩余|还剩|卖出后|后|[它帮我查想请看有了的是在从到和及呢吗啊赚亏钱股次，。？！、,\s?!：:]/gu;
+  /最近|最新|最后|一次|一笔|一条|1次|1笔|上次|同花顺|投资账本|复盘|完整|全部|建仓|开仓|清仓|持有期|操作|交易|全程|编号|账户|证券|股票|个股|基金|代码|直接|查看|看看|记录|详情|明细|过程|还原|一下|再看|之前|刚才|这只|那只|这笔|这次|这个|一共|总共|已经|实际|到底|期间|当时|为什么|原因|理由|有没有|加仓|减仓|买入|卖出|手续费|费用|成本|数量|盈利|持仓|余量|已实现盈亏|已实现收益|净盈亏|净赚|亏损|净额|利润|盈亏|收益|多少|几次|几笔|备注|中间|第一次|第一|整个|下|怎么|加过仓|减过仓|分摊|几股|剩余|还剩|卖出后|后|[它帮我查想请看有了的是在从到和及呢吗啊赚亏钱元股次，。？！、,\s?!：:]/gu;
 const pinned = /这只|那只|它|这笔|该笔|这次|上面|刚才/u;
-const detailQuestion = /盈亏|赚|亏|利润|成本|收益|余量|剩余|还剩/u;
+const detailQuestion = /盈亏|盈利|赚|亏|利润|净额|成本|收益|余量|剩余|还剩/u;
 const summary =
   /完整复盘|交易全程|整个持有期|建仓.*清仓|持有期|加仓|减仓|几次|几笔/u;
 const unknown =
@@ -62,6 +64,7 @@ const unknown =
 
 interface Turn {
   data: StoredThsMonth;
+  positionSnapshots: ReadPositionSnapshots | undefined;
   prior: Scope | undefined;
   readRange: ReadThsRange | undefined;
   signal: AbortSignal;
@@ -104,6 +107,7 @@ async function showCycle(
   target: ClosingTarget,
   options: {
     resume?: boolean;
+    question?: string;
     cycleNumber?: number | undefined;
     step?: number | undefined;
     entry?: number;
@@ -142,6 +146,16 @@ async function showCycle(
       ) + 1
     : options.step;
   const offset = options.offset ?? 0;
+  if (step && options.question) {
+    const action = requestedAction(options.question);
+    const trade = evidence.rows[step - 1]?.row;
+    if (
+      action === null ||
+      (action && trade && thsTradeSide(trade.operation) !== action)
+    ) {
+      return { text: "请核对这笔流水的 T 编号与买卖方向。", review: prior };
+    }
+  }
   return cycleResponse(
     data,
     target,
@@ -165,8 +179,13 @@ async function fromSale(
   ) {
     return answer;
   }
-  const sale = data.accounts[scope.account - 1]?.transactions[scope.entry - 1];
-  if (!sale || thsTradeSide(sale.operation) !== "卖出") {
+  const book = data.accounts[scope.account - 1];
+  const sale = book?.transactions[scope.entry - 1];
+  if (
+    book?.kind !== "stock" ||
+    !sale ||
+    thsTradeSide(sale.operation) !== "卖出"
+  ) {
     return answer;
   }
   const matches = closingRows(data, scope).filter(
@@ -174,7 +193,36 @@ async function fromSale(
       sale.date >= closing.openDate && sale.date <= closing.closeDate
   );
   const [target] = matches;
-  if (!target || matches.length !== 1) {
+  if (!target) {
+    const check = await checkOpenSale({
+      source: { start: `${data.month}-01`, end: data.through, months: [data] },
+      scope,
+      book,
+      row: sale,
+      read: turn.positionSnapshots,
+      signal: turn.signal,
+    });
+    if (check.stale) {
+      return { text: check.text };
+    }
+    if (!check.snapshotAt) {
+      return {
+        ...answer,
+        text: `${answer.text}\n\n该笔卖出未对应本月唯一的完整清仓记录。${check.text}若后来才清仓，请切到清仓月查询。`,
+      };
+    }
+    const detail = describeTrade(
+      data,
+      { account: scope.account, entry: scope.entry, row: sale },
+      check.text
+    );
+    return {
+      ...answer,
+      review: { ...scope, saleSnapshotAt: check.snapshotAt },
+      text: `${detail.text}\n\n${monthSource(data)}`,
+    };
+  }
+  if (matches.length !== 1) {
     return {
       ...answer,
       text: `${answer.text}\n\n该笔卖出未对应本月唯一的完整清仓记录。若后来才清仓，请切到清仓月查询。`,
@@ -298,13 +346,14 @@ function resumeCycle(turn: Turn, q: string, scope: Scope) {
     return showCycle(turn, target, {
       resume: true,
       step: Number(tag.groups?.step),
+      question: q,
     });
   }
   const reset = cycle.cycleNumber ? entireHistory.test(q) : summary.test(q);
   const focus = reset
     ? {}
     : { step: cycle.step, cycleNumber: cycle.cycleNumber };
-  return showCycle(turn, target, { resume: true, ...focus });
+  return showCycle(turn, target, { resume: true, question: q, ...focus });
 }
 
 export async function reviewThsHistory(
@@ -317,7 +366,10 @@ export async function reviewThsHistory(
   positionSnapshots?: ReadPositionSnapshots
 ): Promise<ChatResponse> {
   const q = timelineQuestion(
-    positionQuestion(question, Boolean(prior?.windowRows)),
+    positionQuestion(
+      tradeFollowUp(question, prior),
+      Boolean(prior?.windowRows)
+    ),
     Boolean(prior?.cycle || prior?.windowRows?.replay)
   );
   const ordinary = () => reviewThsMonth(data, q, prior, today);
@@ -327,33 +379,24 @@ export async function reviewThsHistory(
   ) {
     return ordinary();
   }
-  const turn = { data, prior, readRange, signal, today };
-  const curve = await reviewThsCurve({ ...turn, positionSnapshots }, q);
+  const turn = { data, prior, readRange, signal, today, positionSnapshots };
+  const curve = await reviewThsCurve(turn, q);
   if (curve) {
     return curve;
   }
-  const calendar = await reviewThsCalendar({ ...turn, positionSnapshots }, q);
+  const calendar = await reviewThsCalendar(turn, q);
   if (calendar) {
-    return await retainCurveOrigin({ ...turn, positionSnapshots }, calendar);
+    return await retainCurveOrigin(turn, calendar);
   }
-  const trend = await reviewThsTrend({ ...turn, positionSnapshots }, q);
+  const trend = await reviewThsTrend(turn, q);
   if (trend) {
     return trend;
   }
-  const windowAnswer = await reviewWindowRows(
-    { ...turn, positionSnapshots },
-    q
-  );
+  const windowAnswer = await reviewWindowRows(turn, q);
   if (windowAnswer) {
-    return await retainCurveOrigin(
-      { ...turn, positionSnapshots },
-      windowAnswer
-    );
+    return await retainCurveOrigin(turn, windowAnswer);
   }
-  const comparison = await reviewThsComparison(
-    { ...turn, positionSnapshots },
-    q
-  );
+  const comparison = await reviewThsComparison(turn, q);
   if (comparison) {
     return comparison;
   }
@@ -375,13 +418,13 @@ export async function reviewThsHistory(
   ) {
     return explicitCycle(turn, q);
   }
-  const position = await reviewThsPositions({ ...turn, positionSnapshots }, q);
+  const position = await reviewThsPositions(turn, q);
   if (position) {
     return position;
   }
   const period = await reviewThsPeriod(turn, q);
   if (period) {
-    return await retainCurveOrigin({ ...turn, positionSnapshots }, period);
+    return await retainCurveOrigin(turn, period);
   }
   const result = ordinary();
   return detailQuestion.test(q) && result.review !== prior

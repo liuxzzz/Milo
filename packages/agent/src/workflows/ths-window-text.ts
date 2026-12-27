@@ -135,6 +135,7 @@ export function listRows(
         ...scope.windowRows,
         choices,
         selected: undefined,
+        saleSnapshotAt: undefined,
         replay: undefined,
       },
     },
@@ -155,7 +156,8 @@ export function listRows(
 export function tradeDetail(
   context: Rows,
   scope: WindowScope,
-  item: WindowTrade
+  item: WindowTrade,
+  calculation?: string
 ): ChatResponse {
   const { row, month, sourceAccount, entry } = item;
   const { safe, origin } = fields(context, item);
@@ -172,9 +174,10 @@ export function tradeDetail(
       `备注　${safe(row.note)}`,
       `原月报 ${month.month} · 流水 #${sourceAccount}-${entry}。原编号使用当月的账户顺序。`,
       ...context.warnings,
-      sale
-        ? "可追问「这笔卖出赚了多少」，需在所查范围内找到对应清仓记录。"
-        : "",
+      calculation ??
+        (sale
+          ? "可追问「这笔卖出赚了多少」，用清仓记录或两端持仓快照核对。"
+          : ""),
       "同花顺投资账本 · 金额沿用原流水正负号。回复「返回列表」可继续选择。",
     ]
       .filter(Boolean)

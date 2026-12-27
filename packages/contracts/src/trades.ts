@@ -217,6 +217,7 @@ const windowRowsSchema = z
     offset: z.int().nonnegative(),
     choices: z.array(z.int().positive()).max(6),
     selected: z.int().positive().optional(),
+    saleSnapshotAt: z.iso.datetime().optional(),
     replay: z
       .strictObject({
         offset: z.int().nonnegative(),
@@ -227,9 +228,10 @@ const windowRowsSchema = z
       .optional(),
   })
   .refine(
-    ({ choices, selected, replay, kind, operation }) =>
+    ({ choices, selected, replay, kind, operation, saleSnapshotAt }) =>
       (!selected || choices.includes(selected)) &&
       (!replay || selected !== undefined) &&
+      (!saleSnapshotAt || (kind === "trades" && !!selected && !replay)) &&
       (kind === "trades" || !operation)
   );
 
@@ -264,6 +266,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
         })
         .optional(),
       entry: z.int().positive().optional(),
+      saleSnapshotAt: z.iso.datetime().optional(),
       choices: z
         .array(z.string().regex(/^#[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
         .max(6)
@@ -335,6 +338,13 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       symbol: z.string().min(1).max(256).optional(),
       offset: z.int().nonnegative().optional(),
     })
+    .refine(
+      (s) =>
+        !s.saleSnapshotAt ||
+        (s.view === "trades" &&
+          Boolean(s.account && s.entry && s.symbol) &&
+          !(s.period || s.cycle || s.comparison || s.windowRows))
+    )
     .refine(
       (s) =>
         !s.timelineOrigin ||

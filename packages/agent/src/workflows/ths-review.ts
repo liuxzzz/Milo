@@ -781,7 +781,7 @@ function listScope(prior: Scope): Scope {
         revision: prior.revision,
         ...prior.timelineOrigin,
       }
-    : { ...prior, entry: undefined };
+    : { ...prior, entry: undefined, saleSnapshotAt: undefined };
 }
 
 function withMonthlyDetail(

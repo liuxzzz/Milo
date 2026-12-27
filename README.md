@@ -102,7 +102,11 @@ The latest snapshot shows the ledger’s reported unit cost. When both snapshots
 
 Ask **11月30日到12月4日的交易流水** for transactions across a month boundary or **B1 的同期交易流水** after a comparison. The two-period list skips dates between the periods. Pick a reference on the current page and ask **L1 的费用和备注** for the fee and note. Use **返回列表** to return to the list or **返回两期盈亏** to revisit the comparison. The display order of same-day trades does not establish execution order.
 
-Ask **11月30日到12月4日的清仓记录** to find positions by closing date. Choose a reference such as `D1` to review the entire holding period. For an ordinary stock sale on the transaction list, ask **L1 这笔卖出赚了多少？**. Milo needs a unique matching closure within the requested dates.
+Select an ordinary stock sale and choose **核对卖出盈亏**, or ask **L1 这笔卖出赚了多少？**. Milo looks for a matching closure first. For a mainland stock held in CNY that remains open, Milo can also calculate net proceeds, allocated cost, realized profit or loss, and the remaining shares and cost immediately after the sale. Follow up with **分摊成本呢** to stay on that trade.
+
+An open position requires a complete transaction history for the selected period and closing snapshots for the day before it starts and the day it ends. In a comparison, Milo uses only the period containing the sale. It explains any missing evidence, ambiguous order of same-day trades or mismatch with the closing unit cost. See the [validation notes](docs/DEVELOPMENT.zh-CN.md#单笔卖出验收--2026-12-28).
+
+Ask **11月30日到12月4日的清仓记录** to find positions by closing date. Choose a reference such as `D1` to review the entire holding period.
 
 Ask **所选月交易流水** to return to the selected month and use a reference such as `#1-3` for details. **最近一笔卖出** looks up the most recent sale. In the closing month, ask **清仓复盘** or **最近一次清仓** and choose a reference such as `C1-1` if several records match. The `#` and `C` references in date-range details follow the account order of the original monthly report.
 

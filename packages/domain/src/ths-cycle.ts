@@ -34,8 +34,18 @@ const Money = Decimal.clone({
 });
 const numeric = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
 const ordinary = /^(?:证券|股票|普通)?(?<side>买入|卖出)(?:成交)?$/u;
-const unknownCurrency = /^(?:-+|未知|币种未知|null|N\/A|unknown)$/iu;
+const currencyCodes = new Set(Intl.supportedValuesOf("currency"));
+const currencyLetters = /^[A-Za-z]{3}$/u;
 const day = z.iso.date();
+
+export function thsCurrencyCode(raw: string | null) {
+  const text = raw?.trim();
+  if (!(text && currencyLetters.test(text))) {
+    return null;
+  }
+  const code = text.toUpperCase();
+  return currencyCodes.has(code) ? code : null;
+}
 
 function amount(value: string | null) {
   if (!value || value.length > 80 || !numeric.test(value)) {
@@ -215,7 +225,7 @@ export function replayThsCycle(
   closed: Closed,
   currency: string | null
 ) {
-  if (!currency?.trim() || unknownCurrency.test(currency.trim())) {
+  if (!thsCurrencyCode(currency)) {
     return reject("缺少明确币种，无法核对费用和盈亏。");
   }
   const trace = traceThsQuantity(rows, closed);

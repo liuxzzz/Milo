@@ -12,6 +12,7 @@ import {
   timelineDetails,
   timelineJumps,
   timelinePage,
+  timelineSaleQuestion,
   timelineTitles,
 } from "./timeline-ui";
 
@@ -147,13 +148,14 @@ function TimelineHeader({
 }) {
   const { direction, range, more, back } = timelinePage(timeline);
   const jumps = timelineJumps(timeline);
+  const sale = timelineSaleQuestion(timeline);
   const run = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => ask?.(event.currentTarget.value),
     [ask]
   );
   return (
     <figcaption className="mx-1.5 border-b pb-2">
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
         <div>
           <span className="text-sm font-medium">
             {timelineTitles[timeline.kind]}
@@ -164,15 +166,28 @@ function TimelineHeader({
           <p className="text-muted-foreground mt-0.5 text-xs">{range}</p>
         </div>
         {ask !== undefined && timeline.selected !== undefined && (
-          <Button
-            className="h-11 px-2 text-[13px]"
-            onClick={run}
-            type="button"
-            value="返回时间线"
-            variant="secondary"
-          >
-            返回时间线
-          </Button>
+          <div className="flex flex-wrap gap-1">
+            {sale !== undefined && (
+              <Button
+                className="h-11 px-2 text-[13px]"
+                onClick={run}
+                type="button"
+                value={sale}
+                variant="secondary"
+              >
+                核对卖出盈亏
+              </Button>
+            )}
+            <Button
+              className="h-11 px-2 text-[13px]"
+              onClick={run}
+              type="button"
+              value="返回时间线"
+              variant={sale ? "ghost" : "secondary"}
+            >
+              返回时间线
+            </Button>
+          </div>
         )}
         {ask !== undefined && (back || more) && (
           <div className="flex gap-1">

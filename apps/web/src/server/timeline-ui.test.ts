@@ -14,6 +14,7 @@ import {
   timelineDetails,
   timelineJumps,
   timelinePage,
+  timelineSaleQuestion,
   timelineTarget,
 } from "../components/assistant-ui/timeline-ui";
 import { chatPayload } from "../lib/chat-context";
@@ -186,6 +187,158 @@ test("detail disables page controls and the selected ref, but keeps other visibl
     action.ask(value);
   }
   assert.deepEqual(calls, ["#2-4", "返回时间线"]);
+});
+
+function monthlySale(operation: string, book: TimelineItem["book"] = "stock") {
+  const selected = "#1-2";
+  const rows = [selected, "#1-1"].map((ref) => ({
+    ...item,
+    ref,
+    account: 1,
+    book,
+    operation,
+  }));
+  return answer(
+    { kind: "month", offset: 0, count: 2, items: rows, selected },
+    {
+      ...base,
+      view: "trades",
+      account: 1,
+      entry: 2,
+      choices: [selected],
+      timelineOrigin: { offset: 0, choices: rows.map((row) => row.ref) },
+    }
+  );
+}
+
+test("only the selected monthly sale can request its profit, bound to the original turn and local month", () => {
+  const turn = monthlySale("证券卖出成交");
+  const question = "#1-2 这笔卖出赚了多少";
+  assert.ok(turn.timeline);
+  assert.equal(timelineSaleQuestion(turn.timeline), question);
+  const calls: string[] = [];
+  const action = bindReviewAction(
+    timelineTarget(turn, month, false),
+    (request, after) => {
+      assert.equal(after, turn.id);
+      calls.push(request.question);
+      assert.deepEqual(
+        JSON.parse(chatPayload([turn, { ...request, id: randomUUID() }]).body),
+        {
+          local: true,
+          historyMonth: month,
+          review: turn.review,
+          messages: [{ role: "user", content: question }],
+        }
+      );
+    }
+  );
+  assert.ok(action);
+  for (const value of [
+    "#1-1 这笔卖出赚了多少",
+    "L1 这笔卖出赚了多少",
+    "这笔卖出赚了多少",
+    question,
+  ]) {
+    action.ask(value);
+  }
+  assert.deepEqual(calls, [question]);
+  assert.equal(timelineTarget(turn, month, true), null);
+  assert.equal(timelineTarget(turn, "2026-11", false), null);
+  assert.equal(timelineTarget(turn, null, false), null);
+  assert.equal(timelineTarget({ ...turn, answer: null }, month, false), null);
+  assert.equal(
+    conversationTurnSchema.safeParse({
+      ...turn,
+      timeline: { ...turn.timeline, selected: "#1-1" },
+    }).success,
+    false
+  );
+});
+
+test("a sale in a period or either comparison window uses its visible L number, including later pages", () => {
+  const earlier = { start: "2026-12-01", end: item.date, versions: [revision] };
+  const later = {
+    start: "2026-12-05",
+    end: "2026-12-08",
+    versions: [revision],
+  };
+  for (const side of ["period", "earlier", "later"] as const) {
+    const offset = side === "earlier" ? 6 : 0;
+    const ref = `L${offset + 1}`;
+    const date = side === "later" ? later.end : earlier.end;
+    const timeline: ReviewTimeline = {
+      kind: "window",
+      offset,
+      count: offset + 1,
+      selected: ref,
+      items: [{ ...item, date, ref, side, operation: "普通卖出" }],
+    };
+    const turn = answer(timeline, {
+      ...base,
+      ...(side === "period"
+        ? { view: "contribution" as const, period: earlier }
+        : {
+            view: "comparison" as const,
+            comparison: { earlier, later, choices: [], filter: "all" as const },
+          }),
+      windowRows: {
+        kind: "trades",
+        offset,
+        choices: [offset + 1],
+        selected: offset + 1,
+      },
+    });
+    const question = `${ref} 这笔卖出赚了多少`;
+    assert.equal(timelineSaleQuestion(timeline), question);
+    const target = timelineTarget(turn, month, false);
+    assert.ok(target);
+    assert.equal(target.after, turn.id);
+    assert.deepEqual(target.request(question), {
+      local: true,
+      historyMonth: month,
+      question,
+      answer: null,
+    });
+    assert.equal(target.request("返回时间线")?.question, "返回时间线");
+    assert.equal(target.request("L2 这笔卖出赚了多少"), null);
+    assert.equal(target.request("#2-9 这笔卖出赚了多少"), null);
+  }
+});
+
+test("unselected, non-sale, fund and replay rows never offer a new sale check", () => {
+  const sale = monthlySale("卖出");
+  assert.ok(sale.timeline);
+  const page = { ...sale.timeline, selected: undefined };
+  for (const turn of [
+    answer(page, {
+      ...base,
+      view: "trades",
+      offset: 0,
+      choices: ["#1-2", "#1-1"],
+    }),
+    monthlySale("买入"),
+    monthlySale("卖出", "fund"),
+    monthlySale("赎回", "fund"),
+    monthlySale("融资卖出"),
+    monthlySale("已隐藏"),
+    answer(
+      { ...cycle, selected: "T2" },
+      {
+        ...base,
+        view: "cleared",
+        account: 2,
+        cycle: { index: 1, versions: [revision], step: 2 },
+      }
+    ),
+  ]) {
+    assert.ok(turn.timeline);
+    assert.equal(timelineSaleQuestion(turn.timeline), undefined);
+    const target = timelineTarget(turn, month, false);
+    assert.ok(target);
+    assert.equal(target.request("#1-2 这笔卖出赚了多少"), null);
+    assert.equal(target.request("T2 这笔卖出赚了多少"), null);
+  }
 });
 
 test("window pages use global L numbers and the appropriate original account and side", () => {

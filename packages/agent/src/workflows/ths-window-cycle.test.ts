@@ -150,7 +150,20 @@ function sample(closed = [close]) {
   const [, sale] = result.trades;
   assert.ok(sale);
   const ask = async (q: string, current = scope, source: PeriodTurn = turn) =>
-    checked(await windowCycle(source, current, windows, sale, q));
+    checked(
+      await windowCycle(
+        source,
+        current,
+        {
+          directory: data,
+          windows,
+          items: result.trades,
+          warnings: result.warnings,
+        },
+        sale,
+        q
+      )
+    );
   return {
     ask,
     scope,
@@ -315,8 +328,14 @@ test("two windows in the same month use the pinned book only and reject non-sale
   assert.ok(typeof rows !== "string");
   const [sale, buy] = rows.trades;
   assert.ok(sale && buy);
+  const context = {
+    directory: data,
+    windows,
+    items: rows.trades,
+    warnings: rows.warnings,
+  };
   const answer = checked(
-    await windowCycle(turn, scope, windows, sale, "这笔卖出盈亏")
+    await windowCycle(turn, scope, context, sale, "这笔卖出盈亏")
   );
   assert.ok(answer.text.includes("已实现盈亏 197.00"));
   assert.deepEqual(resume(answer).windowRows.replay?.versions, [data.revision]);
@@ -324,7 +343,7 @@ test("two windows in the same month use the pinned book only and reject non-sale
     await windowCycle(
       turn,
       { ...scope, windowRows: { ...scope.windowRows, selected: 2 } },
-      windows,
+      context,
       buy,
       "这笔卖出盈亏"
     )
@@ -348,7 +367,12 @@ test("a single-day closing uses D numbers and preserves the selected month and r
     await windowCycle(
       turn,
       selected,
-      [{ side: "period", ...period, months: [nov] }],
+      {
+        directory: turn.data,
+        windows: [{ side: "period", ...period, months: [nov] }],
+        items: [closing],
+        warnings: [],
+      },
       { ...closing, side: "period" },
       "完整复盘"
     )

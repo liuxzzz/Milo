@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ThsHistoryAccount } from "@milo/contracts";
-import { replayThsCycle, thsTradeSide, traceThsQuantity } from "./ths-cycle.js";
+import {
+  replayThsCycle,
+  thsCurrencyCode,
+  thsTradeSide,
+  traceThsQuantity,
+} from "./ths-cycle.js";
 
 type Transaction = ThsHistoryAccount["transactions"][number];
 type Closed = NonNullable<ThsHistoryAccount["cleared"]>[number];
@@ -147,10 +152,28 @@ test("a final sale consumes the remaining basis without rounding intermediate al
   assert.equal(precise.profit.toString(), "-0.008");
 });
 
-test("unknown currency, missing identifiers, invalid dates, gaps at the endpoints and unordered fills fail closed", () => {
-  for (const currency of [null, "", "  ", "--", "未知"]) {
+test("only recognized currency codes can authorize monetary replay", () => {
+  for (const currency of [
+    null,
+    "",
+    "  ",
+    "--",
+    "未知",
+    "XXX",
+    " xyz ",
+    "XTS",
+    "uſd",
+  ]) {
+    assert.equal(thsCurrencyCode(currency), null);
     assert.ok(rejected(rows, closed, currency).includes("币种"));
   }
+  for (const currency of ["cny", " USD ", "HkD", "XAF"]) {
+    assert.equal(thsCurrencyCode(currency), currency.trim().toUpperCase());
+    assert.ok(replayThsCycle(rows, closed, currency).ok);
+  }
+});
+
+test("missing identifiers, invalid dates, gaps at the endpoints and unordered fills fail closed", () => {
   rejected([], closed);
   rejected(rows, { ...closed, symbol: null });
   rejected(rows, { ...closed, symbol: "000002" });

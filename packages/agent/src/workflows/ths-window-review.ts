@@ -157,14 +157,16 @@ async function showItem(
     };
   }
   const replay = index === page.selected ? page.replay : undefined;
+  const saleSnapshotAt =
+    index === page.selected ? page.saleSnapshotAt : undefined;
   const narrowed = {
     ...scope,
-    windowRows: { ...page, selected: index, replay },
+    windowRows: { ...page, selected: index, replay, saleSnapshotAt },
   };
   if (isTrade(item) && !replay && !cycleTopic.test(q) && !stepTag.test(q)) {
     return tradeDetail(rows, narrowed, item);
   }
-  return await windowCycle(turn, narrowed, rows.windows, item, q);
+  return await windowCycle(turn, narrowed, rows, item, q);
 }
 
 function showEdge(turn: Turn, rows: Rows, scope: WindowScope, q: string) {

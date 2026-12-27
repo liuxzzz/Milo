@@ -1,4 +1,5 @@
 import type { ConversationTurn, ReviewTimeline } from "@milo/contracts";
+import { thsTradeSide } from "@milo/domain";
 import { type ReviewAction, reviewTarget } from "./review-action";
 
 export type TimelineAction = ReviewAction<string>;
@@ -36,6 +37,22 @@ export function timelineJumps(timeline: ReviewTimeline) {
     .map((n) => `第${n}次清仓`);
 }
 
+// Ask with the selected ledger reference only. The agent re-reads the
+// original entry and checks the evidence before attributing any profit.
+export function timelineSaleQuestion({
+  kind,
+  selected,
+  items,
+}: ReviewTimeline) {
+  if (!selected || kind === "cycle") {
+    return;
+  }
+  const row = items.find((item) => item.ref === selected);
+  if (row?.book === "stock" && thsTradeSide(row.operation) === "卖出") {
+    return `${selected} 这笔卖出赚了多少`;
+  }
+}
+
 export function timelineTarget(
   latest: ConversationTurn | undefined,
   month: string | null,
@@ -53,6 +70,10 @@ export function timelineTarget(
   if (timeline.selected) {
     options.delete(timeline.selected);
     options.add("返回时间线");
+    const sale = timelineSaleQuestion(timeline);
+    if (sale) {
+      options.add(sale);
+    }
   }
   if (back) {
     options.add("上一页");

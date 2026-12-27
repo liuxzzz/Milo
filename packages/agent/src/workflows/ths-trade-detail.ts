@@ -21,6 +21,20 @@ const recent =
 const single = /#|第.{1,6}[笔条]|[那这该]一?[笔条]|单笔|当时|备注|刚才那笔/u;
 const follow =
   /^(?:费用|手续费|成本|赚|亏|盈亏|金额|数量|单价|成交价|收益|利润|多少股|余量|还剩|剩余)(?:呢|了|是|多少|钱|元|股|吗|啊|[？?])*$/u;
+const shortQuestion =
+  /^(?:卖出(?:后|的)?)?(?:实际|到底)?(?:我?[赚亏]|盈利|亏损|净赚|是赚是亏|已实现盈亏|已实现收益|净盈亏|盈亏|收益|利润|净额|(?:费用|手续费)(?:和|及)?(?:分摊)?成本|分摊成本|成本|余量|还剩|剩余)(?:了|是)?(?:多少(?:钱|元|股)?|几股)?[呢吗？?。！!]*$/u;
+
+// Only a selected trade or replay step owns an implicit single-fill question.
+// Never strip a new date, account, symbol or tag to make it fit the old row.
+export function tradeFollowUp(q: string, prior?: Scope) {
+  const page = prior?.windowRows;
+  const selected = page?.replay
+    ? page.replay.step
+    : page?.kind === "trades" && page.selected;
+  const active = selected || prior?.cycle?.step || prior?.entry;
+  return active && shortQuestion.test(q) ? `这笔${q}` : q;
+}
+
 const action = /买入|卖出|申购|赎回|转入|转出|分红/gu;
 const fills =
   /^(?:证券|股票|普通|融资|融券|担保品|基金)?(?:买入|卖出|申购|赎回)(?:成交|确认)?$/u;
@@ -28,7 +42,7 @@ const traded = /成交|买卖|交易(?!流水)/u;
 const month =
   /(?:\d{4}年)?\d{1,2}月|\d{4}-\d{2}|上个?月|本月|这个?月|所选月份?|该月|当月/u;
 const words =
-  /到底|本页|实际|查看|看看|列表|复盘|分析|打开|只看|仅看|查询|帮我|请问|一下|显示|详细|详情|明细|记录|流水|单笔|编号|同花顺|证券|代码|交易|成交|买卖|当时|刚才|这个账户|该账户|这只|那只|[那这该]一?[笔条]|手续费|费用|成本|余量|还剩|剩余|单价|金额|数量|多少|收益|盈利|利润|盈亏|赚|亏|备注|写[了的]|什么|怎么|原因|为什么|想法|操作|情况|价格|[它笔这那有没了的呢吗啊呀我请是共总计和及股价钱元块后]/gu;
+  /到底|本页|实际|查看|看看|列表|复盘|分析|打开|只看|仅看|查询|帮我|请问|一下|显示|详细|详情|明细|记录|流水|单笔|编号|同花顺|证券|代码|交易|成交|买卖|当时|刚才|这个账户|该账户|这只|那只|[那这该]一?[笔条]|手续费|费用|分摊成本|成本|余量|还剩|剩余|几股|单价|金额|数量|多少|已实现收益|已实现盈亏|净盈亏|净赚|亏损|净额|收益|盈利|利润|盈亏|赚|亏|备注|写[了的]|什么|怎么|原因|为什么|想法|操作|情况|价格|[它笔这那有没了的呢吗啊呀我请是共总计和及股价钱元块后]/gu;
 const assets = /基金|股票|个股/gu;
 const punctuation = /[\s，。？！、,?!：:]/gu;
 const malformed =
@@ -65,7 +79,11 @@ function reference({ account, entry }: Match) {
   return `#${account}-${entry}`;
 }
 
-function describe(data: StoredThsMonth, match: Match): ChatResponse {
+export function describeTrade(
+  data: StoredThsMonth,
+  match: Match,
+  calculation?: string
+): ChatResponse {
   const { account, entry, row } = match;
   const book = data.accounts[account - 1];
   if (!book) {
@@ -95,7 +113,8 @@ function describe(data: StoredThsMonth, match: Match): ChatResponse {
       `流水 ${reference(match)} · 账户 ${account} · ${dateKind} ${row.date} · ${currency}`,
       `${field(row.operation)} ${instrument}\n\n数量 ${row.quantity ?? "未提供"}，单价 ${row.price ?? "未提供"}，金额 ${row.amount ?? "未提供"}，费用 ${row.fee ?? "未提供"}。`,
       `备注　${field(row.note)}`,
-      "金额沿用原流水正负号。单笔记录无法核实持仓成本和已实现盈亏。",
+      calculation ??
+        "金额沿用原流水正负号。仅凭这条流水无法核实持仓成本和已实现盈亏。",
     ].join("\n\n"),
   };
 }
@@ -228,7 +247,7 @@ export function resolveTradeDetail(
     !(
       single.test(text) ||
       recent.test(text) ||
-      (prior?.entry && follow.test(text))
+      (prior?.entry && (follow.test(text) || shortQuestion.test(text)))
     )
   ) {
     return undefined;
@@ -277,7 +296,21 @@ export function resolveTradeDetail(
   if (Array.isArray(selected)) {
     return clarify(data, selected, scope);
   }
-  return typeof selected === "string"
-    ? { text: selected }
-    : describe(data, selected);
+  if (typeof selected === "string") {
+    return { text: selected };
+  }
+  return selectedTrade(data, selected, prior);
+}
+
+function selectedTrade(data: StoredThsMonth, selected: Match, prior?: Scope) {
+  const answer = describeTrade(data, selected);
+  if (
+    answer.review?.kind === "ths" &&
+    prior?.saleSnapshotAt &&
+    prior.account === selected.account &&
+    prior.entry === selected.entry
+  ) {
+    answer.review.saleSnapshotAt = prior.saleSnapshotAt;
+  }
+  return answer;
 }

@@ -85,7 +85,12 @@ export {
 export { buildThsCalendar } from "./ths-calendar.js";
 export { compareThsPeriods } from "./ths-comparison.js";
 export { buildThsCurve } from "./ths-curve.js";
-export { replayThsCycle, thsTradeSide, traceThsQuantity } from "./ths-cycle.js";
+export {
+  replayThsCycle,
+  thsCurrencyCode,
+  thsTradeSide,
+  traceThsQuantity,
+} from "./ths-cycle.js";
 export {
   analyzeThsHabits,
   type HabitAnalysis,

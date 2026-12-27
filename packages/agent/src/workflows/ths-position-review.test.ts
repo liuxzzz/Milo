@@ -131,6 +131,7 @@ const never = () => assert.fail("unexpected CSV, portfolio or model access");
 interface Options {
   anchor?: StoredThsMonth;
   months?: StoredThsMonth[];
+  reads?: string[][];
   snapshots?: LedgerAccountList[];
 }
 async function ask(text: string, prior?: ChatResponse, options: Options = {}) {
@@ -154,7 +155,10 @@ async function ask(text: string, prior?: ChatResponse, options: Options = {}) {
           Promise.resolve(
             months.filter((m) => m.month >= first && m.month <= last)
           ),
-        positionSnapshots: () => Promise.resolve(snapshots),
+        positionSnapshots: (start, end) => {
+          options.reads?.push([start, end]);
+          return Promise.resolve(snapshots);
+        },
         snapshots: never,
         plan: never,
         journal: never,
@@ -170,6 +174,159 @@ function scope(result: ChatResponse) {
   assert.ok(result.review?.kind === "ths", result.text);
   return result.review;
 }
+
+function saleMonth(book = account) {
+  const anchor = month("2026-12-04", [book]);
+  return { anchor, months: [november, anchor], reads: [] as string[][] };
+}
+
+test("monthly reduction uses all fills, pins the import and returns to the original page", async () => {
+  const source = saleMonth();
+  const list = await ask("所选月交易流水", undefined, source);
+  const detail = await ask("#1-1", list, source);
+  assert.deepEqual(source.reads, []);
+  const check = await ask("#1-1 这笔卖出赚了多少", detail, source);
+  assert.deepEqual(source.reads, [["2026-12-01", "2026-12-04"]]);
+  assert.equal(scope(check).saleSnapshotAt, pair[0]?.importedAt);
+  assert.equal(check.timeline?.selected, "#1-1");
+  for (const part of [
+    "卖出净额 1148.00",
+    "分摊成本 1001.00",
+    "已实现盈亏 +147.00",
+    "剩余成本 2002.00",
+    "300 → 200",
+    "费用 2",
+    "2026-11-30",
+    "2026-12-04",
+    "10.01",
+    "未追溯此前交易",
+    "CNY",
+    "含敏感信息，已隐藏",
+  ]) {
+    assert.ok(check.text.includes(part), check.text);
+  }
+  assert.ok(
+    !(check.text.includes("44.00") || check.text.includes("单笔记录无法核实"))
+  );
+  const note = await ask("这笔备注呢", check, source);
+  assert.equal(scope(note).saleSnapshotAt, scope(check).saleSnapshotAt);
+  const again = await ask("赚了多少？", note, source);
+  assert.ok(again.text.includes("已实现盈亏 +147.00"), again.text);
+  const back = await ask("返回时间线", again, source);
+  assert.equal(scope(back).saleSnapshotAt, undefined);
+  assert.deepEqual(back.timeline, list.timeline);
+  const changed = [
+    { ...snapshot(false), importedAt: "2026-12-08T09:00:00Z" },
+    snapshot(true),
+  ];
+  await Promise.all(
+    [changed, []].map(async (snapshots) => {
+      const stale = await ask("分摊成本呢", note, { ...source, snapshots });
+      assert.ok(stale.text.includes("快照已更新"), stale.text);
+      assert.equal(stale.review, undefined);
+      assert.ok(!stale.text.includes("147.00"));
+    })
+  );
+});
+
+test("monthly sale declines partial, stale, conflicting and unordered evidence", async () => {
+  const wrong = snapshot(false);
+  const holding = wrong.accounts[0]?.holdings[0];
+  assert.ok(holding);
+  holding.costPrice = "10.02";
+  const duplicate = snapshot(false);
+  const [ambiguous] = duplicate.accounts;
+  const [original] = ambiguous?.holdings ?? [];
+  assert.ok(ambiguous && original);
+  ambiguous.holdings.push({ ...original, quantity: "800" });
+  const transfer = { ...buy, operation: "证券转入", symbol: null };
+  const cases: [ThsHistoryAccount, LedgerAccountList[], string][] = [
+    [account, [duplicate, ...pair], "期末"],
+    [{ ...account, transactions: [sale, buy, transfer] }, pair, "代码"],
+    [
+      {
+        ...account,
+        attribution: {
+          total: "44",
+          items: [{ ...equity, market: "HK" }],
+          days: [],
+        },
+      },
+      pair,
+      "市场",
+    ],
+    [{ ...account, currency: "HKD" }, pair, "币种"],
+    [account, [snapshot(false)], "期初"],
+    [account, [snapshot(true)], "期末"],
+    [account, [wrong, snapshot(true)], "单位成本与账本不一致"],
+    [{ ...account, currency: "XXX" }, pair, "币种"],
+    [
+      { ...account, transactions: [sale, { ...buy, date: sale.date }] },
+      pair,
+      "同日多笔",
+    ],
+    [{ ...account, transactions: [sale, { ...buy, fee: null }] }, pair, "费用"],
+    [
+      { ...account, transactions: [sale, buy, { ...buy, symbol: null }] },
+      pair,
+      "代码",
+    ],
+    [
+      {
+        ...account,
+        attribution: {
+          total: "44",
+          items: [{ ...equity, type: "fund" }],
+          days: [],
+        },
+      },
+      pair,
+      "品种",
+    ],
+  ];
+  await Promise.all(
+    cases.map(async ([book, snapshots, reason]) => {
+      const source = { ...saleMonth(book), snapshots };
+      const list = await ask("所选月交易流水", undefined, source);
+      const answer = await ask("#1-1 这笔卖出赚了多少", list, source);
+      assert.ok(answer.text.includes(reason), answer.text);
+      assert.ok(
+        !(answer.text.includes("147.00") || answer.text.includes("1001.00"))
+      );
+      assert.equal(scope(answer).saleSnapshotAt, undefined);
+    })
+  );
+});
+
+test("a clearly identified cash deposit does not count as a trade", async () => {
+  const deposit = {
+    ...buy,
+    operation: "银证转入",
+    quantity: "0.00",
+    symbol: null,
+    name: null,
+    price: null,
+    cost: null,
+    fee: null,
+  };
+  const source = saleMonth({ ...account, transactions: [sale, buy, deposit] });
+  const check = await ask("最近一笔卖出赚了多少", undefined, source);
+  assert.ok(check.text.includes("已实现盈亏 +147.00"), check.text);
+  assert.ok(check.text.includes("共 2 笔"));
+});
+
+test("a buy or fund record cannot supply an equity sale", async () => {
+  const source = saleMonth();
+  const list = await ask("所选月交易流水", undefined, source);
+  const buyDetail = await ask("#1-2 盈亏", list, source);
+  assert.equal(scope(buyDetail).entry, 2);
+  assert.deepEqual(source.reads, []);
+  const fund = saleMonth({ ...account, kind: "fund", cleared: null });
+  const funds = await ask("所选月交易流水", undefined, fund);
+  const result = await ask("#1-1 盈亏", funds, fund);
+  assert.equal(scope(result).saleSnapshotAt, undefined);
+  assert.deepEqual(fund.reads, []);
+});
 
 test("position list → one open holding → contribution → trades stays on local sources", async () => {
   const list = await ask(question);
