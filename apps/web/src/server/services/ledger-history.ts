@@ -28,7 +28,7 @@ export async function syncHistory(request: Request) {
   const repo = createThsHistoryRepository(businessDatabase());
   const data = await withLedgerAuthorization(
     (token) => fetchThsMonth(token, month, started),
-    "未能读取完整的月度记录。已保留上次同步结果。"
+    "月报"
   );
   request.signal.throwIfAborted();
   try {

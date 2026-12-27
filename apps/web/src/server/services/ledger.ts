@@ -11,6 +11,7 @@ import {
   parseHoldingsCsv,
 } from "@milo/contracts";
 import { createLedgerRepository, LedgerSnapshotConflictError } from "@milo/db";
+import { ledgerImportMessage } from "@/lib/ledger-sync";
 import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError } from "../ledger-access";
 import { getLedgerAccessToken, hasLedgerAuthorization } from "../ledger-oauth";
@@ -67,10 +68,7 @@ export async function importHoldings(source: "ths" | "unspecified" = "ths") {
     );
   }
   const started = new Date();
-  const accounts = await withLedgerAuthorization(
-    fetchLedgerHoldings,
-    "未能读取完整持仓。已保留上次结果，请稍后重试。"
-  );
+  const accounts = await withLedgerAuthorization(fetchLedgerHoldings, "持仓");
   try {
     return await repository().replaceAccounts(owner, accounts, started, {
       source: "ths",
@@ -121,7 +119,7 @@ function importError(error: unknown) {
 
 export async function withLedgerAuthorization<T>(
   read: (token: string) => Promise<T>,
-  failure: string
+  target: "持仓" | "月报"
 ) {
   const unauthorized = () =>
     new LedgerHttpError(
@@ -143,6 +141,13 @@ export async function withLedgerAuthorization<T>(
     if (error instanceof LedgerConnectionError && error.unauthorized) {
       throw unauthorized();
     }
-    throw new LedgerHttpError(502, "ledger_import_failed", failure);
+    const reason =
+      error instanceof LedgerConnectionError ? error.reason : "unavailable";
+    throw new LedgerHttpError(
+      502,
+      "ledger_import_failed",
+      ledgerImportMessage(target, reason),
+      reason
+    );
   });
 }

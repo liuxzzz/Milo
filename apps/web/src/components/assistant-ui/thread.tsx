@@ -27,6 +27,7 @@ import {
 } from "react";
 import remarkGfm from "remark-gfm";
 import { Button } from "@/components/ui/button";
+import { localCopyTime } from "@/lib/ledger-sync";
 import { cn } from "@/lib/utils";
 import type { AllocationAction } from "./allocation-ui";
 import type { CalendarAction } from "./calendar-ui";
@@ -334,7 +335,7 @@ function SyncButton({
   local,
   running,
 }: Pick<Controls, "ledger" | "local"> & { running: boolean }) {
-  const { snapshot, pending, refresh } = ledger;
+  const { snapshot, pending, refresh, needsRead, reading } = ledger;
   if (!hasThsHoldings(snapshot)) {
     return (
       <HoldingsSetupDialog
@@ -344,7 +345,7 @@ function SyncButton({
       />
     );
   }
-  if (!snapshot.authorized && local && !running) {
+  if (!(needsRead || snapshot.authorized) && local && !running && !pending) {
     return (
       <Button
         asChild
@@ -355,16 +356,25 @@ function SyncButton({
       </Button>
     );
   }
-  const time = new Date(snapshot.importedAt).toLocaleString("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  const label = `同步同花顺持仓，上次同步于${time}`;
+  if (needsRead || !snapshot.authorized || reading) {
+    return (
+      <Button
+        className="text-muted-foreground h-11 px-2 text-[13px]"
+        disabled={running || pending}
+        onClick={refresh}
+        type="button"
+        variant="link"
+      >
+        {reading ? "读取中…" : "重新读取"}
+      </Button>
+    );
+  }
+  const label = `同步同花顺持仓，上次同步于${localCopyTime(snapshot.importedAt)}`;
   return (
     <Button
       aria-label={label}
       className="text-muted-foreground h-11 min-w-11 gap-1.5 rounded-full text-[13px] font-normal has-[>svg]:px-2"
-      disabled={running || pending || !snapshot.authorized}
+      disabled={running || pending}
       onClick={refresh}
       title={label}
       type="button"
@@ -708,17 +718,15 @@ export function MiloThread({
               </Button>
             </div>
           )}
-          {showLedger && ledger.error.length > 0 && (
+          {ledger.error.length > 0 && (
             <p className="mb-2 px-2" role="status">
               {ledger.error}
-              {hasHoldings
-                ? "仍可询问上次同步的持仓。"
-                : "仍可复盘已同步的月报。"}
             </p>
           )}
           {showLedger &&
             hasHoldings &&
             !ledger.pending &&
+            !ledger.error &&
             ledger.snapshot?.holdingCount === 0 && (
               <p className="mb-2 px-2" role="status">
                 当前没有持仓。可选择「本机复盘」查看历史交易。

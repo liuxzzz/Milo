@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readLedgerSnapshot } from "./ledger-data.js";
+import { LedgerSourceError } from "./ledger-source.js";
 
 const entry = { id: "A", name: "测试账户", currency: "CNY" };
 const stock = { fund_key: [entry] };
@@ -26,6 +27,38 @@ function reject(accounts: unknown, response: unknown) {
       !error.message.includes(other)
   );
 }
+
+test("snapshot diagnostics distinguish explicit failures from malformed fields without keeping upstream values", async () => {
+  const cases = [
+    [{ fundKey: other }, "account_mismatch"],
+    [{ currencyCode: "USD" }, "currency_mismatch"],
+    [{ complete: false }, "incomplete"],
+    [{ has_more: true }, "incomplete"],
+    [{ nextCursor: other }, "pagination"],
+    [{ maxPage: "2" }, "pagination"],
+    [{ fundKey: 42 }, "invalid_data"],
+    [{ currencyCode: [other] }, "invalid_data"],
+    [{ complete: "false" }, "invalid_data"],
+    [{ holdings: [{ ...share, holdQuantity: other }] }, "invalid_data"],
+  ] as const;
+  await Promise.all(
+    cases.map(([patch, reason]) =>
+      assert.rejects(
+        read(stock, { holdings: [], ...patch }),
+        (error: unknown) => {
+          assert.ok(error instanceof LedgerSourceError);
+          assert.equal(
+            error.message,
+            "投资账本返回了不完整或不受支持的数据，未保存此次导入"
+          );
+          assert.equal(error.cause, undefined);
+          assert.deepEqual({ ...error }, { reason });
+          return true;
+        }
+      )
+    )
+  );
+});
 
 test("stock echoes must match the selected directory group even for empty positions", async () => {
   await Promise.all([

@@ -355,7 +355,16 @@ export async function readThsMonth(
   // to another tool. An incomplete day must abort the entire new revision.
   const result = thsMonthSchema.safeParse({ month, through, accounts });
   if (!result.success) {
-    return invalid();
+    // The schema also rejects duplicates and malformed data. Only report a
+    // period conflict for a parsed date that survived stale-quote handling.
+    const outside = (date: string) => !date.startsWith(month) || date > through;
+    const mismatch = accounts.some(
+      (book) =>
+        book.daily.some(({ date }) => outside(date)) ||
+        book.attribution?.days.some(({ date }) => outside(date)) ||
+        book.cleared?.some(({ closeDate }) => outside(closeDate))
+    );
+    return invalid(mismatch ? "period_mismatch" : "invalid_data");
   }
   const byId = new Map(
     sources.map((source) => [source.account.externalId, source])

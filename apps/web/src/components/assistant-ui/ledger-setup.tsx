@@ -13,12 +13,12 @@ import {
 import type { LedgerConnection } from "./use-ledger";
 
 function ledgerPrompt(
-  { snapshot, pending, error }: LedgerConnection,
+  { snapshot, pending, error, reading }: LedgerConnection,
   local: boolean,
   localReview: boolean
 ) {
   if (pending) {
-    return snapshot ? "正在同步同花顺持仓…" : "正在读取本机持仓…";
+    return reading ? "正在读取本机持仓…" : "正在同步同花顺持仓…";
   }
   if (error) {
     return error;
@@ -50,23 +50,25 @@ export function LedgerSetup({
   localReview,
   children,
 }: SetupProps & { localReview: boolean; children?: ReactNode }) {
-  const { snapshot, pending, error, refresh, replaceCsv } = ledger;
-  const connect = snapshot && !snapshot.authorized;
+  const { snapshot, pending, error, refresh, replaceCsv, needsRead } = ledger;
+  const connect = !needsRead && snapshot && !snapshot.authorized && local;
+  const readOnly = needsRead || !snapshot?.authorized;
   const csv = snapshot?.source === "csv";
   const syncLabel = csv ? "替换并同步" : "同步持仓";
+  const action = readOnly ? "重新读取" : syncLabel;
   return (
     <>
       <p className="px-2 pt-1.5 pb-5 text-base text-balance" role="status">
         {ledgerPrompt(ledger, local, localReview)}
       </p>
-      {csv && error.length > 0 && (
+      {csv && !readOnly && error.length > 0 && (
         <p className="text-muted-foreground px-2 pb-4 text-sm">
           同步将替换本机当前的 CSV 持仓。
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {children}
-        {!pending && connect && local && (
+        {!pending && connect && (
           <Button asChild className="h-11 rounded-full">
             <a href="/api/ledger/connect">
               连接同花顺
@@ -77,11 +79,11 @@ export function LedgerSetup({
         {!(pending || connect) && (
           <Button
             className="h-11 rounded-full"
-            onClick={csv ? replaceCsv : refresh}
+            onClick={csv && !readOnly ? replaceCsv : refresh}
             type="button"
           >
             <RefreshCw aria-hidden />
-            {snapshot ? syncLabel : "重新读取"}
+            {action}
           </Button>
         )}
       </div>

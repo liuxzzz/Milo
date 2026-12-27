@@ -1,4 +1,4 @@
-import type { ThsHistoryAccount } from "@milo/contracts";
+import { type ThsHistoryAccount, thsMonthKey } from "@milo/contracts";
 import {
   amount,
   checkRange,
@@ -26,11 +26,10 @@ function transaction(
   const date = parseDay(fund ? row.confirmDate : row.entryDate);
   const money = amount(fund ? row.transAmount : row.entryMoney);
   const quantity = amount(fund ? row.transCount : row.entryCount);
-  if (
-    !date.startsWith(month) ||
-    date > through ||
-    (money === null && quantity === null)
-  ) {
+  if (!date.startsWith(month) || date > through) {
+    return invalid("period_mismatch");
+  }
+  if (money === null && quantity === null) {
     return invalid();
   }
   const base = {
@@ -61,34 +60,44 @@ function transaction(
   };
 }
 
-function stockPage(response: Record<string, unknown>, page: number) {
-  const { list, count, maxPage } = response;
-  if (!Array.isArray(list) || typeof maxPage !== "string") {
+function pageNumber(value: unknown) {
+  if (typeof value !== "string") {
     return invalid();
   }
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 && String(n) === value
+    ? n
+    : invalid();
+}
+
+function stockPage(response: Record<string, unknown>, page: number) {
+  const { list } = response;
+  if (!Array.isArray(list)) {
+    return invalid();
+  }
+  const current = pageNumber(response.page);
+  const count = pageNumber(response.count);
+  const pages = pageNumber(response.maxPage);
   // Empty accounts can return an all-zero header even for a page-one request.
   if (
     page === 1 &&
-    response.page === "0" &&
-    count === "0" &&
-    maxPage === "0" &&
+    current === 0 &&
+    count === 0 &&
+    pages === 0 &&
     list.length === 0
   ) {
     return { rows: [], pages: 1 };
   }
-  const pages = Number(maxPage);
   if (
-    response.page !== String(page) ||
-    count !== String(pageSize) ||
-    !Number.isSafeInteger(pages) ||
-    maxPage !== String(pages) ||
+    current !== page ||
+    count !== pageSize ||
     pages < page ||
     pages > maxRecords / pageSize ||
     list.length > pageSize ||
     (page < pages && list.length !== pageSize) ||
     (page > 1 && !list.length)
   ) {
-    return invalid();
+    return invalid("pagination");
   }
   return { rows: list, pages };
 }
@@ -112,7 +121,11 @@ export async function readTransactions(
     );
     const echoed = optionalText(result.monthList);
     if (echoed && echoed !== month) {
-      return invalid();
+      return invalid(
+        thsMonthKey.safeParse(echoed).success
+          ? "period_mismatch"
+          : "invalid_data"
+      );
     }
     if (!Array.isArray(result.data) || result.data.length > maxRecords) {
       return invalid();
@@ -138,7 +151,7 @@ export async function readTransactions(
     checkRange(response, range);
     const { pages: total, rows } = stockPage(response, page);
     if (page > 1 && total !== pages) {
-      return invalid();
+      return invalid("pagination");
     }
     pages = total;
     // The upstream has no transaction ID. Two identical trades can both be real.

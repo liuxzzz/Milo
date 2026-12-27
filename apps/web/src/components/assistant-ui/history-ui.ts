@@ -5,6 +5,7 @@ import {
   thsMonthKey,
   thsMonthSummarySchema,
 } from "@milo/contracts";
+import { submitLedgerSync } from "@/lib/ledger-sync";
 import type { ReviewRequest } from "./review-action";
 
 const beijingMonth = new Intl.DateTimeFormat("sv-SE", {
@@ -269,24 +270,29 @@ export function syncRequest(month: string, previous?: ThsMonthSummary) {
   return { month, expectedRevision: previous?.revision ?? null };
 }
 
-export async function syncMonth(
+export function syncMonth(
   month: string,
   previous: ThsMonthSummary | undefined,
   signal: AbortSignal
 ) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(syncRequest(month, previous)),
-    cache: "no-store",
-    signal,
-  });
-  if (response.ok) {
-    const result = thsMonthSummarySchema.parse(await response.json());
-    if (result.month !== month) {
-      throw new Error("Unexpected month");
-    }
-  }
-  signal.throwIfAborted();
-  return response;
+  const body = JSON.stringify(syncRequest(month, previous));
+  return submitLedgerSync(
+    "月报",
+    () =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        cache: "no-store",
+        signal,
+      }),
+    (value) => {
+      const result = thsMonthSummarySchema.parse(value);
+      if (result.month !== month) {
+        throw new Error("Unexpected month");
+      }
+      return result;
+    },
+    signal
+  );
 }

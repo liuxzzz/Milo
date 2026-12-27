@@ -305,6 +305,22 @@ test("invalid, duplicate or future dates and duplicate market, type and symbol k
 
 const invalidImport = /不完整/u;
 
+test("only valid calendar dates outside the cutoff or the requested day establish a period mismatch", async () => {
+  const byMonth = (date: string) =>
+    read({
+      ...calendar,
+      profit_loss_list: { ...days, rows: [[1, 2, date]] },
+    });
+  const byDay = (date: string) =>
+    read(calendar, () => Promise.resolve({ date, profitlossCode: [] }));
+  await Promise.all([
+    assert.rejects(byMonth("20240216"), { reason: "period_mismatch" }),
+    assert.rejects(byMonth("20240230"), { reason: "invalid_data" }),
+    assert.rejects(byDay("20240202"), { reason: "period_mismatch" }),
+    assert.rejects(byDay("20240230"), { reason: "invalid_data" }),
+  ]);
+});
+
 test("calendar echoes use the full leap month while its actual days respect the partial cutoff", async () => {
   const range = { startDate: "20240201", endDate: "2024-02-29" };
   const valid = {

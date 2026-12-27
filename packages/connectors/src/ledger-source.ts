@@ -22,9 +22,26 @@ const decimal =
   /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 export const zeroAmount = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:e[+-]?\d+)?$/iu;
 
-export function invalid(): never {
-  // Upstream fields may contain private account identifiers. Never print a row.
-  throw new Error("投资账本返回了不完整或不受支持的数据，未保存此次导入");
+export type LedgerSourceReason =
+  | "account_mismatch"
+  | "period_mismatch"
+  | "currency_mismatch"
+  | "incomplete"
+  | "pagination"
+  | "invalid_data";
+
+export class LedgerSourceError extends Error {
+  readonly reason: LedgerSourceReason;
+
+  constructor(reason: LedgerSourceReason) {
+    // Upstream fields may contain private account identifiers. Never print a row.
+    super("投资账本返回了不完整或不受支持的数据，未保存此次导入");
+    this.reason = reason;
+  }
+}
+
+export function invalid(reason: LedgerSourceReason = "invalid_data"): never {
+  throw new LedgerSourceError(reason);
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -43,24 +60,31 @@ const unsupportedPaging = [
   "totalPages",
   "pagination",
 ];
-const incomplete = ["hasMore", "has_more", "truncated", "isError"];
-const requiredTrue = ["complete", "success"];
+const completenessFlags = Object.entries({
+  complete: true,
+  success: true,
+  hasMore: false,
+  has_more: false,
+  truncated: false,
+  isError: false,
+});
 function complete(value: unknown, stockPage = false) {
   const result = object(value);
+  for (const [key, expected] of completenessFlags) {
+    if (Object.hasOwn(result, key) && result[key] !== expected) {
+      return invalid(
+        typeof result[key] === "boolean" ? "incomplete" : "invalid_data"
+      );
+    }
+  }
   if (
-    requiredTrue.some(
-      (key) => Object.hasOwn(result, key) && result[key] !== true
-    ) ||
-    incomplete.some(
-      (key) => Object.hasOwn(result, key) && result[key] !== false
-    ) ||
     result.nextCursor ||
     result.next_cursor ||
     unsupportedPaging.some((key) => Object.hasOwn(result, key)) ||
     (!stockPage &&
       (Object.hasOwn(result, "page") || Object.hasOwn(result, "maxPage")))
   ) {
-    return invalid();
+    return invalid("pagination");
   }
   return result;
 }
@@ -103,7 +127,7 @@ export function accountCurrency(
   const currency = optionalText(row.currency) ?? code ?? prior;
   for (const value of [code, prior]) {
     if (value && value.toUpperCase() !== currency?.toUpperCase()) {
-      return invalid();
+      return invalid("currency_mismatch");
     }
   }
   return currency;
@@ -161,7 +185,7 @@ export function ledgerSource(account: Account) {
     for (const parameter of Object.values(groupParameters)) {
       const id = optionalText(data[parameter]);
       if (id && id !== accepted.get(parameter)) {
-        return invalid();
+        return invalid("account_mismatch");
       }
     }
     return data;
@@ -195,7 +219,7 @@ export function checkRange(
   for (const key of ["startDate", "endDate"] as const) {
     const value = optionalText(data[key]);
     if (value && parseDay(value) !== range[key]) {
-      return invalid();
+      return invalid("period_mismatch");
     }
   }
 }

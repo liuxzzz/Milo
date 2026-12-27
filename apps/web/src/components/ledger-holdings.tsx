@@ -19,6 +19,7 @@ import type { OpenIssuerThesis } from "@/components/issuer-picker";
 import type { StartMandate } from "@/components/mandate-form";
 import { PortfolioBreakdown } from "@/components/portfolio-breakdown";
 import { Button } from "@/components/ui/button";
+import { readSyncRejection } from "@/lib/ledger-sync";
 
 type Operation = "read" | "import";
 const operations = {
@@ -65,25 +66,6 @@ function takeImportIntent() {
   } catch {
     return false;
   }
-}
-
-function getLedgerError(body: unknown, fallback: string): LedgerError {
-  if (
-    typeof body === "object" &&
-    body !== null &&
-    "error" in body &&
-    typeof body.error === "object" &&
-    body.error !== null &&
-    "message" in body.error &&
-    typeof body.error.message === "string"
-  ) {
-    return {
-      message: body.error.message,
-      needsConnection:
-        "code" in body.error && body.error.code === "ledger_unauthorized",
-    };
-  }
-  return { message: fallback };
 }
 
 function HoldingRow({
@@ -370,12 +352,17 @@ function useLedgerHoldings() {
         method: query.method,
         signal: controller.signal,
       });
-      const body: unknown = await response.json();
-      if (controller.signal.aborted) {
+      if (!response.ok) {
+        const message = await readSyncRejection(response, "持仓");
+        controller.signal.throwIfAborted();
+        setError({
+          message: message ?? query.error,
+          needsConnection: response.status === 401,
+        });
         return;
       }
-      if (!response.ok) {
-        setError(getLedgerError(body, query.error));
+      const body: unknown = await response.json();
+      if (controller.signal.aborted) {
         return;
       }
       const result = ledgerAccountListSchema.safeParse(body);

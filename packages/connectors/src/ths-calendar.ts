@@ -25,7 +25,7 @@ function whole(value: unknown, scope: Scope) {
         (key) => Object.hasOwn(data, key) && parseDay(data[key]) !== scope.date
       )
     ) {
-      return invalid();
+      return invalid("period_mismatch");
     }
   } else {
     checkRange(data, scope.range);

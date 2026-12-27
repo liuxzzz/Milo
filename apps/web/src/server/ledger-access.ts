@@ -1,5 +1,6 @@
 import "server-only";
 import { readFileSync } from "node:fs";
+import type { LedgerImportReason } from "@milo/contracts";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const localAuthority = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/u;
@@ -32,11 +33,18 @@ const bridgeGateway = defaultBridgeGateway();
 export class LedgerHttpError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly reason: LedgerImportReason | undefined;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    reason?: LedgerImportReason
+  ) {
     super(message);
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -164,7 +172,13 @@ export function ledgerJson(value: unknown, status = 200) {
 export function ledgerErrorResponse(error: unknown) {
   if (error instanceof LedgerHttpError) {
     return ledgerJson(
-      { error: { code: error.code, message: error.message } },
+      {
+        error: {
+          code: error.code,
+          message: error.message,
+          reason: error.reason,
+        },
+      },
       error.status
     );
   }

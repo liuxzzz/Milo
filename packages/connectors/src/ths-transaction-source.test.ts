@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LedgerSourceError, type LedgerSourceReason } from "./ledger-source.js";
 import { readThsMonth } from "./ths-history.js";
 
 const now = new Date("2026-11-16T16:01:00Z");
@@ -113,15 +114,37 @@ function read({
   });
 }
 
-function reject(input: Inputs) {
+function reject(input: Inputs, reason?: LedgerSourceReason) {
   return assert.rejects(
     read(input),
     (error: unknown) =>
-      error instanceof Error &&
+      error instanceof LedgerSourceError &&
+      (!reason || error.reason === reason) &&
       error.message.includes("不完整") &&
       !error.message.includes(other)
   );
 }
+
+test("a contradictory stock page is distinct from malformed metadata and a partial response", async () => {
+  const cases = [
+    [{ page: "1" }, "pagination"],
+    [{ maxPage: "3", list: first.list }, "pagination"],
+    [{ list: [] }, "pagination"],
+    [{ count: "5" }, "pagination"],
+    [{ maxPage: "02" }, "invalid_data"],
+    [{ count: 100 }, "invalid_data"],
+    [{ list: null }, "invalid_data"],
+    [{ truncated: true }, "incomplete"],
+    [{ endDate: "20261116" }, "period_mismatch"],
+    [{ endDate: "20261131" }, "invalid_data"],
+    [{ list: [{ ...trade, entryDate: "20261118" }] }, "period_mismatch"],
+  ] as const;
+  await Promise.all(
+    cases.map(([patch, reason]) =>
+      reject({ lastPage: { ...second, ...patch } }, reason)
+    )
+  );
+});
 
 test("the monthly cutoff preserves all 101 identical fills and a prior-month opening on a different stock", async () => {
   const result = await read({});
@@ -218,10 +241,12 @@ test("a matching string cannot invent a fund alias or override a conflicting cus
 });
 
 test("the fund query cannot silently accept another month even if the row date looks valid", async () => {
-  await reject({
+  const input = (monthList: string) => ({
     accounts: fund,
-    confirmations: { ...statement, monthList: "2026-10" },
+    confirmations: { ...statement, monthList },
   });
+  await reject(input("2026-10"), "period_mismatch");
+  await reject(input("2026-13"), "invalid_data");
 });
 
 test("incomplete fund confirmations are rejected at row level", async () => {
@@ -268,15 +293,20 @@ test("a flagged incomplete clearing must not be saved alongside a valid clearing
 });
 
 test("a malformed clearing cannot create a cross-period or unidentifiable closing", async () => {
+  const cases = [
+    [{ stockCode: null }, "invalid_data"],
+    [{ closeDate: "20261118" }, "period_mismatch"],
+    [{ closeDate: "20261025" }, "period_mismatch"],
+    [{ closeDate: "20261131" }, "invalid_data"],
+    [{ openDate: "2026-11-13" }, "invalid_data"],
+    [{ totalProfit: other }, "invalid_data"],
+  ] as const;
   await Promise.all(
-    [
-      { stockCode: null },
-      { closeDate: "20261118" },
-      { closeDate: "20261025" },
-      { openDate: "2026-11-13" },
-      { totalProfit: other },
-    ].map((patch) =>
-      reject({ clearings: { ...cleared, list: [{ ...closure, ...patch }] } })
+    cases.map(([patch, reason]) =>
+      reject(
+        { clearings: { ...cleared, list: [{ ...closure, ...patch }] } },
+        reason
+      )
     )
   );
 });

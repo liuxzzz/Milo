@@ -36,37 +36,20 @@ const money = (page: string) => ({
   },
 });
 
-function toolResult(name: string, args: unknown) {
-  switch (name) {
-    case directory.name:
-      return { fund_key: [{ id: fundKey, name: "private-directory" }] };
-    case "queryMoneyHistory": {
-      assert.ok(args && typeof args === "object" && "page" in args);
-      const { page } = args;
-      const list =
-        page === "1"
-          ? Array.from({ length: 100 }, () => row)
-          : [{ ...row, complete: false }];
-      return { fundKey, page, count, maxPage: "2", list };
-    }
-    case "queryStockPosition":
-      return {
-        fundKey,
-        holdings: [
-          {
-            stockCode: row.stockCode,
-            holdQuantity: "100",
-            fundKey: "private-other",
-          },
-        ],
-      };
-    default:
-      throw new Error("Unexpected ledger tool");
-  }
-}
+const books = { fund_key: [{ id: fundKey, name: "private-directory" }] };
+const header = { fundKey, count, maxPage: "2" };
+const first = {
+  ...header,
+  page: "1",
+  list: Array.from({ length: 100 }, () => row),
+};
+const second = { ...header, page: "2", list: [row] };
+const holding = { stockCode: row.stockCode, holdQuantity: "100" };
+const forged = { reason: "account_mismatch", message: "private-message" };
+type ToolReply = Record<string, unknown> | number | Error;
 
 // The SDK catches transport errors, so verify the observed calls outside fetch.
-function mockLedger(t: TestContext) {
+function mockLedger(t: TestContext, replies: ToolReply[]) {
   const calls: unknown[] = [];
   const requests: Request[] = [];
   const transport: typeof fetch = async (input, init) => {
@@ -97,19 +80,16 @@ function mockLedger(t: TestContext) {
         });
       case "tools/call": {
         assert.ok("params" in rpc);
-        const { params } = rpc;
-        calls.push(params);
-        assert.ok(
-          params &&
-            typeof params === "object" &&
-            "name" in params &&
-            typeof params.name === "string" &&
-            "arguments" in params
-        );
-        return reply({
-          content: [],
-          structuredContent: toolResult(params.name, params.arguments),
-        });
+        const result = replies[calls.length];
+        calls.push(rpc.params);
+        if (typeof result === "number") {
+          return Response.json(forged, { status: result });
+        }
+        if (result instanceof Error) {
+          throw result;
+        }
+        assert.ok(result);
+        return reply({ content: [], structuredContent: result });
       }
       default:
         throw new Error("Unexpected MCP message");
@@ -125,12 +105,12 @@ function mockLedger(t: TestContext) {
   return { calls, requests };
 }
 
-function guard(t: TestContext) {
+function guard(t: TestContext, replies: ToolReply[]) {
   t.mock.property(process, "env", {
     NODE_ENV: "test",
     MILO_LEDGER_ACCESS_TOKEN: token,
   });
-  const ledger = mockLedger(t);
+  const ledger = mockLedger(t, replies);
   const local = createDatabase({
     connectionString: "postgresql://127.0.0.1:1/guard_test",
   });
@@ -165,8 +145,14 @@ function guard(t: TestContext) {
   return { ...ledger, queries, connect };
 }
 
-async function rejected(t: TestContext, path: "history" | "import") {
-  const { calls, requests, queries, connect } = guard(t);
+async function rejected(
+  t: TestContext,
+  path: "history" | "import",
+  replies: ToolReply[],
+  expected: unknown[],
+  reason: string | null
+) {
+  const { calls, requests, queries, connect } = guard(t, replies);
   const handler = path === "history" ? history : holdings;
   const post = (from: string) =>
     handler(
@@ -184,28 +170,73 @@ async function rejected(t: TestContext, path: "history" | "import") {
   assert.equal(connect.mock.callCount(), 0);
   const response = await post(origin);
   assert.equal(connect.mock.callCount(), 0, "unexpected write transaction");
-  assert.equal(response.status, 502);
+  assert.deepEqual(calls, expected);
+  if (path === "history") {
+    assert.deepEqual(queries, []);
+  } else {
+    assert.equal(queries.length, 1);
+    assert.match(queries[0] ?? "", readSnapshot);
+  }
+  assert.equal(response.status, reason ? 502 : 401);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const body: unknown = await response.json();
-  assert.partialDeepStrictEqual(body, {
-    error: { code: "ledger_import_failed" },
-  });
   assert.doesNotMatch(JSON.stringify(body), privateData);
-  return { calls, queries };
+  assert.ok(body && typeof body === "object" && "error" in body);
+  const { error } = body;
+  assert.ok(error && typeof error === "object" && "code" in error);
+  assert.equal(
+    error.code,
+    reason ? "ledger_import_failed" : "ledger_unauthorized"
+  );
+  assert.equal("reason" in error ? error.reason : null, reason);
 }
 
-test("an incomplete trade on a valid second page stops monthly sync before publication", async (t) => {
-  const { calls, queries } = await rejected(t, "history");
-  assert.deepEqual(calls, [directory, money("1"), money("2")]);
-  assert.deepEqual(queries, []);
-});
+for (const [reason, patch] of [
+  ["incomplete", { list: [{ ...row, complete: false }] }],
+  ["pagination", { page: "1" }],
+  ["period_mismatch", { endDate: "2026-01-30" }],
+] as const) {
+  test(`history stops on page two with ${reason} before publication`, (t) =>
+    rejected(
+      t,
+      "history",
+      [books, first, { ...second, ...patch }],
+      [directory, money("1"), money("2")],
+      reason
+    ));
+}
 
-test("a holding from another account cannot replace the current snapshot", async (t) => {
-  const { calls, queries } = await rejected(t, "import");
-  assert.deepEqual(calls, [
-    directory,
-    { name: "queryStockPosition", arguments: account },
-  ]);
-  assert.equal(queries.length, 1);
-  assert.match(queries[0] ?? "", readSnapshot);
-});
+for (const [reason, patch] of [
+  ["account_mismatch", { fundKey: "private-other" }],
+  ["currency_mismatch", { currency: "USD", currencyCode: "CNY" }],
+  ["invalid_data", { holdQuantity: "private-value" }],
+] as const) {
+  test(`holdings reject ${reason} before replacing the snapshot`, (t) =>
+    rejected(
+      t,
+      "import",
+      [books, { fundKey, holdings: [{ ...holding, ...patch }] }],
+      [directory, { name: "queryStockPosition", arguments: account }],
+      reason
+    ));
+}
+
+for (const [status, reason] of [
+  [429, "rate_limited"],
+  [504, "timeout"],
+  [401, null],
+  [403, null],
+  [500, "unavailable"],
+] as const) {
+  test(`HTTP ${status} uses a local error classification regardless of upstream content`, (t) =>
+    rejected(t, "history", [status], [directory], reason));
+}
+
+test("a transport exception cannot supply its own failure reason", (t) =>
+  rejected(
+    t,
+    "import",
+    [Object.assign(new Error(token), { reason: forged.reason })],
+    [directory],
+    "unavailable"
+  ));

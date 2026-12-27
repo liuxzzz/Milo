@@ -32,7 +32,9 @@ For a first holdings import, select **连接同花顺** on the host and then **�
 3. Click **连接同花顺** and grant read-only access on Tonghuashun. Milo imports your current stock and fund holdings when you return. An existing grant with no local snapshot also starts an import.
 4. Ask “What stocks and funds do I hold?”, “How concentrated are the largest three positions in each currency?” or “What about just the second account?”.
 
-Milo reopens your conversation and reads the local snapshot. Click the position count to refresh it. An incomplete refresh leaves your last successful snapshot intact. Milo cannot place orders and does not provide live quotes.
+Milo reopens your conversation and reads the local snapshot. Click the position count to refresh it. Milo cannot place orders and does not provide live quotes.
+
+If a sync returns incomplete data or conflicting accounts, dates or currencies, Milo explains the problem and keeps the saved copy. Select **本机提问** to use a saved month. If the connection drops after submission, Milo checks the local records. Review the saved time and counts before syncing again. **重新读取** only reads local records.
 
 Open **本机复盘** and choose **查看持仓分布** to view the latest holdings snapshot without syncing a month. Choose an account and currency, then select a position such as `H1` for details. Each page lists up to six positions. Use **返回分布** to return to the list or **查看最新持仓分布** to start over after a sync.
 

@@ -27,6 +27,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { localCopyTime } from "@/lib/ledger-sync";
 import { cn } from "@/lib/utils";
 import {
   allocationMode,
@@ -81,6 +82,7 @@ function HistoryPicker({
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
+    setSyncing(false);
     setRows(null);
     setError("");
     try {
@@ -91,7 +93,7 @@ function HistoryPicker({
       }
     } catch {
       if (!controller.signal.aborted) {
-        setError("未能读取本机已同步的月份，请重试。");
+        setError("未能读取本机月报，请先重新读取并核对记录。");
       }
     }
   }, []);
@@ -134,36 +136,29 @@ function HistoryPicker({
     pending.current = controller;
     setSyncing(true);
     setError("");
-    try {
-      const response = await syncMonth(selected, summary, controller.signal);
-      if (response.ok) {
-        onEnter(selected);
-        return;
-      }
-      if (response.status === 409) {
-        setSyncing(false);
-        await load("其他窗口已更新数据，请核对本机记录后再继续。");
-        return;
-      }
-      if (response.status === 401) {
-        setExpired(true);
-        setError("请在运行 Milo 的电脑上重新连接同花顺。");
-        return;
-      }
-      if (response.status === 403) {
-        setError("当前设备无法同步，请在运行 Milo 的电脑上操作。");
-        return;
-      }
-      setError("未能同步完整的月度数据，请稍后重试。");
-    } catch {
-      if (!controller.signal.aborted) {
-        setError("未能确认同步结果，请重新打开本机复盘核对。");
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setSyncing(false);
-      }
+    const result = await syncMonth(selected, summary, controller.signal);
+    if (controller.signal.aborted) {
+      return;
     }
+    setSyncing(false);
+    if (result.kind === "synced") {
+      onEnter(selected);
+      return;
+    }
+    if (result.kind === "recheck") {
+      await load(`${result.message}已重新读取本机月报，请核对后再操作。`);
+      return;
+    }
+    if (result.kind === "unauthorized") {
+      setExpired(true);
+      setError("请在运行 Milo 的电脑上重新连接同花顺。");
+      return;
+    }
+    setError(
+      summary
+        ? `${result.message}可点「本机提问」查看已保存的月报。`
+        : result.message
+    );
   }, [rows, valid, selected, syncing, summary, load, onEnter]);
   return (
     <>
@@ -223,6 +218,9 @@ function HistoryPicker({
               ? `截至 ${summary.through} · ${summary.accountCount} 个账户 · ${summary.transactionCount} 条流水`
               : "本机还没有这个月的数据。同步后可直接提问。"}
           </p>
+        )}
+        {summary !== undefined && valid && (
+          <p>本机保存于 {localCopyTime(summary.importedAt)}</p>
         )}
         {error.length > 0 && <p className="text-destructive">{error}</p>}
       </div>

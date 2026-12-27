@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { z } from "zod";
 import {
   fetchLedgerHoldings,
@@ -39,7 +40,10 @@ const toolCall = z.object({
   arguments: z.record(z.string(), z.string()),
 });
 
-function ledgerFixture(catalog?: (params: unknown) => unknown) {
+function ledgerFixture(
+  catalog?: (params: unknown) => unknown,
+  positionResult?: unknown
+) {
   const requests: string[] = [];
   const called: string[] = [];
   const request: typeof fetch = async (input, init) => {
@@ -98,6 +102,12 @@ function ledgerFixture(catalog?: (params: unknown) => unknown) {
         }
         assert.equal(params.name, "queryStockPosition");
         assert.equal(params.arguments.fundKey, "test-id");
+        if (positionResult instanceof Response) {
+          return positionResult;
+        }
+        if (positionResult !== undefined) {
+          return jsonRpc(rpc.id, positionResult);
+        }
         return jsonRpc(rpc.id, {
           content: [],
           structuredContent: {
@@ -138,33 +148,90 @@ test("SDK connects to the official MCP transport and reads current positions fro
   ]);
 });
 
-test("HTTP authentication and transport errors expose only the sanitized public errors", async () => {
-  const unauthorized: typeof fetch = () =>
-    Promise.resolve(
-      new Response(privateLabel, {
-        status: 401,
-        headers: { "www-authenticate": "Bearer" },
-      })
-    );
-  const upstreamTimeout: typeof fetch = () =>
-    Promise.reject(new DOMException(privateLabel, "TimeoutError"));
+const privateMessage = `${privateLabel} ${fixtureToken} 401 408 429 timeout`;
+
+function rejectsRead(
+  request: typeof fetch,
+  reason: LedgerConnectionError["reason"],
+  unauthorized = false
+) {
+  return assert.rejects(
+    fetchLedgerHoldings(fixtureToken, request),
+    (error: unknown) => {
+      assert.ok(error instanceof LedgerConnectionError);
+      assert.equal(
+        error.message,
+        unauthorized ? "投资记账本需要重新授权" : "无法取得完整账本数据"
+      );
+      assert.equal(error.cause, undefined);
+      assert.deepEqual({ ...error }, { unauthorized, reason });
+      return true;
+    }
+  );
+}
+
+test("HTTP failures use status codes, never a private response body's claims about authorization or rate limits", async () => {
   const cases = [
-    [true, unauthorized],
-    [false, upstreamTimeout],
+    [401, "unavailable", true],
+    [403, "unavailable", true],
+    [408, "timeout", false],
+    [429, "rate_limited", false],
+    [504, "timeout", false],
+    [500, "unavailable", false],
   ] as const;
   await Promise.all(
-    cases.map(([expected, request]) =>
-      assert.rejects(
-        fetchLedgerHoldings(fixtureToken, request),
-        (error: unknown) => {
-          assert.ok(error instanceof LedgerConnectionError);
-          assert.equal(error.unauthorized, expected);
-          assert.ok(!error.message.includes(privateLabel));
-          assert.ok(!error.message.includes(fixtureToken));
-          return true;
-        }
-      )
-    )
+    cases.map(([status, reason, unauthorized]) => {
+      const request: typeof fetch = () =>
+        Promise.resolve(
+          new Response(privateMessage, {
+            status,
+            headers: { "www-authenticate": "Bearer" },
+          })
+        );
+      return rejectsRead(request, reason, unauthorized);
+    })
+  );
+});
+
+test("transport and SDK timeouts are distinguished from generic failures with similar messages", async () => {
+  const timeout = new DOMException(privateMessage, "TimeoutError");
+  const expired = new SdkError(SdkErrorCode.RequestTimeout, privateMessage);
+  await Promise.all([
+    rejectsRead(() => Promise.reject(timeout), "timeout"),
+    rejectsRead(() => Promise.reject(expired), "timeout"),
+    rejectsRead(() => Promise.reject(new Error(privateMessage)), "unavailable"),
+  ]);
+});
+
+test("tool failures, malformed text and invalid structured data discard the read without disclosing provider data", async () => {
+  const content = [{ type: "text", text: privateMessage }];
+  const cases = [
+    [new Response(privateMessage, { status: 408 }), "timeout"],
+    [new Response(privateMessage, { status: 429 }), "rate_limited"],
+    [
+      { isError: true, content, structuredContent: { holdings: [] } },
+      "unavailable",
+    ],
+    [{ content }, "invalid_data"],
+    [{ content: [{ type: "text", text: [privateMessage] }] }, "invalid_data"],
+    [
+      { content, structuredContent: { holdings: [], fundKey: privateLabel } },
+      "account_mismatch",
+    ],
+    [
+      { content, structuredContent: { holdings: [], complete: false } },
+      "incomplete",
+    ],
+  ] as const;
+  await Promise.all(
+    cases.map(async ([result, reason]) => {
+      const fixture = ledgerFixture(undefined, result);
+      await rejectsRead(fixture.request, reason);
+      assert.deepEqual(fixture.called, [
+        "promptAccountSelection",
+        "queryStockPosition",
+      ]);
+    })
   );
 });
 

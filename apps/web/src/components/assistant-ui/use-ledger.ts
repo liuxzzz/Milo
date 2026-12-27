@@ -1,9 +1,10 @@
-import {
-  type LedgerStatus,
-  ledgerAccountListSchema,
-  ledgerStatusSchema,
-} from "@milo/contracts";
+import type { LedgerStatus } from "@milo/contracts";
 import { useCallback, useEffect, useState } from "react";
+import {
+  localHoldingsNotice,
+  readHoldingsStatus,
+  submitHoldingsSync,
+} from "@/lib/holdings-sync";
 import { shouldImportOnOpen } from "./history-ui";
 
 function consumeCallback() {
@@ -17,110 +18,105 @@ function consumeCallback() {
 }
 export function useLedger(initialMode: string | null) {
   const [snapshot, setSnapshot] = useState<LedgerStatus | null>(null);
-  const [pending, setPending] = useState(true);
+  const [operation, setOperation] = useState<"read" | "sync" | null>("read");
   const [error, setError] = useState("");
+  const [needsRead, setNeedsRead] = useState(false);
+  const pending = operation !== null;
 
-  const sync = useCallback(async (allowReplacement = false) => {
-    setPending(true);
+  const read = useCallback(async (signal?: AbortSignal, notice = "") => {
+    setOperation("read");
     setError("");
     try {
-      const path = allowReplacement
-        ? "/api/ledger/import"
-        : "/api/ledger/import?auto=1";
-      const response = await fetch(path, { method: "POST", cache: "no-store" });
-      if (response.status === 401) {
-        setSnapshot((last) => last && { ...last, authorized: false });
-        setError("同花顺授权已失效，请重新连接。");
+      const value = await readHoldingsStatus(signal);
+      if (signal?.aborted) {
         return;
       }
-      if (response.status === 409) {
-        setError("本机持仓已变更，请刷新页面后重试。");
-        return;
+      setSnapshot(value);
+      setNeedsRead(false);
+      const callback = consumeCallback();
+      if (callback === "error") {
+        setSnapshot({ ...value, authorized: false });
+        setError("未能完成同花顺授权，请重新连接。");
+      } else if (notice) {
+        setError(notice + localHoldingsNotice(value));
       }
-      if (!response.ok) {
-        setError("暂时无法获取完整持仓，请稍后重试。");
-        return;
-      }
-      const data = ledgerAccountListSchema.parse(await response.json());
-      if (data.source !== "ths" || !data.importedAt) {
-        throw new Error("Missing import timestamp");
-      }
-      setSnapshot({
-        authorized: true,
-        source: "ths",
-        importedAt: data.importedAt,
-        holdingCount: data.accounts.reduce(
-          (count, account) => count + account.holdings.length,
-          0
-        ),
-      });
+      return { value, callback };
     } catch {
-      setError("未能确认同步结果，请刷新页面后重试。");
+      if (!signal?.aborted) {
+        setNeedsRead(true);
+        setError(`${notice}未能读取本机持仓，请先重新读取并核对记录。`);
+      }
     } finally {
-      setPending(false);
+      if (!signal?.aborted) {
+        setOperation(null);
+      }
     }
   }, []);
 
-  const load = useCallback(
-    async (opening?: { mode: string | null; signal: AbortSignal }) => {
-      const signal = opening?.signal;
-      setPending(true);
+  const sync = useCallback(
+    async (allowReplacement = false, signal?: AbortSignal) => {
+      setOperation("sync");
       setError("");
-      try {
-        const response = await fetch("/api/ledger/status", {
-          cache: "no-store",
-          signal: signal ?? null,
-        });
-        if (!response.ok) {
-          throw new Error("Ledger unavailable");
-        }
-        const value = ledgerStatusSchema.parse(await response.json());
-        if (signal?.aborted) {
-          return;
-        }
-        // Only the active effect consumes the callback and starts an import.
-        const callback = consumeCallback();
-        setSnapshot(value);
-        if (callback === "error") {
-          setError("未能完成同花顺授权，请重新连接。");
-        } else if (
-          opening &&
-          shouldImportOnOpen(opening.mode, value, callback)
-        ) {
-          await sync();
-        }
-      } catch {
-        if (!signal?.aborted) {
-          setError("未能读取本机持仓，请检查服务后重试。");
-        }
-      } finally {
-        if (!signal?.aborted) {
-          setPending(false);
-        }
+      const result = await submitHoldingsSync(allowReplacement, signal);
+      if (signal?.aborted) {
+        return;
       }
+      if (result.kind === "synced") {
+        setSnapshot(result.value);
+      } else if (result.kind === "unauthorized") {
+        setSnapshot((last) => last && { ...last, authorized: false });
+        setError("同花顺授权已失效，请在运行 Milo 的电脑上重新连接。");
+      } else if (result.kind === "recheck") {
+        await read(signal, result.message);
+        return;
+      } else {
+        setError(result.message);
+      }
+      setOperation(null);
     },
-    [sync]
+    [read]
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    load({ mode: initialMode, signal: controller.signal });
+    const { signal } = controller;
+    async function open() {
+      const status = await read(signal);
+      if (!status || signal.aborted) {
+        return;
+      }
+      if (shouldImportOnOpen(initialMode, status.value, status.callback)) {
+        await sync(false, signal);
+      }
+    }
+    void open();
     return () => controller.abort();
-  }, [load, initialMode]);
+  }, [read, sync, initialMode]);
 
+  const readOnly = needsRead || !snapshot?.authorized;
   function refresh() {
     if (pending) {
       return;
     }
-    // Status retries and ordinary sync buttons never authorize replacement.
-    return snapshot ? sync() : load();
+    if (readOnly) {
+      return read(undefined, needsRead ? "已重新读取。" : "");
+    }
+    return sync();
   }
   function replaceCsv() {
-    if (!pending && snapshot?.source === "csv" && snapshot.authorized) {
+    if (!(pending || readOnly) && snapshot?.source === "csv") {
       return sync(true);
     }
   }
-  return { snapshot, pending, error, refresh, replaceCsv };
+  return {
+    snapshot,
+    pending,
+    error,
+    refresh,
+    replaceCsv,
+    needsRead,
+    reading: operation === "read",
+  };
 }
 
 export type LedgerConnection = ReturnType<typeof useLedger>;

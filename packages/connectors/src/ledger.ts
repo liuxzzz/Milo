@@ -1,11 +1,15 @@
+import type { LedgerImportReason } from "@milo/contracts";
 import {
   type CallToolResult,
   Client,
+  SdkError,
+  SdkErrorCode,
   SdkHttpError,
   StreamableHTTPClientTransport,
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
 import { readLedgerSnapshot } from "./ledger-data.js";
+import { invalid, LedgerSourceError } from "./ledger-source.js";
 import { readThsMonth } from "./ths-history.js";
 
 export { monthEnd } from "./ths-history.js";
@@ -14,11 +18,45 @@ export const ledgerMcpEndpoint = "https://tzzb.10jqka.com.cn/mcp";
 
 export class LedgerConnectionError extends Error {
   readonly unauthorized: boolean;
+  readonly reason: LedgerImportReason;
 
-  constructor(unauthorized: boolean) {
+  constructor(
+    unauthorized: boolean,
+    reason: LedgerImportReason = "unavailable"
+  ) {
     super(unauthorized ? "投资记账本需要重新授权" : "无法取得完整账本数据");
     this.unauthorized = unauthorized;
+    this.reason = reason;
   }
+}
+
+function readFailure(
+  error: unknown,
+  deadline: AbortSignal
+): LedgerConnectionError {
+  if (error instanceof LedgerSourceError) {
+    return new LedgerConnectionError(false, error.reason);
+  }
+  const status = error instanceof SdkHttpError ? error.status : undefined;
+  if (error instanceof UnauthorizedError || status === 401 || status === 403) {
+    return new LedgerConnectionError(true);
+  }
+  if (status === 429) {
+    return new LedgerConnectionError(false, "rate_limited");
+  }
+  if (
+    deadline.aborted ||
+    status === 408 ||
+    status === 504 ||
+    (error instanceof DOMException && error.name === "TimeoutError") ||
+    (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout)
+  ) {
+    return new LedgerConnectionError(false, "timeout");
+  }
+  if (error instanceof SdkError && error.code === SdkErrorCode.InvalidResult) {
+    return new LedgerConnectionError(false, "invalid_data");
+  }
+  return new LedgerConnectionError(false);
 }
 
 function readResult(result: CallToolResult): unknown {
@@ -32,7 +70,11 @@ function readResult(result: CallToolResult): unknown {
     return result.structuredContent;
   }
   const parts = result.content.filter((part) => part.type === "text");
-  return JSON.parse(parts.map((part) => part.text).join("\n"));
+  try {
+    return JSON.parse(parts.map((part) => part.text).join("\n"));
+  } catch {
+    return invalid();
+  }
 }
 
 interface Session {
@@ -68,11 +110,8 @@ async function withLedger<T>(
     await client.connect(transport, { signal: deadline, timeout: 20_000 });
     return await run({ client, deadline });
   } catch (error) {
-    // biome-ignore lint/style/useErrorCause: Provider errors can contain credentials and private account data.
-    throw new LedgerConnectionError(
-      error instanceof UnauthorizedError ||
-        (error instanceof SdkHttpError && [401, 403].includes(error.status))
-    );
+    // Never attach provider exceptions, response bodies or credentials.
+    throw readFailure(error, deadline);
   } finally {
     if (transport.sessionId) {
       // Legacy servers may not implement DELETE. Always release the local transport.
