@@ -31,11 +31,7 @@ function HoldingsChat({
   const model = (
     <ModelControl local={local} onSave={onSave} settings={settings} />
   );
-  if (
-    snapshot?.source === "ths" &&
-    snapshot.importedAt &&
-    snapshot.holdingCount > 0
-  ) {
+  if (snapshot?.source === "ths" && snapshot.importedAt) {
     return <AssistantWorkspace ledger={ledger} local={local} model={model} />;
   }
   const connect = snapshot && !snapshot.authorized;

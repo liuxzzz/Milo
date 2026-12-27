@@ -6,9 +6,15 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import {
+  type AllocationChart,
   type ConversationTurn,
   conversationPageSchema,
   conversationReplySchema,
+  type ReviewCalendars,
+  type ReviewCharts,
+  type ReviewCurves,
+  type ReviewPositionChart,
+  type ReviewTimeline,
 } from "@milo/contracts";
 import {
   type ReactNode,
@@ -18,19 +24,46 @@ import {
   useRef,
   useState,
 } from "react";
-import { writeDraft } from "./chat-session";
+import { allocationAction, latestAllocation } from "./allocation-ui";
+import { calendarTarget } from "./calendar-ui";
+import { readDraft, writeDraft } from "./chat-session";
 import {
   addConversation,
   ConversationApiError,
   conversationApi,
   errorText,
 } from "./conversation-api";
+import { curveTarget } from "./curve-ui";
+import {
+  allocationMode,
+  chatScope,
+  draftKey,
+  historyLabel,
+  readSelectedMonth,
+  sameScope,
+  saveSelectedMonth,
+  turnMode,
+} from "./history-ui";
+import { positionTarget } from "./position-ui";
+import { bindReviewAction, type ReviewRequest } from "./review-action";
 import { MiloThread } from "./thread";
+import { timelineTarget, timelineTitles } from "./timeline-ui";
 import type { LedgerConnection } from "./use-ledger";
 
 interface DisplayMessage {
   content: string;
   id: string;
+  metadata?: {
+    custom: {
+      historyLabel: string;
+      allocationChart?: AllocationChart;
+      charts?: ReviewCharts;
+      calendars?: ReviewCalendars;
+      curves?: ReviewCurves;
+      positionChart?: ReviewPositionChart;
+      timeline?: ReviewTimeline;
+    };
+  };
   role: "user" | "assistant";
 }
 const convertMessage = (message: DisplayMessage) => message;
@@ -38,21 +71,40 @@ const convertMessage = (message: DisplayMessage) => message;
 function displayMessages(turns: ConversationTurn[]) {
   return turns.flatMap<DisplayMessage>((turn) => {
     const result: DisplayMessage[] = [];
-    if (turn.holdingsOnly) {
-      result.push({ id: turn.id, role: "user", content: turn.question });
+    const mode = turnMode(turn);
+    if (mode === undefined) {
+      return result;
     }
-    if (turn.holdingsOnly && turn.answer) {
+    result.push({ id: turn.id, role: "user", content: turn.question });
+    if (turn.answer) {
       result.push({
         id: `${turn.id}-answer`,
         role: "assistant",
         content: turn.answer,
+        ...(mode !== null && {
+          metadata: {
+            custom: {
+              historyLabel: turn.timeline
+                ? timelineTitles[turn.timeline.kind]
+                : historyLabel(mode, turn.review),
+              ...(turn.allocationChart && {
+                allocationChart: turn.allocationChart,
+              }),
+              ...(turn.charts?.length && { charts: turn.charts }),
+              ...(turn.calendars?.length && { calendars: turn.calendars }),
+              ...(turn.curves?.length && { curves: turn.curves }),
+              ...(turn.positionChart && { positionChart: turn.positionChart }),
+              ...(turn.timeline && { timeline: turn.timeline }),
+            },
+          },
+        }),
       });
     }
     return result;
   });
 }
 
-// All tabs on this single-owner installation share one dedicated holdings chat.
+// All tabs share one timeline. Each tab chooses its own input destination.
 const id = "7301469a-ed97-48b1-a2df-70d0bbe7ba35";
 const path = `/${id}`;
 
@@ -68,7 +120,10 @@ export function AssistantWorkspace({
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [month, setMonth] = useState(() => readSelectedMonth(id));
+  const draftId = draftKey(id, month);
   const [recoveredDraft, setRecoveredDraft] = useState<{
+    id: string;
     question: string;
   } | null>(null);
   const [running, setRunning] = useState(false);
@@ -77,6 +132,7 @@ export function AssistantWorkspace({
   const [notice, setNotice] = useState("");
   const [paging, setPaging] = useState(false);
   const active = useRef<AbortController | null>(null);
+  const figureTurn = useRef<string | null>(null);
   const alive = useRef<boolean>(false);
   const initialized = useRef<boolean>(false);
   const version = useRef(0);
@@ -97,9 +153,7 @@ export function AssistantWorkspace({
       Boolean(page.busyUntil && Date.parse(page.busyUntil) > Date.now())
     );
     setReady(true);
-    setError(
-      page.turns.at(-1)?.answer === null ? "上次提问还没有收到回答。" : ""
-    );
+    setError("");
   }, []);
   const reload = useCallback(async () => {
     try {
@@ -127,25 +181,55 @@ export function AssistantWorkspace({
     return () => window.clearInterval(timer);
   }, [remoteBusy, reload]);
 
+  const recoverConflict = useCallback(
+    async (turn: ConversationTurn) => {
+      await reload();
+      // A figure action never consumed the composer's draft. Also keep
+      // any new text typed while waiting for a different request.
+      if (figureTurn.current !== turn.id && !readDraft(draftId)) {
+        writeDraft(turn.question, draftId);
+        setRecoveredDraft({ id: draftId, question: turn.question });
+      }
+    },
+    [draftId, reload]
+  );
   const run = useCallback(
-    async (turn: ConversationTurn, after: string | null) => {
-      if (active.current || !ready || remoteBusy) {
+    async (
+      turn: ConversationTurn,
+      after: string | null,
+      destination = month
+    ) => {
+      if (
+        active.current ||
+        !ready ||
+        remoteBusy ||
+        !sameScope(turn, destination)
+      ) {
         return;
       }
       const controller = new AbortController();
       active.current = controller;
       version.current += 1;
       setRunning(true);
+      setRecoveredDraft(null);
       setError("");
       setNotice("");
       try {
         const data = conversationReplySchema.parse(
           await conversationApi(
             `${path}/messages`,
-            { id: turn.id, question: turn.question, after, holdingsOnly: true },
+            {
+              id: turn.id,
+              question: turn.question,
+              after,
+              ...chatScope(destination),
+            },
             controller.signal
           )
         );
+        if (data.turn.id !== turn.id || !sameScope(data.turn, destination)) {
+          throw new Error("Unexpected conversation reply");
+        }
         setTurns((previous) =>
           previous.map((row) => (row.id === turn.id ? data.turn : row))
         );
@@ -154,9 +238,7 @@ export function AssistantWorkspace({
         }
       } catch (cause) {
         if (cause instanceof ConversationApiError && cause.status === 409) {
-          await reload();
-          writeDraft(turn.question, id);
-          setRecoveredDraft({ question: turn.question });
+          await recoverConflict(turn);
         }
         setError(
           controller.signal.aborted ? "已停止等待这次回答。" : errorText(cause)
@@ -166,7 +248,7 @@ export function AssistantWorkspace({
         setRunning(false);
       }
     },
-    [ready, remoteBusy, reload]
+    [ready, remoteBusy, recoverConflict, month]
   );
 
   const onNew = useCallback(
@@ -185,22 +267,22 @@ export function AssistantWorkspace({
         id: crypto.randomUUID(),
         question,
         answer: null,
-        holdingsOnly: true,
+        ...chatScope(month),
       };
       setTurns((previous) => [...previous, turn]);
-      writeDraft("", id);
+      writeDraft("", draftId);
       await run(turn, turns.at(-1)?.id ?? null);
     },
-    [ready, remoteBusy, run, turns]
+    [ready, remoteBusy, run, turns, month, draftId]
   );
   const retry = useCallback(async () => {
     const last = turns.at(-1);
-    if (!(ready && last?.holdingsOnly) || last.answer !== null) {
+    if (!(ready && last && sameScope(last, month)) || last.answer !== null) {
       await reload();
       return;
     }
     await run(last, turns.at(-2)?.id ?? null);
-  }, [turns, ready, run, reload]);
+  }, [turns, ready, run, reload, month]);
   const older = useCallback(async () => {
     if (!before || paging) {
       return;
@@ -234,6 +316,73 @@ export function AssistantWorkspace({
     return Promise.resolve();
   }, []);
   const lastTurn = turns.at(-1);
+  const blocked = !ready || running || remoteBusy || ledger.pending;
+  const submitAllocation = useCallback(
+    (question: string, after: string | null, entering = false) => {
+      if (
+        active.current ||
+        blocked ||
+        (!entering && month !== allocationMode) ||
+        after !== (lastTurn?.id ?? null)
+      ) {
+        return;
+      }
+      const turn: ConversationTurn = {
+        id: crypto.randomUUID(),
+        local: true,
+        allocation: true,
+        question,
+        answer: null,
+      };
+      figureTurn.current = turn.id;
+      setTurns((previous) => [...previous, turn]);
+      return run(turn, after, allocationMode);
+    },
+    [blocked, lastTurn, month, run]
+  );
+  const selectMonth = useCallback(
+    (value: string | null) => {
+      if (active.current || blocked) {
+        return;
+      }
+      saveSelectedMonth(id, value);
+      setMonth(value);
+      setError("");
+      setNotice("");
+      setRecoveredDraft(null);
+      if (
+        value === allocationMode &&
+        !(lastTurn?.allocation && lastTurn.answer === null)
+      ) {
+        return submitAllocation(latestAllocation, lastTurn?.id ?? null, true);
+      }
+    },
+    [blocked, lastTurn, submitAllocation]
+  );
+  function submitReview(request: ReviewRequest, after: string) {
+    if (
+      active.current ||
+      blocked ||
+      request.historyMonth !== month ||
+      after !== lastTurn?.id
+    ) {
+      return;
+    }
+    const turn = { ...request, id: crypto.randomUUID() };
+    figureTurn.current = turn.id;
+    setTurns((previous) => [...previous, turn]);
+    return run(turn, after);
+  }
+  const calendarAction = bindReviewAction(
+    calendarTarget(lastTurn, month, blocked),
+    submitReview
+  );
+  const curveAction = bindReviewAction(
+    curveTarget(lastTurn, month, blocked),
+    submitReview
+  );
+  const interrupted = lastTurn?.answer === null && sameScope(lastTurn, month);
+  const issue = error || (interrupted ? "上次提问还没有收到回答。" : "");
   const messages = useMemo(() => displayMessages(turns), [turns]);
   const runtime = useExternalStoreRuntime({
     messages,
@@ -247,22 +396,36 @@ export function AssistantWorkspace({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <MiloThread
-        error={remoteBusy ? "" : error}
-        id={id}
+        allocationAction={allocationAction(
+          lastTurn,
+          month,
+          blocked,
+          submitAllocation
+        )}
+        calendarAction={calendarAction}
+        curveAction={curveAction}
+        error={remoteBusy ? "" : issue}
+        id={draftId}
         ledger={ledger}
         local={local}
         model={model}
+        month={month}
         notice={remoteBusy ? "Milo 正在完成这段对话的回答…" : notice}
         onOlder={before ? older : undefined}
         onRetry={retry}
+        onSelectMonth={selectMonth}
         paging={paging}
-        ready={ready}
-        recoveredDraft={recoveredDraft}
-        retryLabel={
-          lastTurn?.holdingsOnly && lastTurn.answer === null
-            ? "重试"
-            : "重新加载"
-        }
+        positionAction={bindReviewAction(
+          positionTarget(lastTurn, month, blocked),
+          submitReview
+        )}
+        ready={ready && !remoteBusy}
+        recoveredDraft={recoveredDraft?.id === draftId ? recoveredDraft : null}
+        retryLabel={interrupted ? "重试" : "重新加载"}
+        timelineAction={bindReviewAction(
+          timelineTarget(lastTurn, month, blocked),
+          submitReview
+        )}
       />
     </AssistantRuntimeProvider>
   );

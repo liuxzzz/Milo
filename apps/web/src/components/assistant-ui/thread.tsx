@@ -8,18 +8,36 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
+import {
+  reviewPositionChartSchema,
+  reviewTimelineSchema,
+} from "@milo/contracts";
 import { ArrowUp, RefreshCw, Square } from "lucide-react";
 import {
   type ChangeEvent,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import remarkGfm from "remark-gfm";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { AllocationAction } from "./allocation-ui";
+import type { CalendarAction } from "./calendar-ui";
 import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
+import type { CurveAction } from "./curve-ui";
+import { HistoryDialog } from "./history-dialog";
+import { allocationMode } from "./history-ui";
+import type { PositionAction } from "./position-ui";
+import { ReviewAllocation } from "./review-allocation";
+import { ReviewCalendarList } from "./review-calendars";
+import { ReviewCurveList } from "./review-curves";
+import { ReviewFigures } from "./review-figures";
+import { ReviewPosition } from "./review-position";
+import { ReviewTimelineCard } from "./review-timeline";
+import type { TimelineAction } from "./timeline-ui";
 import type { LedgerConnection } from "./use-ledger";
 
 function SourceText({ children }: { children?: ReactNode }) {
@@ -40,11 +58,54 @@ function ChatTable({ children }: { children?: ReactNode }) {
     </section>
   );
 }
+function RepeatedList({
+  children,
+  label,
+}: {
+  children?: ReactNode;
+  label: string;
+}) {
+  return (
+    <details className="my-2 text-sm">
+      <summary className="text-muted-foreground focus-visible:outline-ring hover:text-foreground w-fit cursor-pointer rounded-sm py-1 focus-visible:outline-2">
+        {label}
+      </summary>
+      <ul>{children}</ul>
+    </details>
+  );
+}
 const markdownComponents = { a: SourceText, table: ChatTable };
+// Only fold repeated page rows. Source notes and reconciliation warnings stay visible.
+const timelineComponents = {
+  ...markdownComponents,
+  ul: ({ children }: { children?: ReactNode }) => (
+    <RepeatedList label="查看本页文字流水">{children}</RepeatedList>
+  ),
+};
+const positionComponents = {
+  ...markdownComponents,
+  ul: ({ children }: { children?: ReactNode }) => (
+    <RepeatedList label="查看本页文字仓位与最新快照说明">
+      {children}
+    </RepeatedList>
+  ),
+};
 const remarkPlugins = [remarkGfm];
 const disallowedElements = ["img"];
 
-function MarkdownText() {
+function MarkdownText({
+  foldTrades,
+  foldPositions,
+}: {
+  foldTrades: boolean;
+  foldPositions: boolean;
+}) {
+  let components = markdownComponents;
+  if (foldTrades) {
+    components = timelineComponents;
+  } else if (foldPositions) {
+    components = positionComponents;
+  }
   return (
     <MarkdownTextPrimitive
       className={cn(
@@ -54,7 +115,7 @@ function MarkdownText() {
         "[&_pre]:bg-secondary [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:p-3 [&_pre]:text-sm",
         "[&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&>:first-child]:mt-0 [&>:last-child]:mb-0"
       )}
-      components={markdownComponents}
+      components={components}
       disallowedElements={disallowedElements}
       remarkPlugins={remarkPlugins}
       skipHtml
@@ -63,10 +124,42 @@ function MarkdownText() {
   );
 }
 
-function ConversationMessage({ user }: { user: boolean }) {
+function ConversationMessage({
+  user,
+  positionAction,
+  timelineAction,
+  allocationAction,
+  calendarAction,
+  curveAction,
+}: {
+  user: boolean;
+  positionAction: PositionAction | undefined;
+  timelineAction: TimelineAction | undefined;
+  allocationAction: AllocationAction | undefined;
+  calendarAction: CalendarAction | undefined;
+  curveAction: CurveAction | undefined;
+}) {
+  const {
+    historyLabel,
+    charts,
+    calendars,
+    curves,
+    allocationChart,
+    positionChart: rawPosition,
+    timeline: rawTimeline,
+  } = useAuiState((state) => state.message.metadata.custom);
+  const timeline =
+    typeof historyLabel === "string" && rawTimeline !== undefined
+      ? reviewTimelineSchema.safeParse(rawTimeline).data
+      : undefined;
+  const positionChart =
+    typeof historyLabel === "string" && rawPosition !== undefined
+      ? reviewPositionChartSchema.safeParse(rawPosition).data
+      : undefined;
   return (
     <MessagePrimitive.Root
       className={user ? "flex justify-end py-3" : "pt-2 pb-6"}
+      data-timeline-answer={timeline ? "" : undefined}
     >
       {user ? (
         <div className="bg-accent/65 max-w-[90%] rounded-[20px] rounded-br-md px-4 py-2.5 text-base leading-7 wrap-anywhere whitespace-pre-wrap">
@@ -75,12 +168,49 @@ function ConversationMessage({ user }: { user: boolean }) {
         </div>
       ) : (
         <>
-          <p className="mb-1 font-serif text-xl font-semibold tracking-tight">
+          <p className="mb-1 flex flex-wrap items-baseline gap-x-3 font-serif text-xl font-semibold tracking-tight">
             Milo
+            {typeof historyLabel === "string" && (
+              <span className="text-success font-sans text-xs font-medium tracking-normal tabular-nums">
+                本机复盘 · {historyLabel}
+              </span>
+            )}
           </p>
+          {positionChart !== undefined && (
+            <ReviewPosition ask={positionAction?.ask} chart={positionChart} />
+          )}
           <MessagePrimitive.Parts>
-            {({ part }) => (part.type === "text" ? <MarkdownText /> : null)}
+            {({ part }) =>
+              part.type === "text" ? (
+                <MarkdownText
+                  foldPositions={positionChart?.kind === "list"}
+                  foldTrades={Boolean(timeline && !timeline.selected)}
+                />
+              ) : null
+            }
           </MessagePrimitive.Parts>
+          {typeof historyLabel === "string" && charts !== undefined && (
+            <ReviewFigures charts={charts} />
+          )}
+          {typeof historyLabel === "string" && calendars !== undefined && (
+            <ReviewCalendarList
+              ask={calendarAction?.ask}
+              calendars={calendars}
+            />
+          )}
+          {typeof historyLabel === "string" && curves !== undefined && (
+            <ReviewCurveList ask={curveAction?.ask} curves={curves} />
+          )}
+          {timeline !== undefined && (
+            <ReviewTimelineCard ask={timelineAction?.ask} timeline={timeline} />
+          )}
+          {typeof historyLabel === "string" &&
+            allocationChart !== undefined && (
+              <ReviewAllocation
+                ask={allocationAction?.ask}
+                chart={allocationChart}
+              />
+            )}
         </>
       )}
     </MessagePrimitive.Root>
@@ -91,13 +221,15 @@ interface Controls {
   ledger: LedgerConnection;
   local: boolean;
   model: ReactNode;
+  month: string | null;
+  onSelectMonth: (month: string | null) => void;
 }
 
 function SyncButton({
   ledger,
   local,
   running,
-}: Omit<Controls, "model"> & { running: boolean }) {
+}: Pick<Controls, "ledger" | "local"> & { running: boolean }) {
   const { snapshot, pending, refresh } = ledger;
   if (!snapshot?.importedAt) {
     return null;
@@ -121,7 +253,7 @@ function SyncButton({
   return (
     <Button
       aria-label={label}
-      className="text-muted-foreground h-11 gap-1.5 rounded-full text-[13px] font-normal has-[>svg]:px-2"
+      className="text-muted-foreground h-11 min-w-11 gap-1.5 rounded-full text-[13px] font-normal has-[>svg]:px-2"
       disabled={running || pending || !snapshot.authorized}
       onClick={refresh}
       title={label}
@@ -133,7 +265,9 @@ function SyncButton({
       ) : (
         <>
           <span className="hidden sm:inline">同花顺 · </span>
-          {snapshot.holdingCount} 项持仓
+          <span className="max-[360px]:sr-only">
+            {snapshot.holdingCount} 项持仓
+          </span>
         </>
       )}
       <RefreshCw
@@ -144,6 +278,21 @@ function SyncButton({
   );
 }
 
+function composerLabels(month: string | null) {
+  if (month === allocationMode) {
+    return {
+      label: "本机持仓分布问题",
+      prompt: "输入 H1 看明细，或问「查看最新持仓分布」",
+    };
+  }
+  return month
+    ? {
+        label: `${month} 本机复盘问题`,
+        prompt: "这周和上周比，哪些股票由盈转亏？",
+      }
+    : { label: "持仓问题", prompt: "想了解持仓的哪些情况？" };
+}
+
 function Composer({
   running,
   ready,
@@ -151,6 +300,8 @@ function Composer({
   local,
   ledger,
   model,
+  month,
+  onSelectMonth,
 }: Controls & {
   running: boolean;
   ready: boolean;
@@ -158,10 +309,12 @@ function Composer({
 }) {
   const aui = useAui();
   const input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const draft = readDraft(id);
-    if (draft && !aui.composer.getState().text) {
-      aui.composer.setText(draft);
+  const loaded = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (loaded.current !== id) {
+      loaded.current = id;
+      // Replace even when the new draft is empty. The composer is shared.
+      aui.composer.setText(readDraft(id));
     }
   }, [aui, id]);
   const saveDraft = useCallback(
@@ -173,24 +326,62 @@ function Composer({
     () => requestAnimationFrame(() => input.current?.focus()),
     []
   );
+  const switchMode = useCallback(
+    (value: string | null) => {
+      onSelectMonth(value);
+      refocus();
+    },
+    [onSelectMonth, refocus]
+  );
+  const holdings = useCallback(() => switchMode(null), [switchMode]);
+  const disabled = !ready || running || ledger.pending;
+  const { prompt, label } = composerLabels(month);
   return (
     <ComposerPrimitive.Root className="milo-composer bg-sheet min-w-0 rounded-[22px] border p-3 transition-shadow sm:p-4">
       <ComposerPrimitive.Input
         addAttachmentOnPaste={false}
-        aria-label="持仓问题"
-        className="placeholder:text-muted-foreground block max-h-[min(30dvh,12rem)] min-h-14 w-full resize-none bg-transparent px-2 py-1.5 text-base leading-7 outline-none sm:text-[17px]"
+        aria-label={label}
+        className={cn(
+          "placeholder:text-muted-foreground block max-h-[min(30dvh,12rem)] min-h-14 w-full resize-none bg-transparent px-2 py-1.5 text-base leading-7 outline-none sm:text-[17px]",
+          month && "min-h-[4.25rem] sm:min-h-14"
+        )}
         maxLength={maxQuestionLength}
         onChange={saveDraft}
-        placeholder={ready ? "想了解持仓的哪些情况？" : "正在读取对话…"}
+        placeholder={ready ? prompt : "正在读取对话…"}
         ref={input}
         rows={1}
         submitMode="enter"
         unstable_insertNewlineOnTouchEnter
       />
       <div className="flex items-center gap-1 sm:gap-2">
-        {model}
+        {!month && model}
+        <HistoryDialog
+          disabled={disabled}
+          local={local}
+          month={month}
+          onEnter={switchMode}
+        />
         <div className="flex-1" />
-        <SyncButton ledger={ledger} local={local} running={running} />
+        {month ? (
+          <Button
+            aria-label="切回 DeepSeek 持仓问答"
+            className="text-muted-foreground h-11 px-2 text-[13px]"
+            disabled={disabled}
+            onClick={holdings}
+            type="button"
+            variant="link"
+          >
+            {month === allocationMode ? (
+              "切回 DeepSeek"
+            ) : (
+              <>
+                切回<span className="hidden sm:inline">DeepSeek</span>持仓
+              </>
+            )}
+          </Button>
+        ) : (
+          <SyncButton ledger={ledger} local={local} running={running} />
+        )}
         {running ? (
           <ComposerPrimitive.Cancel asChild>
             <Button
@@ -222,20 +413,32 @@ function Composer({
 }
 
 interface ThreadProps extends Controls {
+  allocationAction: AllocationAction | undefined;
+  calendarAction: CalendarAction | undefined;
+  curveAction: CurveAction | undefined;
   error: string;
   id: string;
   notice: string;
   onOlder: (() => Promise<void>) | undefined;
   onRetry: () => Promise<void>;
   paging: boolean;
+  positionAction: PositionAction | undefined;
   ready: boolean;
   recoveredDraft: { question: string } | null;
   retryLabel: string;
+  timelineAction: TimelineAction | undefined;
 }
 export function MiloThread({
+  positionAction,
+  timelineAction,
+  allocationAction,
+  calendarAction,
+  curveAction,
   ledger,
   local,
   model,
+  month,
+  onSelectMonth,
   id,
   ready,
   error,
@@ -280,7 +483,34 @@ export function MiloThread({
           <ThreadPrimitive.Messages>
             {({ message }) =>
               message.parts.length ? (
-                <ConversationMessage user={message.role === "user"} />
+                <ConversationMessage
+                  allocationAction={
+                    message.id === allocationAction?.messageId
+                      ? allocationAction
+                      : undefined
+                  }
+                  calendarAction={
+                    message.id === calendarAction?.messageId
+                      ? calendarAction
+                      : undefined
+                  }
+                  curveAction={
+                    message.id === curveAction?.messageId
+                      ? curveAction
+                      : undefined
+                  }
+                  positionAction={
+                    message.id === positionAction?.messageId
+                      ? positionAction
+                      : undefined
+                  }
+                  timelineAction={
+                    message.id === timelineAction?.messageId
+                      ? timelineAction
+                      : undefined
+                  }
+                  user={message.role === "user"}
+                />
               ) : null
             }
           </ThreadPrimitive.Messages>
@@ -312,23 +542,41 @@ export function MiloThread({
               </Button>
             </div>
           )}
-          {ledger.error.length > 0 && (
+          {!month && ledger.error.length > 0 && (
             <p className="mb-2 px-2" role="status">
               {ledger.error} 仍可询问上次同步的持仓。
             </p>
           )}
+          {!(month || ledger.pending) &&
+            ledger.snapshot?.holdingCount === 0 && (
+              <p className="mb-2 px-2" role="status">
+                当前没有持仓。可选择「本机复盘」查看历史交易。
+              </p>
+            )}
         </div>
         <Composer
           id={id}
           ledger={ledger}
           local={local}
           model={model}
+          month={month}
+          onSelectMonth={onSelectMonth}
           ready={ready}
           running={running}
         />
-        {empty && (
-          <p className="text-muted-foreground mt-4 text-center text-[13px] leading-5 text-balance">
-            持仓存于本机。提问时，DeepSeek 会收到相关持仓和近期对话。
+        {month ? (
+          <p
+            className="text-success mt-2 text-center text-[13px] leading-5 text-balance"
+            role="status"
+          >
+            复盘仅在本机处理，不会发给 DeepSeek。
+          </p>
+        ) : (
+          <p
+            className="text-muted-foreground mt-2 text-center text-[13px] leading-5 text-balance"
+            role="status"
+          >
+            DeepSeek 会收到你的问题、相关持仓和近期持仓对话。
           </p>
         )}
       </div>

@@ -26,19 +26,72 @@ The setup script creates a local `.env` from `.env.example` and generates a rand
 3. Click **连接同花顺** and grant read-only access on Tonghuashun. Milo imports your current stock and fund holdings when you return. An existing grant with no local snapshot also starts an import.
 4. Ask “What stocks and funds do I hold?”, “How concentrated are the largest three positions in each currency?” or “What about just the second account?”.
 
-Milo reopens your conversation and reads the local snapshot. Click the position count to refresh it. An incomplete refresh leaves your last successful snapshot intact. The connector currently reads accounts and positions. Historical fills, actual cost, cash flows and live quotes are unavailable in this chat. Milo cannot place orders.
+Milo reopens your conversation and reads the local snapshot. Click the position count to refresh it. An incomplete refresh leaves your last successful snapshot intact. Milo cannot place orders and does not provide live quotes.
+
+Open **本机复盘** and choose **查看持仓分布** to view the latest holdings snapshot without syncing a month. Choose an account and currency, then select a position such as `H1` for details. Each page lists up to six positions. Use **返回分布** to return to the list or **查看最新持仓分布** to start over after a sync.
+
+Milo divides each position’s market value by the total value of securities in that currency across the selected accounts. Cash is excluded. The chart reports the largest weight and the combined weight of up to three leading positions. If the ledger omits holding currencies, Milo shows a count of records by account and leaves their market weights unspecified.
+
+Select **本机复盘** to sync a single month, even if there are no open positions. Ask in Chinese about account profit and loss (各账户盈亏), transactions (交易流水), cash movements (资金变动), closed stock positions (清仓记录) or daily results (每日盈亏). Use **下一页** for more rows or **切回持仓** to resume holdings chat. Current-month queries run through today in Shanghai. The ledger may lag. For a different period, ask **这周主要赚在哪？** (what drove this week’s gains?) and follow up with **上周呢？** (and last week?) or **亏的呢？** (what lost money?). Weeks start on Monday in Shanghai.
+
+Ask **交易时间线** for the selected month's transaction timeline, or **11月30日到12月4日的交易时间线** for a date range. Each page shows up to six entries, newest first, by posting date or fund confirmation date. A shared date does not establish the order of execution. Select a row for its fee and note, then choose **返回时间线** to return to the same page. Monthly references look like `#1-3` and date-range references like `L1`.
+
+Ask **最近一次清仓的交易时间线** to follow a closed stock position from its first purchase to the final sale. Milo labels opening trades, additions, reductions and exits when it can verify the running quantity. Select a step such as `T2` to check the original ledger entry. Only the latest timeline in the selected review month accepts follow-ups.
+
+Ask **盈亏日历** for the selected month or **11月的盈亏日历** for November. The calendar shows one locally synced month at a time. Weeks start on Monday. Use **下一页** or **上一页** to page through accounts, up to two per page. Ask **账户1哪天亏得最多** to find the largest daily loss in account 1. Milo counts only known daily amounts for each account, skips missing values and lists every date tied for the largest gain or loss.
+
+Select a date with records to see the daily result, reconciliation status and number of ledger entries. Milo flags differences between the account result, the ledger calendar and the sum of instrument contributions. The count includes all ledger entries for that date. Look up securities trades separately. You can open older calendars for details. The buttons for daily attribution and trades are available when the calendar is the latest answer and the composer still has the same review month selected.
+
+You can also ask **账户1 3号的收益归因** about the third day of the displayed month, then **那天的交易流水** for that day's trades. If the list includes `L1`, ask **L1 的手续费和备注** for the fee and note. Use **返回日历** to return to the calendar.
+
+Ask **最近三个月的收益曲线** for a three-month return curve, then **账户1最大回撤是多少** for account 1's maximum drawdown. Milo calculates each account separately from at least two positive net asset value (NAV) index readings synced locally. Cumulative returns start from a reference reading before the period, or the first reading in the period if no earlier reference is available. To join adjacent months, the next month's opening reference must share the date of the previous month's last reading. If that date is missing, sync the affected months again.
+
+Maximum drawdown is the largest percentage decline from a peak to a later trough. The recovery date is the first recorded date after the trough when the index reaches or exceeds that peak. Ask **回撤期间哪些股票拖累了我** for stocks that contributed losses, then **那段时间的交易流水** for transactions. Both queries cover the day after the peak through the trough date, inclusive. Ask **返回曲线** to return to the chart, then **账户1 谷底当天的盈亏日历** to check the trough date on account 1's calendar.
+
+Ask **11月30日到12月4日的收益归因** to span two months, or **今年以来的收益** for the year to date. Sync each month in the range first. Older imports may need a fresh sync to add daily instrument data. Milo sums only recorded days within each account. It flags dates that fail reconciliation and never fills missing days with zeroes.
+
+Ask **收益归因** for each account’s largest gains and losses and a chart of instrument contributions. Follow up with **哪些股票赚钱了** and **亏的呢** to filter by sign. Milo checks the ledger’s daily figures and account totals, shows any unexplained difference separately and leaves missing currencies unknown. Sync older months again to add contribution data.
+
+Ask **这周和上周比，哪些股票由盈转亏？** to find stocks that went from a gain last week to a loss this week. Follow up with **那扭亏的呢？** for reversals in the other direction. Milo compares two non-overlapping periods in chronological order, subtracting the earlier profit or loss from the later one. The chart includes only instruments with an amount in both periods. Ask **B1 同期有没有加仓？** using a reference on the current page to check trades and holdings in each period.
+
+Ask **最近三个月，哪些股票持续拖累我的收益，哪些股票正在改善？** for stocks that lost money every month or improved each month. This includes the current month through today. Ask **最近三个完整月的收益趋势** for the last three full calendar months, excluding this month. You can also name separate periods, as in **7月、9月和11月的收益趋势**. Milo compares 3–12 non-overlapping periods in chronological order and skips the gaps. It compares profit and loss amounts without adjusting for period length or calculating rates of return.
+
+The first question lists each stock once per account if it meets either condition. Ask **只看持续拖累且逐期改善的股票** to require both. A series of `−90 → −60 → −20` qualifies because the stock lost money each time and the loss shrank each period. You can also filter for gains in every period (**持续盈利**) or a decline each period (**逐期下降**). A tie breaks a rising or falling trend. If any period lacks an amount, Milo skips the trend label and chart for that instrument.
+
+Read the **多期盈亏贡献** chart from left to right and open **逐期日期与金额** for exact dates and amounts. Ask **下一页** or **上一页** to change pages. Use a reference on the current page to ask **R1 第2期的交易流水** for trades or **R1 第2期的仓位** for a stock position. Period 1 is the earliest. Each follow-up opens one period. Repeat the original question to pick another period or refresh the references after syncing a revised report.
+
+Ask **这周的仓位变化图** or **这周我到底加仓了吗？** to review stock purchases, sales and net units. Each page lists up to five stocks. Select a stock or reply with a reference such as `P1`, then ask **这只股票还剩多少？** or **上周呢？**. **本月哪些股票加仓了** lists verified additions only. A net purchase can also be an opening trade.
+
+From a stock's details, check its trades or profit attribution, or use **返回仓位图** to return to the original page. After comparing two periods, ask **B1 的同期仓位变化图** to review both periods for that stock. Select **这只股票的同期交易流水** for the trades or **这只股票的两期盈亏** for the profit and loss comparison. The buttons are active only on the latest answer while the original review month is selected. Older charts remain available to view.
+
+Position weight equals the stock’s market value divided by total account assets in the same currency at that time. A rise from 10% to 15% is an increase of 5 percentage points. Ask **账户总资产影响了多少个百分点** to see the effects of share count, value per share and total account assets. This breakdown requires a holding at both ends of the period, quantities that reconcile with trades, a consistent currency and complete valuations. Market value changes include trades and cannot establish investment returns.
+
+To verify a change in weight, Milo needs local Tonghuashun snapshots from the close of the day before the start date and the close of the end date. Account totals must match the synced ledger records. If either snapshot is missing, you can still check trade quantities. Any bar in that list row shows only the split between shares sold and bought. Syncing a monthly report cannot recreate old snapshots.
+
+The latest snapshot shows the ledger’s reported unit cost. When both snapshots reconcile with the trades and the order of execution is clear, expand **已核对的持仓变化** to review up to 32 trades. With consistent currencies and sufficient cost and trade data, Milo can also recalculate the remaining cost using a fee-inclusive moving average.
+
+Ask **11月30日到12月4日的交易流水** for transactions across a month boundary or **B1 的同期交易流水** after a comparison. The two-period list skips dates between the periods. Pick a reference on the current page and ask **L1 的费用和备注** for the fee and note. Use **返回列表** to return to the list or **返回两期盈亏** to revisit the comparison. The display order of same-day trades does not establish execution order.
+
+Ask **11月30日到12月4日的清仓记录** to find positions by closing date. Choose a reference such as `D1` to review the entire holding period. For an ordinary stock sale on the transaction list, ask **L1 这笔卖出赚了多少？**. Milo needs a unique matching closure within the requested dates.
+
+Ask **所选月交易流水** to return to the selected month and use a reference such as `#1-3` for details. **最近一笔卖出** looks up the most recent sale. In the closing month, ask **清仓复盘** or **最近一次清仓** and choose a reference such as `C1-1` if several records match. The `#` and `C` references in date-range details follow the account order of the original monthly report.
+
+Sync every month from opening to closing, including months outside the requested dates. Older reports may require a fresh sync to include the number of closures. After a report changes, return to the original month selection and repeat the query for fresh references. In a holding-period review, ask **T3 这笔卖出后还剩多少股？** about a numbered trade or **完整复盘** to return to the full list.
+
+The ledger’s reported profit covers the entire holding period. For a single closed long position with ordinary stock trades, Milo checks the trade sequence and remaining shares. It uses moving average cost including fees to calculate each sale’s realized profit only when the currency is known and the amounts reconcile with the ledger. With an unknown currency, you can still see the reported profit and any verified changes in quantity.
 
 ## Data and privacy
 
 - Your computer stores the portfolio, conversation, OAuth grant and model settings. Docker uses the `postgres_data`, `ledger_auth` and `model_settings` volumes. The native Agent defaults to `~/.milo/model/deepseek.json`, a plaintext file with mode `0600`. Protect the host and backups.
 - Tonghuashun handles authorization and supplies the holdings over MCP. Revoking access on [its AI connections page](https://tzzb.10jqka.com.cn/pc/index.html#/mcpConnect) leaves your local snapshot in place.
-- DeepSeek receives authenticated requests for model discovery and verification. For an answer it can receive your question, recent holdings turns, and tool results including instrument names, symbols, quantities, market values, currencies, weights and timestamps. The tool identifies accounts by number. Portfolio calculations run locally. Keep credentials and personal identifiers out of questions.
+- Reviews run on the host. Date ranges, closed positions and related sales can use other months already synced for the requested period. Milo never fetches missing months automatically. Position reviews also use local Tonghuashun holdings snapshots and exclude CSV holdings. The host keeps monthly records, revisions and imported notes separate from CSV uploads. Review turns stay out of the DeepSeek context. Revoking access leaves existing records on the host.
+- DeepSeek receives authenticated requests for model discovery and verification. In holdings mode it can receive your question, recent holdings turns, and tool results including instrument names, symbols, quantities, market values, currencies, weights and timestamps. The tool identifies accounts by number. Portfolio calculations run locally. Keep credentials and personal identifiers out of questions.
 
 Before upgrading, back up the local database. Compose runs migrations automatically. Existing records remain in the database and the holdings chat has its own history. Replacing a CSV snapshot requires confirmation. Existing `DEEPSEEK_API_KEY` and `DEEPSEEK_MODEL` values are used until a model is saved in the UI. The public [v0.1.0 archive](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) has an older interface.
 
 ## Architecture
 
-Next.js and assistant-ui serve a single responsive conversation. Web manages authorization, MCP import and PostgreSQL persistence. It authenticates calls to the persistent Mastra Agent service. Each answer can use one read-only holdings tool against one consistent snapshot. [Architecture](docs/ADR-001-MASTRA.zh-CN.md) · [Web components](apps/web/README.md) · [Development notes](docs/DEVELOPMENT.zh-CN.md)
+Next.js and assistant-ui serve a single responsive conversation. Web manages authorization, MCP import and PostgreSQL persistence. It authenticates calls to the persistent Mastra Agent service. Holdings mode reads one consistent snapshot per turn. Local reviews run without a model call and check each relevant monthly revision on follow-up. [Architecture](docs/ADR-001-MASTRA.zh-CN.md) · [Web components](apps/web/README.md) · [Development notes](docs/DEVELOPMENT.zh-CN.md)
 
 ## Local development
 
@@ -93,7 +146,7 @@ pnpm verify        # Lint, build, typecheck, and foundation tests
 pnpm smoke         # Probe an already running local stack
 ```
 
-See the [development guide (Chinese)](docs/DEVELOPMENT.zh-CN.md) for service configuration, migrations and verification limits. Earlier [local portfolio review](docs/LOCAL-REVIEW.zh-CN.md) and [investment mandate](docs/MILO-PERSONAL-AGENT.zh-CN.md) code and [evaluations](evals/README.md) remain available for developers. The homepage focuses exclusively on Tonghuashun holdings.
+See the [development guide (Chinese)](docs/DEVELOPMENT.zh-CN.md) for service configuration, migrations and verification limits. Earlier [local portfolio review](docs/LOCAL-REVIEW.zh-CN.md) and [investment mandate](docs/MILO-PERSONAL-AGENT.zh-CN.md) code and [evaluations](evals/README.md) remain available for developers. The homepage supports Tonghuashun holdings chat, [holdings allocation](docs/DEVELOPMENT.zh-CN.md#持仓分布验收--2026-12-27), a [profit and loss calendar](docs/DEVELOPMENT.zh-CN.md#盈亏日历验收--2026-12-27), [return curves and maximum drawdown](docs/DEVELOPMENT.zh-CN.md#收益曲线与最大回撤验收--2026-12-27), [transaction timelines](docs/DEVELOPMENT.zh-CN.md#交易时间线验收--2026-12-27), date-range attribution, comparisons across two or more periods, transaction lookup by period, changes in stock positions, remaining cost and closed-position reviews.
 
 ## License
 
