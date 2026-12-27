@@ -266,6 +266,7 @@ interface Controls {
   ledger: LedgerConnection;
   local: boolean;
   model: ReactNode;
+  modelConfigured: boolean;
   month: string | null;
   onMemory: () => void;
   onPeriodic: () => void;
@@ -330,7 +331,7 @@ function composerLabels(month: string | null) {
   if (month === allocationMode) {
     return {
       label: "本机持仓分布问题",
-      prompt: "输入 H1 看明细，或问「持仓财报」「查看最新持仓分布」",
+      prompt: "问「查看最新持仓分布」「持仓财报」，或输入 H1 看明细",
     };
   }
   return month
@@ -348,6 +349,7 @@ function Composer({
   local,
   ledger,
   model,
+  modelConfigured,
   month,
   onMemory,
   onPeriodic,
@@ -425,7 +427,7 @@ function Composer({
           syncPrompt={syncPrompt}
         />
         <div className="flex-1" />
-        {month ? (
+        {month && modelConfigured ? (
           <Button
             aria-label="切回 DeepSeek 持仓问答"
             className="text-muted-foreground h-11 px-2 text-[13px]"
@@ -503,6 +505,7 @@ export function MiloThread({
   ledger,
   local,
   model,
+  modelConfigured,
   month,
   onMemory,
   onPeriodic,
@@ -523,7 +526,12 @@ export function MiloThread({
   const empty = useAuiState((state) => state.thread.isEmpty);
   const running = useAuiState((state) => state.thread.isRunning);
   const status = running ? "Milo 正在回答…" : notice;
+  const showLedger = !(month && modelConfigured);
   const aui = useAui();
+  const showAllocation = useCallback(
+    () => onSelectMonth(allocationMode),
+    [onSelectMonth]
+  );
   useEffect(() => {
     if (recoveredDraft && !aui.composer.getState().text) {
       aui.composer.setText(recoveredDraft.question);
@@ -601,6 +609,22 @@ export function MiloThread({
         )}
       >
         {empty && <h1 className="milo-signature mb-9 text-center">Milo</h1>}
+        {empty && month === allocationMode && (
+          <div className="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <Button
+              className="bg-sheet min-h-11 rounded-full"
+              disabled={!ready || running || ledger.pending}
+              onClick={showAllocation}
+              type="button"
+              variant="outline"
+            >
+              查看持仓分布
+            </Button>
+            <span className="text-muted-foreground text-[13px]">
+              点「本机复盘」选择月份或查看投资原则
+            </span>
+          </div>
+        )}
         <div className="text-muted-foreground text-sm leading-6">
           <p aria-live="polite" className="mb-2 px-2 empty:hidden">
             {status}
@@ -618,12 +642,13 @@ export function MiloThread({
               </Button>
             </div>
           )}
-          {!month && ledger.error.length > 0 && (
+          {showLedger && ledger.error.length > 0 && (
             <p className="mb-2 px-2" role="status">
               {ledger.error} 仍可询问上次同步的持仓。
             </p>
           )}
-          {!(month || ledger.pending) &&
+          {showLedger &&
+            !ledger.pending &&
             ledger.snapshot?.holdingCount === 0 && (
               <p className="mb-2 px-2" role="status">
                 当前没有持仓。可选择「本机复盘」查看历史交易。
@@ -636,6 +661,7 @@ export function MiloThread({
           ledger={ledger}
           local={local}
           model={model}
+          modelConfigured={modelConfigured}
           month={month}
           onMemory={onMemory}
           onPeriodic={onPeriodic}
@@ -644,22 +670,23 @@ export function MiloThread({
           running={running}
           syncPrompt={syncPrompt}
         />
-        <div className="mt-1 flex items-center justify-between gap-2 pl-2">
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-2">
           {month ? (
             <p
-              className="text-success text-[13px] leading-5 text-pretty"
+              className="text-success mr-auto text-[13px] leading-5 text-pretty"
               role="status"
             >
               复盘仅在本机处理，不会发给 DeepSeek。
             </p>
           ) : (
             <p
-              className="text-muted-foreground text-[13px] leading-5 text-pretty"
+              className="text-muted-foreground mr-auto text-[13px] leading-5 text-pretty"
               role="status"
             >
               DeepSeek 会收到你的问题、相关持仓和近期持仓对话。
             </p>
           )}
+          {!modelConfigured && model}
           {periodicButton}
         </div>
       </div>

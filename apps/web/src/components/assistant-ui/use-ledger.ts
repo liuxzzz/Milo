@@ -4,6 +4,7 @@ import {
   ledgerStatusSchema,
 } from "@milo/contracts";
 import { useCallback, useEffect, useState } from "react";
+import { shouldImportOnOpen } from "./history-ui";
 
 function consumeCallback() {
   const url = new URL(location.href);
@@ -14,7 +15,7 @@ function consumeCallback() {
   }
   return callback;
 }
-export function useLedger() {
+export function useLedger(initialMode: string | null) {
   const [snapshot, setSnapshot] = useState<LedgerStatus | null>(null);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -81,11 +82,7 @@ export function useLedger() {
         setSnapshot(value);
         if (callback === "error") {
           setError("未能完成同花顺授权，请重新连接。");
-        } else if (
-          value.authorized &&
-          value.source !== "csv" &&
-          (callback === "connected" || !value.importedAt)
-        ) {
+        } else if (shouldImportOnOpen(initialMode, value, callback)) {
           await sync();
         }
       } catch {
@@ -98,7 +95,7 @@ export function useLedger() {
         }
       }
     },
-    [sync]
+    [initialMode, sync]
   );
 
   useEffect(() => {

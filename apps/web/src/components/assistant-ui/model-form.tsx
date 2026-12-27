@@ -128,7 +128,11 @@ function KeyField({
   );
 }
 
-export function ModelForm({ settings, onSave }: ModelProps) {
+export function ModelForm({
+  settings,
+  onSave,
+  inDialog = false,
+}: ModelProps & { inDialog?: boolean }) {
   const [key, setKey] = useState("");
   const [models, setModels] = useState(settings.models);
   const [selected, setSelected] = useState(settings.model ?? "");
@@ -205,7 +209,7 @@ export function ModelForm({ settings, onSave }: ModelProps) {
     setKey("");
     setError("");
   }, []);
-  const saveLabel = settings.configured ? "保存" : "开始对话";
+  const saveLabel = settings.configured || inDialog ? "保存" : "开始对话";
   const action = choose ? saveLabel : "继续";
   const working = choose ? "正在保存…" : "正在验证…";
   const label = busy ? working : action;
@@ -287,11 +291,13 @@ export function ModelControl({
     },
     [onSave]
   );
-  const name = <span className="truncate">{settings.model}</span>;
+  const name = (
+    <span className="truncate">{settings.model ?? "设置 DeepSeek"}</span>
+  );
   if (!local) {
     return (
       <span className="text-muted-foreground flex min-w-0 px-2 text-sm">
-        {name}
+        {settings.configured ? name : "请在主机上设置 DeepSeek"}
       </span>
     );
   }
@@ -299,7 +305,11 @@ export function ModelControl({
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogTrigger asChild>
         <Button
-          aria-label={`更换模型或密钥，当前 ${settings.model}`}
+          aria-label={
+            settings.model
+              ? `更换模型或密钥，当前 ${settings.model}`
+              : "设置 DeepSeek"
+          }
           className="text-muted-foreground h-11 min-w-0 shrink gap-1 rounded-full text-[13px] font-normal has-[>svg]:px-2"
           type="button"
           variant="ghost"
@@ -310,10 +320,14 @@ export function ModelControl({
       </DialogTrigger>
       <DialogContent className="rounded-2xl sm:max-w-md sm:p-8">
         <DialogTitle>模型设置</DialogTitle>
-        <DialogDescription className="sr-only">
-          选择 DeepSeek 模型或更换 API Key。
+        <DialogDescription
+          className={settings.configured ? "sr-only" : "text-sm"}
+        >
+          {settings.configured
+            ? "选择 DeepSeek 模型或更换 API Key。"
+            : "填写密钥后会向 DeepSeek 验证可用模型。保存设置后，复盘问题仍留在本机。"}
         </DialogDescription>
-        <ModelForm onSave={save} settings={settings} />
+        <ModelForm inDialog onSave={save} settings={settings} />
       </DialogContent>
     </Dialog>
   );

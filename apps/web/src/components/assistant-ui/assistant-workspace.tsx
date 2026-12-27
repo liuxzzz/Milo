@@ -40,10 +40,11 @@ import { curveTarget } from "./curve-ui";
 import { habitsTarget, startHabits } from "./habits-ui";
 import {
   allocationMode,
+  canUseMode,
   chatScope,
   draftKey,
   historyLabel,
-  readSelectedMonth,
+  workspaceId as id,
   sameScope,
   saveSelectedMonth,
   turnMode,
@@ -118,18 +119,20 @@ function displayMessages(turns: ConversationTurn[]) {
   });
 }
 
-// All tabs share one timeline. Each tab chooses its own input destination.
-const id = "7301469a-ed97-48b1-a2df-70d0bbe7ba35";
 const path = `/${id}`;
 
 export function AssistantWorkspace({
   ledger,
   model,
   local,
+  initialMode,
+  modelConfigured,
 }: {
   ledger: LedgerConnection;
   model: ReactNode;
   local: boolean;
+  initialMode: string | null;
+  modelConfigured: boolean;
 }) {
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const inbox = usePeriodicInbox();
@@ -143,7 +146,9 @@ export function AssistantWorkspace({
   const closeMemory = useCallback(() => setMemory(null), []);
   const [before, setBefore] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [month, setMonth] = useState(() => readSelectedMonth(id));
+  const [month, setMonth] = useState(() =>
+    canUseMode(initialMode, modelConfigured) ? initialMode : allocationMode
+  );
   const draftId = draftKey(id, month);
   const [recoveredDraft, setRecoveredDraft] = useState<{
     id: string;
@@ -226,6 +231,7 @@ export function AssistantWorkspace({
         active.current ||
         !ready ||
         remoteBusy ||
+        !canUseMode(destination, modelConfigured) ||
         !sameScope(turn, destination)
       ) {
         return;
@@ -271,7 +277,7 @@ export function AssistantWorkspace({
         setRunning(false);
       }
     },
-    [ready, remoteBusy, recoverConflict, month]
+    [ready, remoteBusy, recoverConflict, month, modelConfigured]
   );
 
   const onNew = useCallback(
@@ -386,7 +392,7 @@ export function AssistantWorkspace({
   );
   const selectMonth = useCallback(
     (value: string | null, report?: "habits") => {
-      if (active.current || blocked) {
+      if (active.current || blocked || !canUseMode(value, modelConfigured)) {
         return;
       }
       saveSelectedMonth(id, value);
@@ -405,7 +411,7 @@ export function AssistantWorkspace({
         return submitAllocation(latestAllocation, lastTurn?.id ?? null, true);
       }
     },
-    [blocked, lastTurn, sendReview, submitAllocation]
+    [blocked, lastTurn, sendReview, submitAllocation, modelConfigured]
   );
   const reviewEdition = useCallback(
     (value: string, question: string) => {
@@ -477,6 +483,7 @@ export function AssistantWorkspace({
         ledger={ledger}
         local={local}
         model={model}
+        modelConfigured={modelConfigured}
         month={month}
         notice={remoteBusy ? "Milo 正在完成这段对话的回答…" : notice}
         onMemory={openMemory}

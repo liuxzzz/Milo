@@ -1,5 +1,6 @@
 import {
   type ConversationTurn,
+  type LedgerStatus,
   type ThsMonthSummary,
   thsMonthKey,
   thsMonthSummarySchema,
@@ -14,6 +15,29 @@ const beijingMonth = new Intl.DateTimeFormat("sv-SE", {
 // Only the UI stores this key. Requests use a separate flag and never
 // pass it as a ledger month.
 export const allocationMode = "allocation";
+// One shared conversation, with a separate destination in each browser tab.
+export const workspaceId = "7301469a-ed97-48b1-a2df-70d0bbe7ba35";
+
+export function canUseMode(mode: string | null, modelConfigured: boolean) {
+  return mode === null
+    ? modelConfigured
+    : mode === allocationMode || validMonth(mode);
+}
+
+// Opening a local review, even after OAuth, must never import holdings.
+export function shouldImportOnOpen(
+  mode: string | null,
+  status: LedgerStatus,
+  callback: string | null
+) {
+  return (
+    mode === null &&
+    status.authorized &&
+    status.source !== "csv" &&
+    callback !== "error" &&
+    (callback === "connected" || !status.importedAt)
+  );
+}
 
 export function currentMonth(date = new Date()) {
   return beijingMonth.format(date);
@@ -113,9 +137,7 @@ export function draftKey(id: string, month: string | null) {
 export function readSelectedMonth(id: string) {
   try {
     const month = sessionStorage.getItem(`milo.chat.month.${id}`);
-    return month === allocationMode || (month && validMonth(month))
-      ? month
-      : null;
+    return canUseMode(month, false) ? month : null;
   } catch {
     return null;
   }

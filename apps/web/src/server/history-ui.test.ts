@@ -8,16 +8,120 @@ import {
   type ThsMonthSummary,
 } from "@milo/contracts";
 import {
+  allocationMode,
+  canUseMode,
   chatScope,
   currentMonth,
   draftKey,
   historyLabel,
+  readSelectedMonth,
   sameScope,
+  saveSelectedMonth,
+  shouldImportOnOpen,
   syncRequest,
   validMonth,
   visibleTurn,
+  workspaceId,
 } from "../components/assistant-ui/history-ui";
 import { chatPayload } from "../lib/chat-context";
+
+test("without a configured model only local destinations can be selected, sent or retried", () => {
+  assert.equal(canUseMode(null, false), false);
+  assert.equal(canUseMode(null, true), true);
+  for (const mode of ["", "holdings", "2026-13", "9999-12"]) {
+    assert.equal(canUseMode(mode, false), false);
+    assert.equal(canUseMode(mode, true), false);
+  }
+  const question = "仅在本机查看";
+  const old = {
+    id: randomUUID(),
+    question: "持仓问题",
+    answer: null,
+    ...chatScope(null),
+  };
+  for (const mode of [allocationMode, "2025-01"]) {
+    assert.ok(canUseMode(mode, false));
+    assert.ok(canUseMode(mode, true));
+    assert.equal(sameScope(old, mode), false);
+    const turn = {
+      id: randomUUID(),
+      question,
+      answer: null,
+      ...chatScope(mode),
+    };
+    assert.deepEqual(JSON.parse(chatPayload([old, turn]).body), {
+      local: true,
+      ...(mode === allocationMode
+        ? { allocation: true }
+        : { historyMonth: mode }),
+      messages: [{ role: "user", content: question }],
+    });
+  }
+});
+
+test("a tab restores its review after refresh or OAuth without saving a model or holdings", (t) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const entries = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+      removeItem: (key: string) => entries.delete(key),
+    },
+  });
+  t.after(() => {
+    if (prior) {
+      Object.defineProperty(globalThis, "sessionStorage", prior);
+    } else {
+      Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+  });
+  assert.equal(readSelectedMonth(workspaceId), null);
+  for (const mode of [allocationMode, "2025-01"]) {
+    saveSelectedMonth(workspaceId, mode);
+    assert.deepEqual([...entries.values()], [mode]);
+    assert.equal(readSelectedMonth(workspaceId), mode);
+    assert.equal(readSelectedMonth(randomUUID()), null);
+  }
+  saveSelectedMonth(workspaceId, null);
+  assert.equal(entries.size, 0);
+  saveSelectedMonth(workspaceId, "holdings");
+  assert.equal(readSelectedMonth(workspaceId), null);
+});
+
+test("local entry skips imports even after authorization, and CSV always requires confirmation", () => {
+  const empty = {
+    authorized: true,
+    source: null,
+    holdingCount: 0,
+    importedAt: null,
+  };
+  const snapshot = {
+    ...empty,
+    source: "ths" as const,
+    holdingCount: 1,
+    importedAt: "2025-01-01T08:00:00Z",
+  };
+  for (const callback of [null, "error", "connected"]) {
+    for (const mode of [allocationMode, "2025-01"]) {
+      assert.equal(shouldImportOnOpen(mode, empty, callback), false);
+      assert.equal(shouldImportOnOpen(mode, snapshot, callback), false);
+    }
+    assert.equal(
+      shouldImportOnOpen(null, { ...snapshot, source: "csv" }, callback),
+      false
+    );
+    assert.equal(
+      shouldImportOnOpen(null, { ...empty, authorized: false }, callback),
+      false
+    );
+  }
+  assert.equal(shouldImportOnOpen(null, empty, null), true);
+  assert.equal(shouldImportOnOpen(null, empty, "error"), false);
+  assert.equal(shouldImportOnOpen(null, snapshot, null), false);
+  assert.equal(shouldImportOnOpen(null, snapshot, "connected"), true);
+});
 
 test("review month follows the Beijing calendar across a year boundary", () => {
   const last = currentMonth(new Date("2026-12-31T15:59:59Z"));

@@ -205,6 +205,8 @@ function Missing({
       <h4 className="font-medium">待补同步</h4>
       <p className="text-muted-foreground leading-6">
         以下月份的记录没有覆盖完整区间。请在「本机复盘」手动同步，主机会再检查本期数据。
+        {onSync === undefined &&
+          "若还在首次设置，请先选择「仅使用本机复盘」，按提示连接同花顺并同步持仓。"}
       </p>
       {months.map((month) => (
         <div

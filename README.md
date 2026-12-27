@@ -21,6 +21,10 @@ The setup script creates a local `.env` from `.env.example` and generates a rand
 
 ## Your first conversation
 
+**Local review without a model key.** Select **仅使用本机复盘** to use saved holdings, filings and monthly reports. For a first import, select **连接同花顺** on the host and then **同步持仓** when you return. Authorization and imports require network access. You can save investment principles and set up weekly or monthly reviews before connecting a ledger. Use **设置 DeepSeek** later if you want to enable holdings chat. Your current review stays local.
+
+**Holdings chat with DeepSeek**
+
 1. On the host computer, enter a [DeepSeek API key](https://platform.deepseek.com/api_keys) and click **继续**. Milo checks the key with DeepSeek and lists the models available to it.
 2. Pick a model and click **开始对话**. To change the key or the model later, select the model name in the composer.
 3. Click **连接同花顺** and grant read-only access on Tonghuashun. Milo imports your current stock and fund holdings when you return. An existing grant with no local snapshot also starts an import.
