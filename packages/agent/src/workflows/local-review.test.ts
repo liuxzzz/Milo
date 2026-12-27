@@ -221,3 +221,24 @@ test("security rankings and portfolio performance are distinct from single-sale 
   assert.ok(period.text.includes("期间总盈亏") && period.text.includes("+409"));
   assert.ok((await ask("哪笔交易亏得最多？")).text.includes("单笔亏损最多"));
 });
+
+test("a missing THS month never triggers CSV analysis, portfolio reads or model planning", async () => {
+  const result = await localReview(
+    {
+      local: true,
+      historyMonth: "2026-11",
+      messages: [{ role: "user", content: "我的交易流水" }],
+    },
+    {
+      history: (month) => {
+        assert.equal(month, "2026-11");
+        return Promise.resolve(null);
+      },
+      snapshots: () => assert.fail("holdings"),
+      journal: () => assert.fail("CSV"),
+      plan: () => assert.fail("planner"),
+    },
+    signal
+  );
+  assert.ok(result.text.includes("同步该月"));
+});

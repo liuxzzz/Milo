@@ -3,6 +3,7 @@ import type {
   ChatResponse,
   LedgerAccountList,
   ReviewScope,
+  StoredThsMonth,
   TradeJournal,
 } from "@milo/contracts";
 import {
@@ -16,8 +17,11 @@ import {
 import type { ReviewIntent } from "../agents/local-planner.js";
 import { hasUnknownTicker, mentions, reviewJournal } from "./journal-review.js";
 import { portfolioCharts } from "./review-charts.js";
+import { type ReadThsRange, reviewThsHistory } from "./ths-cycle-review.js";
 
 interface ReviewTools {
+  history?: (month: string) => Promise<StoredThsMonth | null>;
+  historyRange?: ReadThsRange;
   journal: () => Promise<TradeJournal>;
   plan?:
     | ((question: string, signal: AbortSignal) => Promise<ReviewIntent>)
@@ -280,6 +284,24 @@ export async function localReview(
   signal.throwIfAborted();
   const q = request.messages.at(-1)?.content.trim() ?? "";
   const prior = request.review;
+  if (request.historyMonth) {
+    // This path never falls back to a different ledger or a model.
+    const data = await tools.history?.(request.historyMonth);
+    signal.throwIfAborted();
+    if (!data || data.month !== request.historyMonth) {
+      return {
+        text: "本机还没有所选月份的同花顺数据。请在「本机复盘」中同步该月。",
+      };
+    }
+    return reviewThsHistory(
+      data,
+      q,
+      prior?.kind === "ths" ? prior : undefined,
+      today,
+      tools.historyRange,
+      signal
+    );
+  }
   if (unsupported.test(q)) {
     return {
       text: `本机没有足够的行情、净值或交易执行能力来完成这项请求。\n\n${guide}`,

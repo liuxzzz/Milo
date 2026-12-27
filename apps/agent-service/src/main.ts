@@ -13,6 +13,7 @@ import {
   createDatabase,
   createLedgerRepository,
   createMandateRepository,
+  createThsHistoryRepository,
   tradeRepository,
 } from "@milo/db";
 import { replyToMandateCommand } from "./chat-mandate-reply.js";
@@ -71,6 +72,14 @@ const main = async () => {
             return localReview(
               request,
               {
+                history: (month) =>
+                  createThsHistoryRepository(database.db).read("local", month),
+                historyRange: (first, last) =>
+                  createThsHistoryRepository(database.db).readRange(
+                    "local",
+                    first,
+                    last
+                  ),
                 journal: () => tradeRepository(database.db, "local").read(),
                 snapshots: () =>
                   createLedgerRepository(database.db).recentSnapshots(
