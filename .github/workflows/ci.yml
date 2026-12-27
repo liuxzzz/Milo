@@ -33,6 +33,7 @@ jobs:
       - run: pnpm verify
       - run: pnpm --filter @milo/agent exec tsx src/demo/filing-replay.ts
       - run: docker compose config --quiet
+      - run: python3 -B -m unittest discover -s scripts -p 'test_trial_launcher.py'
 
   containers:
     runs-on: ubuntu-latest

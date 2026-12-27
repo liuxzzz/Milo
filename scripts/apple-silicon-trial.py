@@ -25,39 +25,15 @@ EXTRAS = {
     "trial.json",
     "images.tar",
 }
-# Compose resolves .env and exported variables without executing the file as shell code.
-PROJECT = """trial_compose() {
-    docker compose -p "$project" -f compose.yaml -f compose.override.yaml "$@"
-}
-project=milo-trial
-configuration=$(trial_compose config --environment)
-project=$(printf '%s\\n' "$configuration" | sed -n 's/^MILO_TRIAL_PROJECT=//p')
-unset configuration
-project=${project:-milo-trial}
-case "$project" in
-    *[!a-z0-9_-]*|milo-trial-) valid=no ;;
-    milo-trial|milo-trial-?*) valid=yes ;;
-    *) valid=no ;;
-esac
-if [ "$valid" = no ]; then
-    echo 'MILO_TRIAL_PROJECT must be milo-trial or milo-trial-<suffix> (lowercase letters, digits, hyphens or underscores).' >&2
-    exit 2
-fi
-"""
-LAUNCH = (
-    """#!/bin/sh
+LAUNCHER = "scripts/trial-launcher.sh"
+LAUNCH = """#!/bin/sh
 set -eu
+umask 077
 cd "$(dirname "$0")"
+. ./scripts/trial-launcher.sh
 """
-    + PROJECT
-)
-START = (
-    LAUNCH
-    + """docker load --input images.tar
-trial_compose up --no-build --pull never -d --wait
-"""
-)
-STOP = LAUNCH + "trial_compose down\n"
+START = LAUNCH + 'trial_start "$@"\n'
+STOP = LAUNCH + 'trial_stop "$@"\n'
 PORTS = {
     "web": ("PORT", 3330, 3000),
     "agent-service": ("AGENT_PORT", 4412, 4111),
@@ -65,20 +41,16 @@ PORTS = {
 }
 GUIDE = """# Milo 本地试用包 · Apple Silicon
 
-启动 Docker Desktop（Compose 2.24.4 及以上），解压整个目录。首次启动前，在解压目录打开终端，运行以下命令生成 Web 和 Agent 之间的连接密钥。已有 `.env` 时请保留原文件，确认其中设置了 `MILO_CHAT_TOKEN`。
+启动 Docker Desktop（Compose 2.24.4 及以上），解压整个目录。**已有 Milo 试用数据**时请按 [备份与升级](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级) 迁移副本，保留原版目录和配置。不要用新包覆盖原目录。
 
-```sh
-(
-  set -eC
-  umask 077
-  token=$(openssl rand -hex 32)
-  printf 'MILO_CHAT_TOKEN=%s\\n' "$token" > .env
-)
-```
+首次安装双击 `Start-Milo.command`，也可在本目录的终端运行 `./Start-Milo.command`。脚本会加载包内镜像，首次启动时自动生成缺少的 Web 与 Agent 连接密钥，为新库生成随机密码，写入仅本人可读的 `.env`。保留本目录及隐藏的 `.env`、`.milo` 文件。不要分享用过的解压目录。
 
-双击 `Start-Milo.command` 或在该目录的终端运行 `./Start-Milo.command`。服务就绪后打开 http://localhost:3330 。默认使用独立的 `milo-trial` 项目。Web、Agent 和 PostgreSQL 分别监听本机端口 3330、4412 和 55432。启动使用包内镜像。首次设置模型和同步持仓需要联网。源码、AGPL 许可证和产品说明随包提供。
+服务就绪后打开 http://localhost:3330 。默认项目名为 `milo-trial`。Web、Agent 和 PostgreSQL 分别监听本机端口 3330、4412 和 55432。源码、AGPL 许可证和产品说明随包提供。
 
-在主机上填入自己的 DeepSeek API Key，点击「继续」获取可用模型，选中模型后点击「开始对话」。之后可点击当前模型名称切换模型或更换密钥，保存后下次提问立即生效。在对话框中点击「连接同花顺」，授权后自动将当前持仓只读同步到本机。验证和保存时，Agent 向 DeepSeek 官方模型列表接口核验密钥。提问时，DeepSeek 会收到近期持仓问答与所需的持仓数据。
+## 选择使用方式
+
+- **只在本机复盘**。点「仅使用本机复盘」可跳过 DeepSeek 设置。可先在「个人记忆」保存期限和原则，或打开「定期复盘」设置周报和月报。授权同花顺并同步持仓后，可在本机查看持仓分布、持仓财报和账本月报。授权和同步需要联网。
+- **持仓问答**。在主机上填入自己的 DeepSeek API Key，点击「继续」获取可用模型，选中模型后点击「开始对话」。之后可点击当前模型名称切换模型或更换密钥，保存后下次提问立即生效。在对话框中点击「连接同花顺」，授权后自动将当前持仓只读同步到本机。验证和保存时，Agent 向 DeepSeek 官方模型列表接口核验密钥。提问时，DeepSeek 会收到近期持仓问答与所需的持仓数据。
 
 数据库、账本授权和模型设置分别保存在试用项目的独立数据卷中。密钥保存在仅由 Agent 挂载的 `model_settings` 卷内，文件为 `/home/node/model/deepseek.json`，仅容器内的文件所有者有读写权限。未在界面保存过设置时，仍可在 `.env` 中使用 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_MODEL`。请勿分享 `.env` 或私人数据卷。
 
@@ -86,7 +58,7 @@ GUIDE = """# Milo 本地试用包 · Apple Silicon
 
 ## 自定义宿主机端口和试用项目名
 
-如需其他端口，在本目录新建 `.env`，或编辑已有文件中的相应行。两个脚本均只读取配置。以下为可选配置示例：
+如需独立试用，在新的解压目录中、首次启动前创建 `.env` 并设置不同的项目名和三个空闲端口。已有配置请逐行修改，保留密钥和密码。
 
 ```dotenv
 MILO_TRIAL_PROJECT=milo-trial-second
@@ -95,7 +67,7 @@ AGENT_PORT=4413
 POSTGRES_PORT=55433
 ```
 
-上述配置下打开 http://localhost:3331 。Compose 会优先使用当前终端显式导出的同名变量。要从 Finder 启停，请将自定义值保存在本目录的 `.env`，保证每次读取相同配置。自定义项目名使用 `milo-trial-` 前缀和独立的后缀。同名项目会使用已有容器和数据卷。切换项目名或端口前，先按原配置运行停止脚本。
+上述配置下打开 http://localhost:3331 。Compose 会优先使用当前终端显式导出的同名变量。要从 Finder 启停，请将自定义值保存在本目录的 `.env`，保证每次读取相同配置。自定义项目名使用 `milo-trial-` 前缀和独立的后缀。同名项目共享数据卷。更换端口前先按原配置运行停止脚本。每个解压目录只管理首次启动的项目。遇到项目名或目录冲突时，请回到原目录检查配置。
 
 容器间的内部端口遵循原项目设置，其他变量参见 .env.example。若仅需修改一个端口，可只在 .env 中写下对应的一行。镜像及版本记录见 trial.json，源码版说明见 README.zh-CN.md。
 """
@@ -158,7 +130,7 @@ def source_files(repo, rev):
         )
         tree[path] = (oid, int(mode, 8) & 0o111 != 0)
     require(
-        {"compose.yaml", "LICENSE", "Dockerfile", ".env.example"} <= tree.keys(),
+        {"compose.yaml", "LICENSE", "Dockerfile", ".env.example", LAUNCHER} <= tree.keys(),
         "This commit has no complete Milo source tree.",
     )
     return commit, tree
@@ -354,6 +326,8 @@ def check_docker_archive(path, images, commit):
 def compose_check(root, images):
     # Compare the merged trial config to the official Compose model with the same explicit choices.
     # Use a disposable directory to exercise Compose's automatic .env without writing an operator's file.
+    trusted = Path(__file__).resolve().with_name("trial-launcher.sh")
+    require((root / LAUNCHER).read_bytes() == trusted.read_bytes(), "Trial helper changed.")
     keys = ("MILO_TRIAL_PROJECT", "PORT", "AGENT_PORT", "POSTGRES_PORT")
     neutral = {
         k: v for k, v in os.environ.items() if k not in keys and not k.startswith("COMPOSE_")
@@ -394,7 +368,10 @@ def compose_check(root, images):
             )
             merged = json.loads(
                 subprocess.check_output(
-                    ["sh", "-ec", PROJECT + "trial_compose config --format json"],
+                    [
+                        "sh", "-ec", '. "$1"; trial_project; trial_compose config --format json',
+                        "sh", str(trusted),
+                    ],
                     cwd=check,
                     env={**neutral, "COMPOSE_PROJECT_NAME": "milo", **exported},
                 )
@@ -610,7 +587,8 @@ def verify(args, commit, tree):
                         oid == tree[rel][0] and bool(m.mode & 0o111) == tree[rel][1],
                         "Source mismatch: " + rel,
                     )
-                    if rel == "compose.yaml":
+                    if rel in ("compose.yaml", LAUNCHER):
+                        (root / rel).parent.mkdir(exist_ok=True)
                         (root / rel).write_bytes(buf)
                 else:
                     require(

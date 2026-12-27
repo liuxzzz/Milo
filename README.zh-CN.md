@@ -138,6 +138,8 @@ Agent 服务默认运行在 `127.0.0.1:4111`。[打开 Milo](http://localhost:30
 
 ## 构建 Apple Silicon 试用包
 
+已拿到新版试用包的用户可直接阅读包内的 `TRIAL.zh-CN.md`。解压到新目录，启动 Docker Desktop，首次安装双击 `Start-Milo.command` 即可自动生成缺少的连接密钥和新库密码。已有试用数据请先按[试用包升级步骤](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)备份，避免直接迁移原库。
+
 维护者可以从 Git 工作区为 Apple Silicon Mac 构建试用包。需要 Python 3.8+、Git、支持 Linux ARM64 的 Docker Buildx、Docker API 1.49+ 和 Compose 2.24.4+。请选择尚未使用的输出文件名。
 
 ```sh
@@ -146,7 +148,7 @@ python3 scripts/apple-silicon-trial.py build --rev "$revision" --output ../Milo-
 python3 scripts/apple-silicon-trial.py verify --rev "$revision" --archive ../Milo-Apple-Silicon.tar.gz
 ```
 
-压缩包内含对应提交的源码、AGPL 许可证、两个应用镜像、PostgreSQL 17 以及启停脚本。核验命令使用本地 Git 对象和 Compose CLI，输出整包 SHA-256。分发时将完整提交编号和校验值与下载文件一起提供。
+压缩包内含对应提交的源码、AGPL 许可证、两个应用镜像、PostgreSQL 17 以及启停脚本。构建只取指定提交中的文件，未提交的工作区改动不会进入包。请使用对应版本的脚本和启动助手核验。核验命令使用本地 Git 对象和 Compose CLI，输出整包 SHA-256。分发时将完整提交编号和校验值与下载文件一起提供。
 
 ## 工程检查
 
