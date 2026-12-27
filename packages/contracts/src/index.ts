@@ -42,6 +42,7 @@ export const ledgerStatusSchema = z.strictObject({
 // Only fixed reason codes can leave an unsuccessful read of the remote ledger.
 export const ledgerImportReasonSchema = z.enum([
   "account_mismatch",
+  "position_mismatch",
   "period_mismatch",
   "currency_mismatch",
   "incomplete",

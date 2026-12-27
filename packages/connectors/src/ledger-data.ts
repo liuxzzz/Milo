@@ -56,23 +56,49 @@ function fundRows(raw: unknown, source: LedgerSource): unknown[] {
   });
 }
 
+// An omitted row in a complete snapshot is later used as evidence of zero
+// inventory. Check every reported alias before discarding that evidence.
+function checkZeroBalance(quantities: (string | null)[], ...values: unknown[]) {
+  if (!quantities.some((value) => value !== null && zeroAmount.test(value))) {
+    return;
+  }
+  for (const value of [...quantities, ...values]) {
+    const text = amount(value);
+    if (text !== null && !zeroAmount.test(text)) {
+      return invalid("position_mismatch");
+    }
+  }
+}
+
 function stockHolding(row: Record<string, unknown>): LedgerHolding {
+  const quantity = amount(row.holdQuantity);
   const costPrice = amount(row.costPrice);
+  checkZeroBalance(
+    [quantity],
+    row.marketValue,
+    row.stockMarketValue,
+    costPrice
+  );
   return {
     ...(costPrice === null ? {} : { costPrice }),
     symbol: optionalText(row.stockCode) ?? invalid(),
     name: optionalText(row.stockName),
-    quantity: amount(row.holdQuantity),
+    quantity,
     marketValue: amount(row.marketValue ?? row.stockMarketValue),
     currency: accountCurrency(row),
   };
 }
 
 function fundHolding(row: Record<string, unknown>): LedgerHolding {
+  const count = amount(row.fundcount);
+  const held = amount(row.holdQuantity);
+  checkZeroBalance([count, held], row.fundvalue, row.marketValue);
+  const quantity =
+    row.fundcount === null || row.fundcount === undefined ? held : count;
   return {
     symbol: optionalText(row.fundcode ?? row.fundCode) ?? invalid(),
     name: optionalText(row.fundname ?? row.fundName),
-    quantity: amount(row.fundcount ?? row.holdQuantity),
+    quantity,
     marketValue: amount(row.fundvalue ?? row.marketValue),
     currency: accountCurrency(row),
   };

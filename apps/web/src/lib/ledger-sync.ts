@@ -5,6 +5,8 @@ import {
 
 type Target = "持仓" | "月报";
 const guidance: Record<LedgerImportReason, string> = {
+  position_mismatch:
+    "同花顺返回的零持仓与其他数量、市值或成本记录有冲突。请核对账本后再同步。",
   account_mismatch:
     "同花顺返回的账户与请求不符。请核对同花顺里的账户后再同步。",
   period_mismatch: "同花顺返回的日期与查询范围不符。请核对复盘月份和账本日期。",

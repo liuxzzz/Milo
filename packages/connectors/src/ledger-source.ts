@@ -24,6 +24,7 @@ export const zeroAmount = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:e[+-]?\d+)?$/iu;
 
 export type LedgerSourceReason =
   | "account_mismatch"
+  | "position_mismatch"
   | "period_mismatch"
   | "currency_mismatch"
   | "incomplete"

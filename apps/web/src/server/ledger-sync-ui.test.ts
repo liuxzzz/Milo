@@ -21,6 +21,7 @@ import {
 const targets = ["持仓", "月报"] as const;
 const topics = {
   account_mismatch: "账户",
+  position_mismatch: "零持仓",
   period_mismatch: "日期",
   currency_mismatch: "币种",
   incomplete: "不完整",
@@ -56,7 +57,10 @@ test("each import failure has distinct local guidance for the selected target", 
       })
     )
   );
-  assert.equal(new Set(messages).size, 18);
+  assert.equal(
+    new Set(messages).size,
+    targets.length * Object.keys(topics).length
+  );
 });
 
 test("ambiguous sync results require a local reread, including proxy errors and malformed bodies", async () => {

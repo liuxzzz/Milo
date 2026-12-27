@@ -81,6 +81,118 @@ test("stock rows cannot contradict a matching account, even before zero position
   ]);
 });
 
+function invalidHolding(accounts: unknown, response: unknown) {
+  return assert.rejects(
+    read(accounts, response),
+    (error: unknown) =>
+      error instanceof LedgerSourceError && error.reason === "position_mismatch"
+  );
+}
+
+test("zero shares with a nonzero value cannot establish a flat opening position", async () => {
+  await Promise.all([
+    invalidHolding(stock, {
+      holdings: [{ ...share, holdQuantity: "0", marketValue: "900" }],
+    }),
+    invalidHolding(stock, {
+      holdings: [
+        share,
+        {
+          stockCode: "000002",
+          holdQuantity: "-0.00",
+          stockMarketValue: "-0.01",
+        },
+      ],
+    }),
+  ]);
+});
+
+test("a zero stock balance cannot hide a nonzero quoted cost", async () => {
+  await Promise.all(
+    ["9", "-0.0001", "1e-400"].map((costPrice) =>
+      invalidHolding(stock, {
+        holdings: [
+          { ...share, holdQuantity: "0.00", marketValue: "0", costPrice },
+        ],
+      })
+    )
+  );
+});
+
+test("fund objects and tables reject a nonzero value on a zero-share row", async () => {
+  await Promise.all([
+    invalidHolding(fund, {
+      funds: [{ ...unit, holdQuantity: 0, marketValue: "12.50" }],
+    }),
+    invalidHolding(fund, {
+      funds: {
+        columns: ["fundcode", "fundcount", "fundvalue"],
+        rows: [
+          ["000002", "2", "50"],
+          ["000003", "+.0", "-0.01"],
+        ],
+      },
+    }),
+  ]);
+});
+
+test("a secondary field cannot conceal a contradictory zero position", async () => {
+  await Promise.all([
+    invalidHolding(stock, {
+      holdings: [
+        {
+          ...share,
+          holdQuantity: "0",
+          marketValue: "0",
+          stockMarketValue: "900",
+        },
+      ],
+    }),
+    invalidHolding(fund, {
+      funds: [{ ...unit, fundcount: "0", fundvalue: "0" }],
+    }),
+    invalidHolding(fund, {
+      funds: [{ ...unit, holdQuantity: "0", fundcount: "2" }],
+    }),
+    invalidHolding(fund, {
+      funds: [
+        { ...unit, holdQuantity: "0", fundvalue: "0", marketValue: "12" },
+      ],
+    }),
+  ]);
+});
+
+test("decimal zeros with missing or zero value and cost remain empty stock and fund positions", async () => {
+  const snapshots = await Promise.all([
+    read(stock, {
+      holdings: [
+        { ...share, holdQuantity: "0e3" },
+        {
+          stockCode: "000002",
+          holdQuantity: "-0.00",
+          marketValue: "+.0",
+          costPrice: "0.0E-2",
+        },
+        {
+          stockCode: "000003",
+          holdQuantity: 0,
+          marketValue: null,
+          costPrice: "--",
+        },
+      ],
+    }),
+    read(fund, {
+      funds: [
+        { ...unit, holdQuantity: "+0." },
+        { fundcode: "000003", fundcount: ".00", fundvalue: "-0.00" },
+      ],
+    }),
+  ]);
+  for (const [account] of snapshots) {
+    assert.deepEqual(account?.holdings, []);
+  }
+});
+
 test("fund account and table echoes require the requested account or a directory alias", async () => {
   await Promise.all([
     reject(fund, { custId: other, funds: [] }),

@@ -209,6 +209,7 @@ for (const [reason, patch] of [
 for (const [reason, patch] of [
   ["account_mismatch", { fundKey: "private-other" }],
   ["currency_mismatch", { currency: "USD", currencyCode: "CNY" }],
+  ["position_mismatch", { holdQuantity: "0", marketValue: "900" }],
   ["invalid_data", { holdQuantity: "private-value" }],
 ] as const) {
   test(`holdings reject ${reason} before replacing the snapshot`, (t) =>
@@ -220,6 +221,34 @@ for (const [reason, patch] of [
       reason
     ));
 }
+
+test("a zero-share fund with market value aborts the entire stock and fund import", (t) =>
+  rejected(
+    t,
+    "import",
+    [
+      {
+        ...books,
+        cust_id: [{ id: "private-fund", name: "private-fund-name" }],
+      },
+      { fundKey, holdings: [holding] },
+      {
+        funds: {
+          columns: ["fundcode", "fundcount", "fundvalue"],
+          rows: [["000001", "0", "21"]],
+        },
+      },
+    ],
+    [
+      directory,
+      { name: "queryStockPosition", arguments: account },
+      {
+        name: "queryFundAccount",
+        arguments: { fundId: "", custId: "private-fund" },
+      },
+    ],
+    "position_mismatch"
+  ));
 
 for (const [status, reason] of [
   [429, "rate_limited"],
