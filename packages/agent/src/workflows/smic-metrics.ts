@@ -2,10 +2,11 @@ import type { SmicReport } from "@milo/connectors/smic";
 import { smicFilingEvidenceSchema } from "@milo/contracts";
 import {
   type ComparisonBasis,
+  matchSmicMetrics,
   readComparisonBasis,
-  requestedSmicCashMetrics,
+  smicMetricSchema,
 } from "@milo/domain";
-import { z } from "zod";
+import type { z } from "zod";
 import {
   hasSmicPeriod,
   outsideSmicQuarter,
@@ -17,13 +18,7 @@ import {
   thousandsToMillions,
 } from "./smic-financial-rows.js";
 
-export const smicMetricSchema = z.enum([
-  "grossMargin",
-  "revenue",
-  "utilization",
-  "netProfit",
-  "operatingCashFlow",
-]);
+export { matchSmicMetrics, smicMetricSchema } from "@milo/domain";
 export const smicCatalog = {
   schema: smicMetricSchema,
   description:
@@ -37,11 +32,6 @@ const names = {
   netProfit: "合并本期净利润",
   operatingCashFlow: "经营活动现金流量净额",
 } as const;
-const interests = {
-  grossMargin: /毛利率|gross\s+margin/iu,
-  revenue: /营收|营业收入|销售收入|revenue|\bsales\b/iu,
-  utilization: /产能利用率|利用率|稼动率|稼動率|utili[sz]ation/iu,
-};
 const margin =
   /Gross margin was\s+(?<current>\d+(?:\.\d+)?)%\s+in\s+(?<period>\dQ\d{2}),\s+compared to\s+(?<prior>\d+(?:\.\d+)?)%\s+in\s+(?<previous>\dQ\d{2})(?:,?\s+and\s+(?<yearValue>\d+(?:\.\d+)?)%\s+in\s+(?<yearPeriod>\dQ\d{2}))?/iu;
 const revenue =
@@ -61,15 +51,6 @@ export function smicPeriods({ year, quarter }: SmicReport) {
     previous: quarter > 1 ? token(year, quarter - 1) : token(year - 1, 4),
     yearAgo: token(year - 1, quarter),
   };
-}
-
-export function matchSmicMetrics(text: string) {
-  const cashMetrics = requestedSmicCashMetrics(text);
-  return smicMetricSchema.options.filter((metric) =>
-    metric === "netProfit" || metric === "operatingCashFlow"
-      ? cashMetrics.includes(metric)
-      : interests[metric].test(text)
-  );
 }
 
 // Narrow a compound request only when its comparison clauses each name their metric.

@@ -3,17 +3,15 @@ import type { WatchMetric, WatchResult } from "@milo/contracts";
 import {
   type ComparisonBasis,
   declineOutcome,
+  secMetricSchema as metricSchema,
   readComparisonBasis,
 } from "@milo/domain";
 import { z } from "zod";
 
-export const metricSchema = z.enum([
-  "inventory",
-  "cash",
-  "revenue",
-  "operatingCashFlow",
-  "grossMargin",
-]);
+export {
+  matchSecMetrics as matchMetrics,
+  secMetricSchema as metricSchema,
+} from "@milo/domain";
 export const secCatalog = {
   schema: metricSchema,
   description:
@@ -25,14 +23,11 @@ type Facts = Record<string, Record<string, unknown>>;
 const indicators = {
   inventory: {
     name: "存货",
-    match: /库存|存货|inventor(?:y|ies)/iu,
     tags: ["us-gaap.InventoryNet", "ifrs-full.Inventories"],
     duration: false,
   },
   cash: {
     name: "现金及现金等价物",
-    match:
-      /现金余额|现金储备|现金及现金等价物|cash (?:balance|reserves?|and cash equivalents)/iu,
     tags: [
       "us-gaap.CashAndCashEquivalentsAtCarryingValue",
       "ifrs-full.CashAndCashEquivalents",
@@ -41,7 +36,6 @@ const indicators = {
   },
   revenue: {
     name: "营业收入",
-    match: /营业收入|营收|revenue|\bsales\b/iu,
     tags: [
       "us-gaap.RevenueFromContractWithCustomerExcludingAssessedTax",
       "us-gaap.Revenues",
@@ -52,8 +46,6 @@ const indicators = {
   },
   operatingCashFlow: {
     name: "经营活动现金流量净额",
-    match:
-      /经营.{0,6}现金流|营运现金流|operating cash flow|cash flow from operat/iu,
     tags: [
       "us-gaap.NetCashProvidedByUsedInOperatingActivities",
       "ifrs-full.CashFlowsFromUsedInOperatingActivities",
@@ -62,17 +54,10 @@ const indicators = {
   },
   grossMargin: {
     name: "毛利率",
-    match: /毛利率|gross margin/iu,
     tags: ["us-gaap.GrossProfit", "ifrs-full.GrossProfit"],
     duration: true,
   },
 } as const;
-
-export function matchMetrics(question: string): FilingMetric[] {
-  return metricSchema.options.filter((metric) =>
-    indicators[metric].match.test(question)
-  );
-}
 
 const factSchema = z.object({
   accn: z.string(),

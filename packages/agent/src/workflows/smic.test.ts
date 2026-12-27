@@ -202,6 +202,50 @@ function modelFixture(args: unknown, answer: string) {
   return createResearchAgent("fixture", request);
 }
 
+for (const [scenario, criteria, utilization] of [
+  ["a replacement principle", "不再关注毛利率，只看产能利用率", true],
+  ["a negative-only principle", "不要核对毛利率", false],
+  ["a cleared profile", null, false],
+] as const) {
+  test(`SMIC delegated review keeps model-selected metrics within ${scenario}`, async () => {
+    const agent = modelFixture(
+      { metrics: ["grossMargin", "revenue"] },
+      JSON.stringify({ evidenceIds: ["F1-grossMargin", "F1-revenue"] })
+    );
+    const wf = createSmicReview(
+      { review: async () => ({ reports: [report], hasMore: false }) },
+      agent
+    );
+    const m = new Mastra({
+      agents: { agent },
+      workflows: { wf },
+      logger: false,
+    });
+    try {
+      const result = await (await wf.createRun()).start({
+        inputData: {
+          source: "smic",
+          issuerId: "688981",
+          latestAccession: null,
+          question: "按我的投资原则核对最新披露",
+          investmentProfile: criteria ? { horizon: "5年", criteria } : null,
+        },
+      });
+      assert.ok(result.status === "success");
+      const summary = result.result.findings[0]?.summary;
+      assert.ok(summary);
+      assert.ok(
+        !(summary.includes("29.9%") || summary.includes("3,190.0")),
+        summary
+      );
+      assert.equal(summary.includes("97.3%"), utilization, summary);
+      assert.equal(summary.includes("公告第 5 页"), utilization, summary);
+    } finally {
+      await m.shutdown();
+    }
+  });
+}
+
 test("a model-only metric choice cannot present a director appointment as a financial finding", async () => {
   const agent = modelFixture(
     { metrics: ["grossMargin"] },

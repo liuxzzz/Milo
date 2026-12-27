@@ -18,6 +18,10 @@ const metrics = {
 
 type FilingMetric = keyof typeof metrics;
 
+export function filingMetricLabel(metric: FilingMetric) {
+  return metrics[metric].label;
+}
+
 export interface FollowUpMetricCandidate {
   bases: ComparisonBasis[];
   label: string;

@@ -20,7 +20,7 @@ import {
   secCatalog,
   secWatch,
 } from "./filing-metrics.js";
-import { selectDefaultMetrics } from "./metric-selector.js";
+import { selectSecReview } from "./metric-selector.js";
 import { createSmicReview } from "./smic.js";
 
 const reviewInput = z.object({
@@ -118,25 +118,26 @@ export function createFilingReview(
       }
       let companyFacts: ReturnType<typeof client.companyFacts> | undefined;
       const inspect = async (reports: SecFiling[], question: string) => {
-        const metrics = selectDefaultMetrics(
+        const { metrics, scopeFor, direct, allowModel } = selectSecReview(
           question,
           inputData.investmentProfile
         );
-        if (metrics.length || agent || inputData.watchMetric) {
+        const researcher = allowModel ? agent : undefined;
+        if (metrics.length || researcher || inputData.watchMetric) {
           companyFacts ??= client.companyFacts(cik, abortSignal);
         }
         const facts = (await companyFacts) ?? {};
         const inspected = await inspectQuestion(reports, question, {
-          agent,
+          agent: researcher,
           profile: inputData.investmentProfile,
           signal: abortSignal,
           catalog: secCatalog,
           metrics,
           statement: (filing, metric) =>
-            explainFiling([metric], filing, facts, question),
+            explainFiling([metric], filing, facts, scopeFor(metric)),
           missing: noSecMetric,
         });
-        if (!asksForExplanation(question)) {
+        if (!asksForExplanation(direct)) {
           return inspected;
         }
         return inspected.map(({ report, summary }) => ({

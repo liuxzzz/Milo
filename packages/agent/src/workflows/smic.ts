@@ -6,7 +6,7 @@ import {
   smicFilingEvidenceSchema,
   watchMetricSchema,
 } from "@milo/contracts";
-import { declineOutcome, unsupportedSmicMetrics } from "@milo/domain";
+import { declineOutcome } from "@milo/domain";
 import { z } from "zod";
 import type { createResearchAgent } from "../agents/index.js";
 import {
@@ -15,11 +15,9 @@ import {
   inspectFollowUp,
   inspectQuestion,
 } from "./disclosure-question.js";
-import { usesOwnerCriteria } from "./metric-selector.js";
-import { hasSmicPeriod } from "./smic-comparison.js";
+import { selectSmicReview } from "./metric-selector.js";
 import { smicExplanation } from "./smic-explanation.js";
 import {
-  matchSmicMetrics,
   needsSmicArchive,
   type SmicMetric,
   smicCatalog,
@@ -142,20 +140,13 @@ export function createSmicReview(
         abortSignal
       );
       const inspect = async (selected: SmicReport[], question: string) => {
-        const explicit = matchSmicMetrics(question);
-        const explicitGaps = unsupportedSmicMetrics(question);
-        const criteria = inputData.investmentProfile?.criteria ?? "";
-        const delegate =
-          !(explicit.length || explicitGaps.length) &&
-          usesOwnerCriteria(question) &&
-          criteria.length > 0;
-        const metrics = delegate ? matchSmicMetrics(criteria) : explicit;
-        const gaps = delegate ? unsupportedSmicMetrics(criteria) : explicitGaps;
-        const scope =
-          delegate && !hasSmicPeriod(question) ? criteria : question;
+        const { metrics, gaps, scope, direct, allowModel } = selectSmicReview(
+          question,
+          inputData.investmentProfile
+        );
         const supporting = await supportingFilings(selected, metrics, scope);
         const inspected = await inspectQuestion(selected, question, {
-          agent: !metrics.length && gaps.length ? undefined : agent,
+          agent: allowModel ? agent : undefined,
           profile: inputData.investmentProfile,
           signal: abortSignal,
           catalog: smicCatalog,
@@ -177,9 +168,7 @@ export function createSmicReview(
             ),
             summary,
             gaps.length ? `本次未核对${gaps.join("、")}，请查阅公告原文。` : "",
-            asksForExplanation(question)
-              ? smicExplanation(report, question)
-              : "",
+            asksForExplanation(direct) ? smicExplanation(report, direct) : "",
           ]
             .filter(Boolean)
             .join("\n"),

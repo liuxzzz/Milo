@@ -36,6 +36,10 @@ Open **个人记忆** during setup or under **本机复盘** in chat. Set your i
 
 Save **单只持仓占比不超过 20%** as a standalone rule and select **核对持仓**. Milo uses the last synced Tonghuashun snapshot across all accounts. It divides each position’s value by the combined value of stocks and funds in the same currency, excluding cash. A weight of exactly 20% is within the limit. **无法核对** means there is insufficient data to verify it.
 
+To check filings against your principles, save a rule such as **关注毛利率** or **优先看经营现金流**. When creating a mandate, choose a company, leave the question blank and select **填入「按我的投资原则核对最新披露」**. Review the metrics matched for that source before saving. Milo reads your current principles at each check. To keep tracking a specific metric, name it in the question. Named metrics take priority.
+
+To change the focus, edit the original rule. For example, replace **关注毛利率** with **只看产能利用率**. Each rule applies independently, so metrics in other rules still count. Changes apply to checks picked up after the edit. Existing findings and separate follow-up questions stay intact.
+
 Select **本机复盘** to sync a single month, even if there are no open positions. Ask in Chinese about account profit and loss (各账户盈亏), transactions (交易流水), cash movements (资金变动), closed stock positions (清仓记录) or daily results (每日盈亏). Use **下一页** for more rows or **切回持仓** to resume holdings chat. Current-month queries run through today in Shanghai. The ledger may lag. For a different period, ask **这周主要赚在哪？** (what drove this week’s gains?) and follow up with **上周呢？** (and last week?) or **亏的呢？** (what lost money?). Weeks start on Monday in Shanghai.
 
 Ask **交易时间线** for the selected month's transaction timeline, or **11月30日到12月4日的交易时间线** for a date range. Each page shows up to six entries, newest first, by posting date or fund confirmation date. A shared date does not establish the order of execution. Select a row for its fee and note, then choose **返回时间线** to return to the same page. Monthly references look like `#1-3` and date-range references like `L1`.

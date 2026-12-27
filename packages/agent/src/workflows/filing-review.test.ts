@@ -9,7 +9,7 @@ import {
 } from "../agents/index.js";
 import { explainFiling, secCatalog, secWatch } from "./filing-metrics.js";
 import { createFilingReview, filingsToReview } from "./index.js";
-import { selectDefaultMetrics } from "./metric-selector.js";
+import { selectSecReview } from "./metric-selector.js";
 
 const amountChange = /增加 20 USD/u;
 const otherFilingValue = /980/u;
@@ -196,7 +196,11 @@ test("SEC follow-ups open facts only for newer filings and identify missing evid
   }
 });
 
-test("SEC compares the requested periods independently for the mandate and follow-up", async () => {
+async function checkQuarterlyComparisons(
+  primary: string,
+  followUp: string,
+  criteria?: string
+) {
   const quarterly = { ...filing, form: "10-Q", reportDate: "2024-09-30" };
   const quarterlyFacts = {
     "ifrs-full": {
@@ -230,26 +234,63 @@ test("SEC compares the requested periods independently for the mandate and follo
     const result = await (await wf.createRun()).start({
       inputData: {
         cik,
-        question: "存货和营收同比变了吗？",
+        question: primary,
         latestAccession: null,
-        followUp: {
-          question: "Compare inventories and revenue quarter-over-quarter.",
-          afterFiledOn: "2025-03-14",
-        },
+        investmentProfile: criteria ? { horizon: "5年", criteria } : null,
+        followUp: { question: followUp, afterFiledOn: "2025-03-14" },
       },
     });
     assert.ok(result.status === "success");
     const year = result.result.findings[0]?.summary ?? "";
     const quarter = result.result.followUps?.[0]?.summary ?? "";
-    assert.equal(year.split("增加 20 USD").length - 1, 2);
+    assert.equal(year.split("增加 20 USD").length - 1, 2, year);
+    assert.ok(year.includes("同比：营业收入"), year);
     assert.ok(year.includes("2023-09-30") && !year.includes("2024-06-30"));
-    assert.equal(quarter.split("减少 30 USD").length - 1, 2);
+    assert.equal(quarter.split("减少 30 USD").length - 1, 2, quarter);
+    assert.ok(quarter.includes("环比：营业收入"), quarter);
     assert.ok(
       quarter.includes("2024-06-30") && !quarter.includes("2023-09-30")
     );
   } finally {
     await mastra.shutdown();
   }
+}
+
+test("SEC compares the requested periods independently for the mandate and follow-up", () =>
+  checkQuarterlyComparisons(
+    "存货和营收同比变了吗？",
+    "Compare inventories and revenue quarter-over-quarter."
+  ));
+
+test("SEC inherits the owner's comparison unless the question specifies a different period", () =>
+  checkQuarterlyComparisons(
+    "按我的投资原则核对最新披露",
+    "按我的投资原则核对最新披露，只做环比比较",
+    "核对营收同比\n核对存货同比"
+  ));
+
+test("a delegated SEC review keeps each saved rule's comparison and respects exclusions", () => {
+  const delegated = "按我的投资原则核对最新披露";
+  const selected = selectSecReview(delegated, {
+    horizon: "",
+    criteria: "不再关注库存，只看经营现金流同比\n核对营收环比",
+  });
+  assert.deepEqual(selected.metrics, ["revenue", "operatingCashFlow"]);
+  assert.equal(selected.scopeFor("operatingCashFlow"), "经营现金流同比");
+  assert.equal(selected.scopeFor("revenue"), "核对营收环比");
+  assert.equal(selectSecReview(delegated, null).allowModel, false);
+  const excluded = selectSecReview("按我的投资原则，不要核对毛利率", {
+    horizon: "",
+    criteria: "关注毛利率",
+  });
+  assert.deepEqual(excluded.metrics, []);
+  assert.equal(excluded.allowModel, false);
+  const independent = selectSecReview("不要按我的投资原则核对最新披露", {
+    horizon: "",
+    criteria: "关注毛利率",
+  });
+  assert.deepEqual(independent.metrics, []);
+  assert.equal(independent.allowModel, false);
 });
 
 test("requested SEC comparisons identify missing evidence instead of substituting another period", () => {
@@ -508,10 +549,10 @@ test("owner criteria guide delegated questions and never override an explicit ma
     criteria: "核对营业收入和存货",
   };
   assert.deepEqual(
-    selectDefaultMetrics("按我的投资原则看看这期财报", investmentProfile),
+    selectSecReview("按我的投资原则看看这期财报", investmentProfile).metrics,
     ["inventory", "revenue"]
   );
-  assert.deepEqual(selectDefaultMetrics("只看毛利率", investmentProfile), [
+  assert.deepEqual(selectSecReview("只看毛利率", investmentProfile).metrics, [
     "grossMargin",
   ]);
 });

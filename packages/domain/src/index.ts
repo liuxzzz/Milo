@@ -18,9 +18,17 @@ export {
 export {
   type FollowUpGrounding,
   type FollowUpMetricCandidate,
+  filingMetricLabel,
   groundFilingFollowUp,
   resolveFollowUpMetric,
 } from "./filing-follow-up.js";
+export {
+  filingSelectionText,
+  matchSecMetrics,
+  matchSmicMetrics,
+  secMetricSchema,
+  smicMetricSchema,
+} from "./filing-interests.js";
 export {
   issuerName,
   matchHoldingIssuer,

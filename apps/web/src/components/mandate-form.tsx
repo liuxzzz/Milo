@@ -7,9 +7,15 @@ import {
   watchLabels,
   watchMetricSchema,
 } from "@milo/contracts";
-import type { SupportedIssuer } from "@milo/domain";
+import {
+  filingMetricLabel,
+  matchSecMetrics,
+  matchSmicMetrics,
+  type SupportedIssuer,
+} from "@milo/domain";
 import type { ChangeEvent, FormEvent, RefObject } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { loadMemory } from "@/components/assistant-ui/personal-memory-api";
 import {
   fieldClass,
   IssuerPicker,
@@ -40,6 +46,73 @@ export type StartMandate = (
 ) => void;
 
 const smicQuestion = "和上季度相比，中芯国际的毛利率和产能利用率怎么变了？";
+
+function PrincipleShortcut({
+  isSmic,
+  onFill,
+}: {
+  isSmic: boolean;
+  onFill: (labels: string) => void;
+}) {
+  const active = useRef<AbortController | null>(null);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => () => active.current?.abort(), []);
+  const fill = useCallback(async () => {
+    if (active.current) {
+      return;
+    }
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setNotice("");
+    try {
+      const { profile } = await loadMemory(
+        AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
+      );
+      if (controller.signal.aborted) {
+        return;
+      }
+      const match = isSmic ? matchSmicMetrics : matchSecMetrics;
+      const metrics = match(profile?.criteria ?? "");
+      if (metrics.length) {
+        onFill(metrics.map(filingMetricLabel).join("、"));
+      } else {
+        setNotice(
+          "个人记忆里没有能从这类披露核对的指标。请写明毛利率、经营现金流等指标，或直接填写问题。"
+        );
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setNotice("暂时无法读取个人记忆。可以稍后重试，或直接填写问题。");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        active.current = null;
+        setPending(false);
+      }
+    }
+  }, [isSmic, onFill]);
+  return (
+    <>
+      <Button
+        className="min-h-11 max-w-full justify-start px-2 text-left whitespace-normal"
+        disabled={pending}
+        onClick={fill}
+        type="button"
+        variant="ghost"
+      >
+        填入「按我的投资原则核对最新披露」
+      </Button>
+      <p
+        className="text-muted-foreground text-[13px] leading-5 empty:hidden"
+        role="status"
+      >
+        {notice}
+      </p>
+    </>
+  );
+}
 
 interface FormProps {
   context: MandateContext | null;
@@ -84,32 +157,40 @@ export function MandateForm({
   );
   const isSmic = issuer.startsWith("smic:");
   const [questionDraft, setQuestionDraft] = useState(initialQuestion);
-  const usingExample = useRef<boolean>(false);
+  const [prefill, setPrefill] = useState<{ metrics?: string } | null>(null);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const updateQuestion = useCallback(
     (event: ChangeEvent<HTMLTextAreaElement>) => {
-      usingExample.current = false;
+      setPrefill(null);
       setQuestionDraft(event.target.value);
     },
     []
   );
   const useExample = useCallback(() => {
-    usingExample.current = true;
+    setPrefill({});
     setQuestionDraft(smicQuestion);
+    questionInput.current?.focus();
+  }, []);
+  const usePrinciples = useCallback((labels: string) => {
+    setPrefill({ metrics: labels });
+    setQuestionDraft("按我的投资原则核对最新披露");
     questionInput.current?.focus();
   }, []);
   const lastRequest = useRef<{ fields: string; id: string } | null>(null);
   const [validation, setValidation] = useState<string | null>(null);
 
-  const selectIssuer = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
-    const nextIssuer = event.target.value;
-    if (usingExample.current && !nextIssuer.startsWith("smic:")) {
-      usingExample.current = false;
-      setQuestionDraft("");
-    }
-    setIssuer(nextIssuer);
-    setValidation(null);
-  }, []);
+  const selectIssuer = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      const nextIssuer = event.target.value;
+      if (prefill) {
+        setPrefill(null);
+        setQuestionDraft("");
+      }
+      setIssuer(nextIssuer);
+      setValidation(null);
+    },
+    [prefill]
+  );
   const submit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -231,6 +312,21 @@ export function MandateForm({
               填入示例问题：跟踪毛利率与产能利用率
             </Button>
           ) : null}
+          {questionDraft.length === 0 && issuer !== "" && (
+            <PrincipleShortcut
+              isSmic={isSmic}
+              key={issuer}
+              onFill={usePrinciples}
+            />
+          )}
+          {prefill?.metrics !== undefined && (
+            <p
+              className="text-muted-foreground mt-2 text-[13px] leading-5"
+              role="status"
+            >
+              当前匹配到{prefill.metrics}。每次检查时会重新读取你的投资原则。
+            </p>
+          )}
         </div>
         <div>
           <label className="text-sm font-medium" htmlFor={`${baseId}-watch`}>
