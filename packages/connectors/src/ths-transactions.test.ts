@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Account } from "./ledger-data.js";
+import { type Account, ledgerSource } from "./ledger-source.js";
 import { readTransactions } from "./ths-transactions.js";
 
 const month = "2026-01";
@@ -48,7 +48,7 @@ const fundRow = {
 test("stock history uses the selected directory group and preserves identical trades across pages", async () => {
   const calls: Record<string, string>[] = [];
   const entries = await readTransactions(
-    stock,
+    ledgerSource(stock),
     month,
     through,
     (name, args) => {
@@ -87,7 +87,7 @@ test("stock history uses the selected directory group and preserves identical tr
 
 test("cash movements can have no security, quantity, or fee", async () => {
   const result = await readTransactions(
-    { ...stock, group: "manual_id", externalId: "manual_id:A" },
+    ledgerSource({ ...stock, group: "manual_id", externalId: "manual_id:A" }),
     month,
     through,
     (_name, args) => {
@@ -119,7 +119,11 @@ test("cash movements can have no security, quantity, or fee", async () => {
 
 test("explicitly empty credit and fund accounts produce no entries", async () => {
   const credit = await readTransactions(
-    { ...stock, group: "rzrq_fund_key", externalId: "rzrq_fund_key:A" },
+    ledgerSource({
+      ...stock,
+      group: "rzrq_fund_key",
+      externalId: "rzrq_fund_key:A",
+    }),
     month,
     through,
     (_name, args) => {
@@ -132,7 +136,7 @@ test("explicitly empty credit and fund accounts produce no entries", async () =>
   );
   assert.deepEqual(credit, []);
   const result = await readTransactions(
-    { ...fund, group: "fund_id" },
+    ledgerSource({ ...fund, group: "fund_id" }),
     month,
     through,
     (_name, args) => {
@@ -144,11 +148,16 @@ test("explicitly empty credit and fund accounts produce no entries", async () =>
 });
 
 test("fund history uses the confirmation date and leaves absent costs unknown", async () => {
-  const entries = await readTransactions(fund, month, through, (name, args) => {
-    assert.equal(name, "queryFundSummaryHistory");
-    assert.deepEqual(args, { monthList: month, fundId: "", custId: "A" });
-    return Promise.resolve({ data: [fundRow] });
-  });
+  const entries = await readTransactions(
+    ledgerSource(fund),
+    month,
+    through,
+    (name, args) => {
+      assert.equal(name, "queryFundSummaryHistory");
+      assert.deepEqual(args, { monthList: month, fundId: "", custId: "A" });
+      return Promise.resolve({ data: [fundRow] });
+    }
+  );
   assert.deepEqual(entries, [
     {
       symbol: "000002",
@@ -179,7 +188,9 @@ test("inconsistent pagination cannot publish a partial stock history", async () 
   await Promise.all(
     malformed.map((data) =>
       assert.rejects(
-        readTransactions(stock, month, through, () => Promise.resolve(data)),
+        readTransactions(ledgerSource(stock), month, through, () =>
+          Promise.resolve(data)
+        ),
         invalid
       )
     )
@@ -193,7 +204,7 @@ test("inconsistent pagination cannot publish a partial stock history", async () 
   await Promise.all(
     corruptSecondPages.map((second) =>
       assert.rejects(
-        readTransactions(stock, month, through, (_name, args) =>
+        readTransactions(ledgerSource(stock), month, through, (_name, args) =>
           Promise.resolve(args.page === "1" ? firstPage : second)
         ),
         invalid
@@ -230,7 +241,9 @@ test("wrong accounts, omitted fields, invalid decimals and out-of-range dates ab
   ];
   const rejects = (account: Account, data: unknown) =>
     assert.rejects(
-      readTransactions(account, month, through, () => Promise.resolve(data)),
+      readTransactions(ledgerSource(account), month, through, () =>
+        Promise.resolve(data)
+      ),
       (error: unknown) =>
         error instanceof Error &&
         invalid.test(error.message) &&

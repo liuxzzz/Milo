@@ -1,53 +1,33 @@
 import type { ThsHistoryAccount } from "@milo/contracts";
-import { z } from "zod";
 import {
-  type Account,
   amount,
-  complete,
+  checkRange,
   groupParameters,
   invalid,
-  object,
+  type LedgerSource,
   optionalText,
-} from "./ledger-data.js";
+  parseDay,
+} from "./ledger-source.js";
 import type { CallHistory } from "./ths-history.js";
 
 type Transactions = ThsHistoryAccount["transactions"];
-const dateSchema = z.iso.date();
-const compactDate = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u;
 const pageSize = 100;
 const maxRecords = 10_000;
 
-// A row may omit account identifiers. If the provider echoes one, never
-// attribute a different account's records to the requested directory entry.
-export function checkSource(data: Record<string, unknown>, account: Account) {
-  for (const parameter of Object.values(groupParameters)) {
-    const id = optionalText(data[parameter]);
-    if (
-      id &&
-      (parameter !== groupParameters[account.group] || id !== account.id)
-    ) {
-      return invalid();
-    }
-  }
-}
-
 function transaction(
   raw: unknown,
-  account: Account,
+  source: LedgerSource,
   month: string,
   through: string
 ): Transactions[number] {
-  const row = object(raw);
-  checkSource(row, account);
+  const row = source.row(raw);
+  const { account } = source;
   const fund = account.group === "fund_id" || account.group === "cust_id";
-  const date = optionalText(fund ? row.confirmDate : row.entryDate)?.replace(
-    compactDate,
-    "$<year>-$<month>-$<day>"
-  );
+  const date = parseDay(fund ? row.confirmDate : row.entryDate);
   const money = amount(fund ? row.transAmount : row.entryMoney);
   const quantity = amount(fund ? row.transCount : row.entryCount);
   if (
-    !(date && dateSchema.safeParse(date).success && date.startsWith(month)) ||
+    !date.startsWith(month) ||
     date > through ||
     (money === null && quantity === null)
   ) {
@@ -81,9 +61,7 @@ function transaction(
   };
 }
 
-function stockPage(raw: unknown, account: Account, page: number) {
-  const response = complete(raw);
-  checkSource(response, account);
+function stockPage(response: Record<string, unknown>, page: number) {
   const { list, count, maxPage } = response;
   if (!Array.isArray(list) || typeof maxPage !== "string") {
     return invalid();
@@ -116,15 +94,15 @@ function stockPage(raw: unknown, account: Account, page: number) {
 }
 
 export async function readTransactions(
-  account: Account,
+  source: LedgerSource,
   month: string,
   through: string,
   call: CallHistory
 ): Promise<Transactions> {
-  const { group, id } = account;
-  const read = (row: unknown) => transaction(row, account, month, through);
+  const { group, id } = source.account;
+  const read = (row: unknown) => transaction(row, source, month, through);
   if (group === "fund_id" || group === "cust_id") {
-    const result = complete(
+    const result = source.row(
       await call("queryFundSummaryHistory", {
         monthList: month,
         fundId: "",
@@ -132,13 +110,17 @@ export async function readTransactions(
         [groupParameters[group]]: id,
       })
     );
-    checkSource(result, account);
+    const echoed = optionalText(result.monthList);
+    if (echoed && echoed !== month) {
+      return invalid();
+    }
     if (!Array.isArray(result.data) || result.data.length > maxRecords) {
       return invalid();
     }
     return result.data.map(read);
   }
 
+  const range = { startDate: `${month}-01`, endDate: through };
   const entries: Transactions = [];
   let pages = 1;
   for (let page = 1; page <= pages; page += 1) {
@@ -146,14 +128,15 @@ export async function readTransactions(
     const raw = await call("queryMoneyHistory", {
       page: String(page),
       count: String(pageSize),
-      startDate: `${month}-01`,
-      endDate: through,
+      ...range,
       fundKey: "",
       rzrqFundKey: "",
       manualId: "",
       [groupParameters[group]]: id,
     });
-    const { pages: total, rows } = stockPage(raw, account, page);
+    const response = source.stockPage(raw);
+    checkRange(response, range);
+    const { pages: total, rows } = stockPage(response, page);
     if (page > 1 && total !== pages) {
       return invalid();
     }

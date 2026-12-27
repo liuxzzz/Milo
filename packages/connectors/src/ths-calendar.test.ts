@@ -302,3 +302,55 @@ test("invalid, duplicate or future dates and duplicate market, type and symbol k
     }),
   ]);
 });
+
+const invalidImport = /不完整/u;
+
+test("calendar echoes use the full leap month while its actual days respect the partial cutoff", async () => {
+  const range = { startDate: "20240201", endDate: "2024-02-29" };
+  const valid = {
+    ...calendar,
+    ...range,
+    profit_map: { ...calendar.profit_map, ...range },
+  };
+  const details = (date: string) =>
+    Promise.resolve({ startDate: date, endDate: date, profitlossCode: [] });
+  const good = await read(valid, details);
+  assert.equal(good.through, "2024-02-15");
+  const conflicts = [
+    { startDate: "20240131" },
+    { endDate: good.through },
+    { profit_map: { ...calendar.profit_map, endDate: "20240228" } },
+    { profit_loss_code: { ...items, startDate: "20240202" } },
+    {
+      profit_loss_list: {
+        columns: [...days.columns, "complete"],
+        rows: [[5, 12, "20240215", false]],
+      },
+    },
+  ];
+  await Promise.all(
+    conflicts.map((broken) =>
+      assert.rejects(read({ ...valid, ...broken }, details), invalidImport)
+    )
+  );
+});
+
+test("a currency contradiction on the last day of a month with no directory currency still aborts the import", async () => {
+  const response = { ...calendar, currency: "CNY" };
+  const withDailyCode = (currencyCode: string) =>
+    read(response, (date) =>
+      Promise.resolve({
+        date,
+        profitlossCode:
+          date === "2024-02-01"
+            ? []
+            : {
+                columns: [...items.columns, "currencyCode"],
+                rows: [[...security, currencyCode]],
+              },
+      })
+    );
+  const result = await withDailyCode("cny");
+  assert.equal(result.accounts[0]?.currency, null);
+  await assert.rejects(withDailyCode("USD"), invalidImport);
+});

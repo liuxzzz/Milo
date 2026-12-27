@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readLedgerSnapshot } from "./ledger-data.js";
+
+const entry = { id: "A", name: "测试账户", currency: "CNY" };
+const stock = { fund_key: [entry] };
+const fund = { cust_id: [entry] };
+const merged = { ...fund, fund_id: [entry] };
+const other = "private-fixture-id";
+const share = { stockCode: "000001", holdQuantity: "1" };
+const unit = { fundCode: "000002", holdQuantity: "2" };
+const emptyTable = { columns: [], rows: [] };
+
+function read(accounts: unknown, response: unknown) {
+  return readLedgerSnapshot((name) =>
+    Promise.resolve(name === "promptAccountSelection" ? accounts : response)
+  );
+}
+
+function reject(accounts: unknown, response: unknown) {
+  return assert.rejects(
+    read(accounts, response),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes("不完整") &&
+      !error.message.includes(other)
+  );
+}
+
+test("stock echoes must match the selected directory group even for empty positions", async () => {
+  await Promise.all([
+    reject(stock, { fundKey: other, holdings: [] }),
+    reject(stock, { manualId: "A", holdings: [] }),
+    reject({ manual_id: [entry] }, { manualId: other, holdings: [] }),
+    reject({ rzrq_fund_key: [entry] }, { rzrqFundKey: other, holdings: [] }),
+  ]);
+});
+
+test("stock rows cannot contradict a matching account, even before zero positions are filtered", async () => {
+  await Promise.all([
+    reject(stock, {
+      fundKey: "A",
+      holdings: [share, { ...share, fundKey: other }],
+    }),
+    reject(stock, {
+      holdings: [{ ...share, holdQuantity: "0", manualId: "A" }],
+    }),
+  ]);
+});
+
+test("fund account and table echoes require the requested account or a directory alias", async () => {
+  await Promise.all([
+    reject(fund, { custId: other, funds: [] }),
+    reject(fund, { account: { fundId: "A" }, funds: [] }),
+    reject({ fund_id: [entry] }, { fundId: other, funds: [] }),
+    reject(merged, { fundId: "A", account: { custId: other }, funds: [] }),
+    reject(merged, { custId: "A", funds: { ...emptyTable, fundId: other } }),
+  ]);
+});
+
+test("both object and columnar fund rows validate echoes before filtering", async () => {
+  await Promise.all([
+    reject(fund, { funds: [{ ...unit, custId: other }] }),
+    reject(merged, { funds: [{ ...unit, custId: "A", fundId: other }] }),
+    reject(merged, {
+      funds: {
+        columns: ["fundcode", "fundcount", "fundId", "custId"],
+        rows: [["000002", "0", "A", other]],
+      },
+    }),
+  ]);
+});
+
+test("account currency claims must agree across directory, response and fund account", async () => {
+  await Promise.all([
+    reject(stock, { currency: "USD", holdings: [] }),
+    reject(stock, { currency: "CNY", currencyCode: "USD", holdings: [] }),
+    reject(fund, { currencyCode: "USD", funds: [] }),
+    reject(fund, { account: { currency: "USD" }, funds: [] }),
+    reject(fund, { funds: { ...emptyTable, currency: "USD" } }),
+    reject(
+      { cust_id: [{ id: "A", name: entry.name }] },
+      {
+        currency: "CNY",
+        account: { currencyCode: "USD" },
+        funds: [],
+      }
+    ),
+  ]);
+});
+
+test("each holding must agree with its own currency code", async () => {
+  const conflict = { currency: "HKD", currencyCode: "USD" };
+  await Promise.all([
+    reject(stock, { holdings: [{ ...share, ...conflict }] }),
+    reject(fund, { funds: [{ ...unit, ...conflict }] }),
+    reject(fund, {
+      funds: {
+        columns: ["fundcode", "currency", "currencyCode"],
+        rows: [["000002", "HKD", "USD"]],
+      },
+    }),
+  ]);
+});
+
+test("incomplete nested accounts and rows cannot become a full snapshot", async () => {
+  await Promise.all([
+    reject(stock, { holdings: [{ ...share, complete: false }] }),
+    reject(fund, { account: { truncated: true }, funds: [] }),
+    reject(fund, { funds: [{ ...unit, success: false }] }),
+    reject(fund, {
+      funds: { columns: ["fundcode", "hasMore"], rows: [["000002", true]] },
+    }),
+  ]);
+});
+
+test("position queries cannot silently import one page", async () => {
+  await Promise.all([
+    reject(stock, { page: 1, maxPage: 2, holdings: [] }),
+    reject(stock, { holdings: [{ ...share, next_cursor: other }] }),
+    reject(fund, { pagination: { hasMore: true }, funds: [] }),
+    reject(fund, { account: { nextPage: 2 }, funds: [] }),
+    reject(fund, { funds: { ...emptyTable, totalPages: 2 } }),
+    reject(fund, { funds: [{ ...unit, has_more: true }] }),
+  ]);
+});
+
+test("merged fund aliases can be echoed together and holdings can use a different currency", async () => {
+  const results = await read(merged, {
+    fundId: "A",
+    account: { custId: "A", currencyCode: "cny" },
+    funds: {
+      fundId: "A",
+      columns: ["fundcode", "fundId", "custId", "currency", "currencyCode"],
+      rows: [["000002", "A", "A", "USD", "usd"]],
+    },
+  });
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.externalId, "fund:A");
+  assert.equal(results[0]?.currency?.toUpperCase(), "CNY");
+  assert.equal(results[0]?.holdings[0]?.currency, "USD");
+});
+
+test("matching names keep stock, manual and empty fund accounts separate", async () => {
+  const results = await readLedgerSnapshot((name, args) => {
+    if (name === "promptAccountSelection") {
+      return Promise.resolve({ ...stock, manual_id: [entry], ...fund });
+    }
+    if (name === "queryFundAccount") {
+      return Promise.resolve({
+        ...args,
+        account: { custId: "A" },
+        funds: emptyTable,
+      });
+    }
+    return Promise.resolve({
+      ...args,
+      hasMore: false,
+      holdings: args.fundKey
+        ? [{ ...share, fundKey: "A", currency: "HKD", currencyCode: "hkd" }]
+        : [],
+    });
+  });
+  assert.deepEqual(
+    results.map(({ externalId, holdings }) => [
+      externalId,
+      holdings.map(({ currency }) => currency),
+    ]),
+    [
+      ["fund_key:A", ["HKD"]],
+      ["manual_id:A", []],
+      ["fund:A", []],
+    ]
+  );
+});
+
+test("repeating the first account for a namesake aborts the entire snapshot", async () => {
+  await reject(
+    { fund_key: [{ ...entry, id: other }, entry] },
+    { fundKey: other, holdings: [share] }
+  );
+});
+
+test("an incomplete directory cannot turn a previously synced account into a deletion", async () => {
+  await Promise.all([
+    reject({ ...stock, page: 1, maxPage: 2 }, { holdings: [] }),
+    reject({ fund_key: [{ ...entry, complete: false }] }, { holdings: [] }),
+    reject({ fund_key: [], nextPage: "2" }, { holdings: [] }),
+  ]);
+});

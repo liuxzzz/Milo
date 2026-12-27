@@ -3,6 +3,18 @@ import {
   type LedgerHolding,
   ledgerAccountSchema,
 } from "@milo/contracts";
+import {
+  type Account,
+  accountCurrency,
+  amount,
+  directory,
+  groupParameters,
+  invalid,
+  type LedgerSource,
+  ledgerSource,
+  optionalText,
+  zeroAmount,
+} from "./ledger-source.js";
 
 export type LedgerReadTool =
   | "promptAccountSelection"
@@ -14,145 +26,11 @@ type CallLedger = (
   args: Record<string, string>
 ) => Promise<unknown>;
 
-export const groupParameters = {
-  fund_key: "fundKey",
-  rzrq_fund_key: "rzrqFundKey",
-  manual_id: "manualId",
-  fund_id: "fundId",
-  cust_id: "custId",
-} as const;
-type Group = keyof typeof groupParameters;
-export interface Account {
-  currency: string | null;
-  externalId: string;
-  fundIdAlias?: string;
-  group: Group;
-  id: string;
-  name: string;
-  sourceAsOf: string | null;
-}
-
-const decimal =
-  /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
-export const zeroAmount = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:e[+-]?\d+)?$/iu;
-
-export function invalid(): never {
-  // Upstream fields may contain private account identifiers. Never print a row.
-  throw new Error("投资账本返回了不完整或不受支持的数据，未保存此次导入");
-}
-
-export function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || !value || Array.isArray(value)) {
-    return invalid();
-  }
-  return value as Record<string, unknown>;
-}
-
-export function complete(value: unknown) {
-  const result = object(value);
-  if (
-    result.isError === true ||
-    result.success === false ||
-    result.complete === false ||
-    result.hasMore === true ||
-    result.has_more === true ||
-    result.truncated === true ||
-    result.nextCursor ||
-    result.next_cursor
-  ) {
-    return invalid();
-  }
-  return result;
-}
-
-export function optionalText(value: unknown): string | null {
-  if (value === undefined || value === null || value === "") {
-    return null;
-  }
-  return typeof value === "string" ? value.trim() || null : invalid();
-}
-
-function identifier(value: unknown): string {
-  if (typeof value === "number" && Number.isSafeInteger(value)) {
-    return String(value);
-  }
-  return optionalText(value) ?? invalid();
-}
-
-export function amount(value: unknown) {
-  if (typeof value === "number") {
-    return Number.isFinite(value) &&
-      (!Number.isInteger(value) || Number.isSafeInteger(value))
-      ? String(value)
-      : invalid();
-  }
-  const text = optionalText(value);
-  if (text === null || text === "--" || text === "-") {
-    return null;
-  }
-  return decimal.test(text) ? text.replaceAll(",", "") : invalid();
-}
-
-// Compare only explicit claims about the same account. A second directory
-// alias may omit the currency or spell the same code in a different case.
-export function accountCurrency(
-  row: Record<string, unknown>,
-  prior: string | null = null
-) {
-  const code = optionalText(row.currencyCode);
-  const currency = optionalText(row.currency) ?? code ?? prior;
-  for (const value of [code, prior]) {
-    if (value && value.toUpperCase() !== currency?.toUpperCase()) {
-      return invalid();
-    }
-  }
-  return currency;
-}
-
-export function directory(raw: unknown): Account[] {
-  const data = complete(raw);
-  const groups = (Object.keys(groupParameters) as Group[]).filter((group) =>
-    Object.hasOwn(data, group)
-  );
-  if (groups.length === 0) {
-    return invalid();
-  }
-  const accounts = new Map<string, Account>();
-  for (const group of groups) {
-    const rows = data[group];
-    if (!Array.isArray(rows)) {
-      return invalid();
-    }
-    const isFund = group === "cust_id" || group === "fund_id";
-    for (const rawRow of rows) {
-      const row = object(rawRow);
-      const id = identifier(row.id);
-      const externalId = `${isFund ? "fund" : group}:${id}`;
-      const prior = accounts.get(externalId);
-      if (prior && !(prior.group === "fund_id" && group === "cust_id")) {
-        return invalid();
-      }
-      // The same fund account can also appear under its cust_id. Keep its
-      // stable identity but prefer the more specific custId query.
-      accounts.set(externalId, {
-        group,
-        id,
-        externalId,
-        ...(prior && { fundIdAlias: prior.id }),
-        name: optionalText(row.name) ?? prior?.name ?? invalid(),
-        currency: accountCurrency(row, prior?.currency),
-        sourceAsOf: optionalText(row.lastSyncTime) ?? prior?.sourceAsOf ?? null,
-      });
-    }
-  }
-  return [...accounts.values()];
-}
-
-function fundRows(raw: unknown): Record<string, unknown>[] {
+function fundRows(raw: unknown, source: LedgerSource): unknown[] {
   if (Array.isArray(raw)) {
-    return raw.map(object);
+    return raw;
   }
-  const table = complete(raw);
+  const table = source.row(raw);
   const { columns, rows } = table;
   if (!(Array.isArray(columns) && Array.isArray(rows))) {
     return invalid();
@@ -162,7 +40,9 @@ function fundRows(raw: unknown): Record<string, unknown>[] {
     return [];
   }
   if (
-    columns.some((key) => typeof key !== "string" || !key) ||
+    columns.some(
+      (key) => typeof key !== "string" || !key || key.trim() !== key
+    ) ||
     new Set(columns).size !== columns.length ||
     !(columns.includes("fundcode") || columns.includes("fundCode"))
   ) {
@@ -176,8 +56,7 @@ function fundRows(raw: unknown): Record<string, unknown>[] {
   });
 }
 
-function stockHolding(raw: unknown): LedgerHolding {
-  const row = object(raw);
+function stockHolding(row: Record<string, unknown>): LedgerHolding {
   const costPrice = amount(row.costPrice);
   return {
     ...(costPrice === null ? {} : { costPrice }),
@@ -185,7 +64,7 @@ function stockHolding(raw: unknown): LedgerHolding {
     name: optionalText(row.stockName),
     quantity: amount(row.holdQuantity),
     marketValue: amount(row.marketValue ?? row.stockMarketValue),
-    currency: optionalText(row.currency ?? row.currencyCode),
+    currency: accountCurrency(row),
   };
 }
 
@@ -195,27 +74,30 @@ function fundHolding(row: Record<string, unknown>): LedgerHolding {
     name: optionalText(row.fundname ?? row.fundName),
     quantity: amount(row.fundcount ?? row.holdQuantity),
     marketValue: amount(row.fundvalue ?? row.marketValue),
-    currency: optionalText(row.currency ?? row.currencyCode),
+    currency: accountCurrency(row),
   };
 }
 
 async function readAccount(book: Account, call: CallLedger) {
   const { group, id, externalId, name } = book;
+  const source = ledgerSource(book);
   let holdings: LedgerHolding[];
   let info: Record<string, unknown>;
   let totalAsset: string | null = null;
   if (group === "fund_id" || group === "cust_id") {
-    const data = complete(
+    const data = source.row(
       await call("queryFundAccount", {
         fundId: "",
         custId: "",
         [groupParameters[group]]: id,
       })
     );
-    holdings = fundRows(data.funds).map(fundHolding);
-    info = object(data.account ?? {});
+    holdings = fundRows(data.funds, source).map((raw) =>
+      fundHolding(source.holding(raw))
+    );
+    info = source.row(data.account ?? {});
   } else {
-    info = complete(
+    info = source.row(
       await call("queryStockPosition", {
         fundKey: "",
         rzrqFundKey: "",
@@ -233,7 +115,7 @@ async function readAccount(book: Account, call: CallLedger) {
     ) {
       return invalid();
     }
-    holdings = info.holdings.map(stockHolding);
+    holdings = info.holdings.map((raw) => stockHolding(source.holding(raw)));
   }
   // The fund tool also returns zero-share rows. Keep open positions, including
   // shorts and source rows whose quantity is explicitly unavailable.
@@ -245,7 +127,7 @@ async function readAccount(book: Account, call: CallLedger) {
       (holding) =>
         holding.quantity === null || !zeroAmount.test(holding.quantity)
     ),
-    currency: optionalText(info.currency ?? info.currencyCode) ?? book.currency,
+    currency: accountCurrency(info, book.currency),
     sourceAsOf:
       book.sourceAsOf ?? optionalText(info.lastSyncTime ?? info.transDate),
   };

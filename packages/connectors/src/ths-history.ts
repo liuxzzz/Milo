@@ -5,18 +5,19 @@ import {
 } from "@milo/contracts";
 import {
   type Account,
-  accountCurrency,
   amount,
-  complete,
+  checkRange,
   directory,
   groupParameters,
   invalid,
-  object,
+  type LedgerSource,
+  ledgerSource,
   optionalText,
+  parseDay,
   zeroAmount,
-} from "./ledger-data.js";
-import { parseAttribution, parseDay, parseDayItems } from "./ths-calendar.js";
-import { checkSource, readTransactions } from "./ths-transactions.js";
+} from "./ledger-source.js";
+import { parseAttribution, parseDayItems } from "./ths-calendar.js";
+import { readTransactions } from "./ths-transactions.js";
 
 export type CallHistory = (
   name:
@@ -56,37 +57,15 @@ export function monthEnd(month: string, now: Date) {
 }
 
 function statementReader(
-  account: Account,
+  source: LedgerSource,
   range: { startDate: string; endDate: string }
 ) {
-  // An echo can contradict a previous summary even when the directory
-  // omits its currency. It cannot supply a missing directory currency.
-  let { currency } = account;
-  function row(raw: unknown) {
-    const data = complete(raw);
-    // A merged directory account can echo its original fundId alongside
-    // custId. Only accept the alias established by that same directory.
-    const alias = account.fundIdAlias;
-    checkSource(
-      alias && optionalText(data.fundId) === alias
-        ? { ...data, fundId: undefined }
-        : data,
-      account
-    );
-    currency = accountCurrency(data, currency);
-    return data;
-  }
   function summary(raw: unknown) {
-    const data = row(raw);
-    for (const key of ["startDate", "endDate"] as const) {
-      const value = optionalText(data[key]);
-      if (value && parseDay(value) !== range[key]) {
-        return invalid();
-      }
-    }
+    const data = source.row(raw);
+    checkRange(data, range);
     return data;
   }
-  return { row, summary, range };
+  return { row: source.row, summary, range };
 }
 
 type StatementReader = ReturnType<typeof statementReader>;
@@ -191,12 +170,13 @@ function cycleCount(value: unknown) {
 }
 
 async function readCleared(
-  account: Account,
+  source: LedgerSource,
   startDate: string,
   endDate: string,
   call: CallHistory
 ) {
-  const result = complete(
+  const { account } = source;
+  const result = source.row(
     await call("queryClearedPosition", {
       openDate: startDate,
       closeDate: endDate,
@@ -207,13 +187,15 @@ async function readCleared(
       [groupParameters[account.group]]: account.id,
     })
   );
-  checkSource(result, account);
+  checkRange(
+    { startDate: result.openDate, endDate: result.closeDate },
+    { startDate, endDate }
+  );
   if (!Array.isArray(result.list)) {
     return invalid();
   }
   return result.list.map((item: unknown) => {
-    const row = object(item);
-    checkSource(row, account);
+    const row = source.row(item);
     return {
       openDate: parseDay(row.openDate),
       closeDate: parseDay(row.closeDate),
@@ -294,11 +276,12 @@ function accountArgs({ group, id }: Account) {
 }
 
 async function readAccount(
-  account: Account,
+  source: LedgerSource,
   month: string,
   through: string,
   call: CallHistory
 ): Promise<ThsHistoryAccount> {
+  const { account } = source;
   const { group, name, externalId, currency, sourceAsOf } = account;
   const kind = group === "fund_id" || group === "cust_id" ? "fund" : "stock";
   const range = {
@@ -306,8 +289,8 @@ async function readAccount(
     endDate: through,
     ...accountArgs(account),
   };
-  const transactions = await readTransactions(account, month, through, call);
-  const reader = statementReader(account, range);
+  const transactions = await readTransactions(source, month, through, call);
+  const reader = statementReader(source, range);
   const cash = cashSummary(
     await call("queryAssetChangeSummary", range),
     kind,
@@ -320,16 +303,15 @@ async function readAccount(
   );
   // The calendar endpoint expects the whole month. The shared schema still
   // bounds returned days by the actual Shanghai cutoff and rejects duplicates.
+  const calendarRange = { ...range, endDate: calendarEnd(month) };
   const attribution = parseAttribution(
-    await call("queryDayCalendarSummary", {
-      ...range,
-      endDate: calendarEnd(month),
-    }),
-    account
+    await call("queryDayCalendarSummary", calendarRange),
+    source,
+    calendarRange
   );
   const cleared =
     kind === "stock"
-      ? await readCleared(account, range.startDate, through, call)
+      ? await readCleared(source, range.startDate, through, call)
       : null;
   return excludeStaleQuote(
     {
@@ -358,15 +340,16 @@ export async function readThsMonth(
     return invalid();
   }
   const accounts: ThsHistoryAccount[] = [];
-  const books = directory(
+  const directoryRows = directory(
     await call("promptAccountSelection", { scope: "all" })
   );
   // The same ordering is used by the local holdings repository.
-  for (const account of books.sort((a, b) =>
-    a.externalId.localeCompare(b.externalId)
-  )) {
+  const sources = directoryRows
+    .sort((a, b) => a.externalId.localeCompare(b.externalId))
+    .map(ledgerSource);
+  for (const source of sources) {
     // biome-ignore lint/performance/noAwaitInLoops: Serialize the provider's rate-limited session.
-    accounts.push(await readAccount(account, month, through, call));
+    accounts.push(await readAccount(source, month, through, call));
   }
   // Validate every account and date before using any returned date as input
   // to another tool. An incomplete day must abort the entire new revision.
@@ -374,16 +357,18 @@ export async function readThsMonth(
   if (!result.success) {
     return invalid();
   }
-  const byId = new Map(books.map((book) => [book.externalId, book]));
+  const byId = new Map(
+    sources.map((source) => [source.account.externalId, source])
+  );
   for (const { externalId, attribution } of result.data.accounts) {
-    const book = byId.get(externalId) ?? invalid();
+    const source = byId.get(externalId) ?? invalid();
     for (const day of attribution?.days ?? []) {
       // biome-ignore lint/performance/noAwaitInLoops: Use the same rate-limited session, stopping on the first bad response.
       const raw = await call("queryDayProfitSummary", {
-        ...accountArgs(book),
+        ...accountArgs(source.account),
         date: day.date,
       });
-      day.items = parseDayItems(raw, book, day.date);
+      day.items = parseDayItems(raw, source, day.date);
     }
   }
   return result.data;

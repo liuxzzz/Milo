@@ -2,64 +2,33 @@ import {
   type ThsHistoryAccount,
   thsAttributionItemsSchema,
 } from "@milo/contracts";
-import { z } from "zod";
 import {
-  type Account,
   amount,
-  complete,
-  groupParameters,
+  checkRange,
   invalid,
+  type LedgerSource,
   optionalText,
-} from "./ledger-data.js";
-import { checkSource } from "./ths-transactions.js";
+  parseDay,
+} from "./ledger-source.js";
 
-const packed = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u;
-const day = z.iso.date();
-export function parseDay(value: unknown) {
-  const date = optionalText(value)?.replace(packed, "$1-$2-$3");
-  return day.safeParse(date).success && date ? date : invalid();
-}
-
-interface Scope {
-  account: Account;
-  date?: string;
-}
-
+type Scope = { source: LedgerSource } & (
+  | { date: string }
+  | { range: { startDate: string; endDate: string } }
+);
 const dates = ["date", "tradeDate", "trade_date", "startDate", "endDate"];
-const echoes = [...Object.values(groupParameters), ...dates];
 
-function checkEcho(data: Record<string, unknown>, { account, date }: Scope) {
-  checkSource(data, account);
-  if (
-    date &&
-    dates.some(
-      (key) => Object.hasOwn(data, key) && parseDay(data[key]) !== date
-    )
-  ) {
-    return invalid();
-  }
-}
-
-// Calendar and daily tools have no page parameter. A paginated result
-// cannot be treated as the complete account's profit breakdown.
 function whole(value: unknown, scope: Scope) {
-  const data = complete(value);
-  checkEcho(data, scope);
-  if (
-    [
-      "page",
-      "maxPage",
-      "pageSize",
-      "nextPage",
-      "next_page",
-      "totalPages",
-      "pagination",
-    ].some((key) => Object.hasOwn(data, key)) ||
-    ["hasMore", "has_more", "truncated"].some(
-      (key) => Object.hasOwn(data, key) && data[key] !== false
-    )
-  ) {
-    return invalid();
+  const data = scope.source.row(value);
+  if ("date" in scope) {
+    if (
+      dates.some(
+        (key) => Object.hasOwn(data, key) && parseDay(data[key]) !== scope.date
+      )
+    ) {
+      return invalid();
+    }
+  } else {
+    checkRange(data, scope.range);
   }
   return data;
 }
@@ -90,18 +59,14 @@ function table(
   ) {
     return invalid();
   }
-  const entries = columns.flatMap((key: string, index: number) =>
-    keys.includes(key) || echoes.includes(key) ? [{ key, index }] : []
-  );
   return rows.map((row: unknown) => {
     if (!Array.isArray(row) || row.length !== columns.length) {
       return invalid();
     }
     const fields = Object.fromEntries(
-      entries.map(({ key, index }) => [key, row[index]])
+      columns.map((key, index) => [key, row[index]])
     );
-    checkEcho(fields, scope);
-    return fields;
+    return whole(fields, scope);
   });
 }
 
@@ -121,8 +86,12 @@ function instruments(raw: unknown, scope: Scope) {
   }));
 }
 
-export function parseDayItems(raw: unknown, account: Account, date: string) {
-  const scope = { account, date };
+export function parseDayItems(
+  raw: unknown,
+  source: LedgerSource,
+  date: string
+) {
+  const scope = { source, date };
   const data = whole(raw, scope);
   const parsed = thsAttributionItemsSchema.safeParse(
     instruments(data.profitlossCode, scope)
@@ -132,9 +101,10 @@ export function parseDayItems(raw: unknown, account: Account, date: string) {
 
 export function parseAttribution(
   raw: unknown,
-  account: Account
+  source: LedgerSource,
+  range: { startDate: string; endDate: string }
 ): NonNullable<ThsHistoryAccount["attribution"]> {
-  const scope = { account };
+  const scope = { source, range };
   const data = whole(raw, scope);
   const summary = whole(data.profit_map, scope);
   if (!Object.hasOwn(summary, "profit_loss")) {
