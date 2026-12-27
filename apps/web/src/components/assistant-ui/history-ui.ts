@@ -252,6 +252,36 @@ export function rememberReviewForReconnect(saved: string | undefined) {
   saveSelectedMonth(workspaceId, saved && validMonth(saved) ? saved : previous);
 }
 
+// A first month awaiting authorization is only a picker suggestion. It must
+// never be restored as an active review or cause an automatic holdings sync.
+const firstMonthKey = "milo.chat.first-month";
+
+export function rememberFirstMonth(month: string) {
+  if (!validMonth(month)) {
+    return false;
+  }
+  try {
+    saveSelectedMonth(workspaceId, allocationMode);
+    if (readSelectedMonth(workspaceId) !== allocationMode) {
+      return false;
+    }
+    sessionStorage.setItem(firstMonthKey, month);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function takeFirstMonth() {
+  try {
+    const month = sessionStorage.getItem(firstMonthKey);
+    sessionStorage.removeItem(firstMonthKey);
+    return month && validMonth(month) ? month : null;
+  } catch {
+    return null;
+  }
+}
+
 const url = "/api/ledger/history";
 const summaries = thsMonthSummarySchema.array();
 

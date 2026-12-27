@@ -5,6 +5,7 @@ import { CalendarDays } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AssistantWorkspace } from "./assistant-workspace";
+import { FirstMonthDialog } from "./history-dialog";
 import {
   allocationMode,
   hasThsHoldings,
@@ -12,6 +13,7 @@ import {
   savedMonths,
   savedReviewMonth,
   saveSelectedMonth,
+  validMonth,
   workspaceId,
 } from "./history-ui";
 import { LedgerSetup } from "./ledger-setup";
@@ -56,6 +58,12 @@ function useSavedReview(needed: boolean, initialMode: string | null) {
   } | null>(null);
   const [requested, setRequested] = useState(initialMode !== null);
   const enter = useCallback(() => setRequested(true), []);
+  const enterMonth = useCallback((month: string) => {
+    if (validMonth(month)) {
+      setResult({ month, failed: false });
+      setRequested(true);
+    }
+  }, []);
   const retry = useCallback(() => setResult(null), []);
   useEffect(() => {
     if (!needed || result) {
@@ -81,7 +89,7 @@ function useSavedReview(needed: boolean, initialMode: string | null) {
     void load();
     return () => controller.abort();
   }, [needed, initialMode, result]);
-  return { result, requested, enter, retry };
+  return { result, requested, enter, enterMonth, retry };
 }
 
 function HoldingsChat({
@@ -148,6 +156,15 @@ function HoldingsChat({
             </Button>
           </div>
         )}
+        {review.result?.failed === false &&
+          month === null &&
+          !ledger.pending && (
+            <FirstMonthDialog
+              local={local}
+              needsConnection={ledger.snapshot?.authorized === false}
+              onEnter={review.enterMonth}
+            />
+          )}
         {month !== null && (
           <Button
             className="mt-3 h-12 w-full rounded-xl"

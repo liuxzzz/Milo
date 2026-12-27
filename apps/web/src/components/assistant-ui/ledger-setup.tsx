@@ -12,6 +12,9 @@ import {
 } from "@/components/ui/dialog";
 import type { LedgerConnection } from "./use-ledger";
 
+const csvWarning =
+  "点「替换并同步」会覆盖本机 CSV 持仓。单独同步月报会保留持仓。";
+
 function ledgerPrompt(
   { snapshot, pending, error, reading }: LedgerConnection,
   local: boolean,
@@ -28,14 +31,14 @@ function ledgerPrompt(
   }
   if (snapshot?.source === "csv") {
     return snapshot.authorized
-      ? "同步将替换本机当前的 CSV 持仓。"
-      : "连接同花顺后，需确认替换当前的 CSV 持仓。";
+      ? csvWarning
+      : "连接同花顺后仍可保留 CSV 持仓，单独同步月报。";
   }
   if (snapshot?.authorized) {
     return "同花顺已连接。点「同步持仓」导入当前持仓。";
   }
   return localReview
-    ? "连接同花顺后，点「同步持仓」将持仓只读导入本机。"
+    ? "连接同花顺后，可单独同步持仓或月报。"
     : "授权后，持仓将只读同步到本机。";
 }
 
@@ -62,9 +65,7 @@ export function LedgerSetup({
         {ledgerPrompt(ledger, local, localReview)}
       </p>
       {csv && !readOnly && error.length > 0 && (
-        <p className="text-muted-foreground px-2 pb-4 text-sm">
-          同步将替换本机当前的 CSV 持仓。
-        </p>
+        <p className="text-muted-foreground px-2 pb-4 text-sm">{csvWarning}</p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {children}

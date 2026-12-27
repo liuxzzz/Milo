@@ -34,9 +34,11 @@ import {
   currentMonth,
   type MonthlyQuestion,
   monthlyReports,
+  rememberFirstMonth,
   rememberReviewForReconnect,
   savedMonths,
   syncMonth,
+  takeFirstMonth,
   validMonth,
 } from "./history-ui";
 
@@ -56,14 +58,21 @@ function syncAction(saved: boolean, syncing: boolean) {
   return syncing ? { ...action, label: "正在同步…" } : action;
 }
 
+type WorkspaceLinks = Pick<
+  PickerProps,
+  "hasHoldings" | "onMemory" | "onPeriodic"
+>;
+
 function HistoryPicker({
-  hasHoldings,
   local,
   month,
   onEnter,
-  onMemory,
-  onPeriodic,
-}: PickerProps) {
+  workspace,
+  needsConnection = false,
+}: Pick<PickerProps, "local" | "month" | "onEnter"> & {
+  workspace?: WorkspaceLinks;
+  needsConnection?: boolean;
+}) {
   const id = useId();
   const latest = currentMonth();
   const [selected, setSelected] = useState(
@@ -77,6 +86,7 @@ function HistoryPicker({
   const summary = rows?.find((row) => row.month === selected);
   const valid = validMonth(selected, latest);
   const action = syncAction(Boolean(summary), syncing);
+  const connect = needsConnection || expired;
 
   const load = useCallback(async (notice = "") => {
     pending.current?.abort();
@@ -125,8 +135,15 @@ function HistoryPicker({
   );
   const allocation = useCallback(() => onEnter(allocationMode), [onEnter]);
   const reconnect = useCallback(
-    () => rememberReviewForReconnect(summary?.month),
-    [summary]
+    (event: MouseEvent<HTMLAnchorElement>) => {
+      if (workspace || summary) {
+        rememberReviewForReconnect(summary?.month);
+      } else if (!rememberFirstMonth(selected)) {
+        event.preventDefault();
+        setError("无法保留复盘月份。请允许此网站使用浏览器存储后再连接。");
+      }
+    },
+    [workspace, summary, selected]
   );
   const sync = useCallback(async () => {
     if (!(rows && valid) || syncing) {
@@ -151,7 +168,11 @@ function HistoryPicker({
     }
     if (result.kind === "unauthorized") {
       setExpired(true);
-      setError("请在运行 Milo 的电脑上重新连接同花顺。");
+      setError(
+        local
+          ? "同花顺授权已失效，请重新连接。"
+          : "请在运行 Milo 的电脑上重新连接同花顺，再打开复盘。"
+      );
       return;
     }
     setError(
@@ -159,7 +180,7 @@ function HistoryPicker({
         ? `${result.message}可点「本机提问」查看已保存的月报。`
         : result.message
     );
-  }, [rows, valid, selected, syncing, summary, load, onEnter]);
+  }, [rows, valid, selected, syncing, summary, load, onEnter, local]);
   return (
     <>
       <div>
@@ -213,18 +234,16 @@ function HistoryPicker({
         {!valid && <p>请选择不晚于 {latest} 的月份（北京时间）。</p>}
         {!(rows || error) && <p>正在读取本机记录…</p>}
         {rows !== null && valid && (
-          <p>
-            {summary
-              ? `截至 ${summary.through} · ${summary.accountCount} 个账户 · ${summary.transactionCount} 条流水`
-              : "本机还没有这个月的数据。同步后可直接提问。"}
-          </p>
-        )}
-        {summary !== undefined && valid && (
-          <p>本机保存于 {localCopyTime(summary.importedAt)}</p>
+          <MonthStatus
+            local={local}
+            needsConnection={needsConnection}
+            summary={summary}
+          />
         )}
         {error.length > 0 && <p className="text-destructive">{error}</p>}
       </div>
-      {summary !== undefined &&
+      {workspace !== undefined &&
+        summary !== undefined &&
         valid === true &&
         monthlyReports.map(({ label, detail, question }) => (
           <Button
@@ -249,14 +268,14 @@ function HistoryPicker({
             重新读取
           </Button>
         )}
-        {expired === true && local && (
+        {connect && local && valid && rows !== null && (
           <Button asChild className="h-11" variant="outline">
             <a href="/api/ledger/connect" onClick={reconnect}>
-              重新连接
+              {expired ? "重新连接" : "连接同花顺"}
             </a>
           </Button>
         )}
-        {rows && !expired && (
+        {rows && !connect && (
           <Button
             className="h-11"
             disabled={!valid || syncing}
@@ -281,6 +300,51 @@ function HistoryPicker({
           </Button>
         )}
       </div>
+      {workspace !== undefined && (
+        <ReviewLinks {...workspace} allocation={allocation} syncing={syncing} />
+      )}
+    </>
+  );
+}
+
+function MonthStatus({
+  local,
+  needsConnection,
+  summary,
+}: {
+  local: boolean;
+  needsConnection: boolean;
+  summary: ThsMonthSummary | undefined;
+}) {
+  if (summary) {
+    return (
+      <>
+        <p>{`截至 ${summary.through} · ${summary.accountCount} 个账户 · ${summary.transactionCount} 条流水`}</p>
+        <p>本机保存于 {localCopyTime(summary.importedAt)}</p>
+      </>
+    );
+  }
+  if (needsConnection) {
+    return (
+      <p>
+        {local
+          ? "请先连接同花顺。返回后再确认同步所选月份。"
+          : "请在运行 Milo 的电脑上连接同花顺，再回到首页点「重新读取」。"}
+      </p>
+    );
+  }
+  return <p>本机还没有这个月的数据。同步后可直接提问。</p>;
+}
+
+function ReviewLinks({
+  hasHoldings,
+  onMemory,
+  onPeriodic,
+  allocation,
+  syncing,
+}: WorkspaceLinks & { allocation: () => void; syncing: boolean }) {
+  return (
+    <>
       <div className="border-border grid grid-cols-2 gap-2 border-t pt-3">
         <Button
           className="bg-sheet h-auto min-h-14 flex-wrap gap-x-1.5 gap-y-0.5 whitespace-normal shadow-none"
@@ -348,6 +412,53 @@ function HistoryPicker({
         </ul>
       </details>
     </>
+  );
+}
+
+export function FirstMonthDialog({
+  local,
+  needsConnection,
+  onEnter,
+}: {
+  local: boolean;
+  needsConnection: boolean;
+  onEnter: (month: string) => void;
+}) {
+  const [month, setMonth] = useState<string | null>(null);
+  const toggle = useCallback((open: boolean) => {
+    if (open) {
+      setMonth(takeFirstMonth() ?? currentMonth());
+    } else {
+      setMonth(null);
+    }
+  }, []);
+  return (
+    <Dialog onOpenChange={toggle} open={month !== null}>
+      <DialogTrigger asChild>
+        <Button
+          className="mt-3 h-12 w-full rounded-xl"
+          type="button"
+          variant="outline"
+        >
+          <CalendarDays aria-hidden className="text-success" />
+          单独同步月报
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
+        <DialogTitle>单独同步月报</DialogTitle>
+        <DialogDescription className="leading-6">
+          只读取所选月份的账本记录，不会替换持仓。同步后可在本机查流水和盈亏，无需模型密钥。
+        </DialogDescription>
+        {month !== null && (
+          <HistoryPicker
+            local={local}
+            month={month}
+            needsConnection={needsConnection}
+            onEnter={onEnter}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -423,12 +534,10 @@ export function HistoryDialog({
         </DialogDescription>
         {open === true && (
           <HistoryPicker
-            hasHoldings={hasHoldings}
             local={local}
             month={syncPrompt ?? month}
             onEnter={enter}
-            onMemory={memory}
-            onPeriodic={periodic}
+            workspace={{ hasHoldings, onMemory: memory, onPeriodic: periodic }}
           />
         )}
       </DialogContent>

@@ -19,6 +19,7 @@ import {
   historyLabel,
   monthlyReports,
   readSelectedMonth,
+  rememberFirstMonth,
   rememberReviewForReconnect,
   sameScope,
   savedReviewMonth,
@@ -26,6 +27,7 @@ import {
   shouldImportOnOpen,
   startMonthlyReport,
   syncRequest,
+  takeFirstMonth,
   validMonth,
   visibleTurn,
   workspaceId,
@@ -205,6 +207,20 @@ test("a tab restores its review after refresh or OAuth without saving a model or
   assert.equal(entries.size, 0);
   saveSelectedMonth(workspaceId, "holdings");
   assert.equal(readSelectedMonth(workspaceId), null);
+  assert.equal(rememberFirstMonth("9999-12"), false);
+  assert.equal(rememberFirstMonth(allocationMode), false);
+  assert.equal(readSelectedMonth(workspaceId), null);
+  assert.equal(rememberFirstMonth("2025-01"), true);
+  const modeOnReturn = readSelectedMonth(workspaceId);
+  assert.equal(modeOnReturn, allocationMode);
+  assert.equal(
+    shouldImportOnOpen(modeOnReturn, noHoldings, "connected"),
+    false
+  );
+  assert.equal(savedReviewMonth(modeOnReturn, []), null);
+  assert.equal(takeFirstMonth(), "2025-01");
+  assert.equal(takeFirstMonth(), null);
+  saveSelectedMonth(workspaceId, null);
   rememberReviewForReconnect(undefined);
   assert.equal(readSelectedMonth(workspaceId), allocationMode);
   rememberReviewForReconnect("2025-01");
@@ -214,6 +230,35 @@ test("a tab restores its review after refresh or OAuth without saving a model or
     assert.equal(mode, "2025-01");
     assert.equal(shouldImportOnOpen(mode, noHoldings, "connected"), false);
   }
+});
+
+test("first month reconnect cannot start without tab storage or restore an invalid suggestion", (t) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  t.after(() => {
+    if (prior) {
+      Object.defineProperty(globalThis, "sessionStorage", prior);
+    } else {
+      Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+  });
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get() {
+      throw new Error("storage unavailable");
+    },
+  });
+  assert.equal(rememberFirstMonth("2025-01"), false);
+  assert.equal(takeFirstMonth(), null);
+  const removed: string[] = [];
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: () => "9999-12",
+      removeItem: (key: string) => removed.push(key),
+    },
+  });
+  assert.equal(takeFirstMonth(), null);
+  assert.equal(removed.length, 1);
 });
 
 test("local entry skips imports even after authorization, and CSV always requires confirmation", () => {
