@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import {
+  type ChatResponse,
+  chatRequestSchema,
+  chatResponseSchema,
+  type StoredThsMonth,
+  type ThsHistoryAccount,
+  thsMonthSchema,
+} from "@milo/contracts";
+import { localReview } from "./local-review.js";
+
+const never = () => assert.fail("unexpected dependency");
+const day = (n: number) => `2026-03-${String(n).padStart(2, "0")}`;
+const symbol = "000012";
+const name = "示例股份";
+const buy = {
+  date: day(1),
+  symbol,
+  name,
+  operation: "买入",
+  quantity: "100",
+  price: "10",
+  amount: "1000",
+  fee: "1",
+  cost: "896202",
+  note: "仅单笔可见",
+};
+const stock: ThsHistoryAccount = {
+  externalId: "private-id",
+  name: "private-account",
+  kind: "stock",
+  sourceAsOf: null,
+  currency: "CNY",
+  cash: null,
+  daily: [],
+  profit: "98",
+  transactions: Array.from({ length: 8 }, (_, i) => ({
+    ...buy,
+    date: day(i + 1),
+  })),
+  cleared: [],
+};
+const fund: ThsHistoryAccount = {
+  ...stock,
+  externalId: "other-id",
+  kind: "fund",
+  currency: null,
+  cleared: null,
+  transactions: [
+    {
+      ...buy,
+      name: "演示基金",
+      symbol: "000022",
+      operation: "申购",
+      date: day(9),
+      price: null,
+      fee: null,
+      quantity: null,
+    },
+  ],
+};
+function month(...accounts: ThsHistoryAccount[]): StoredThsMonth {
+  return {
+    ...thsMonthSchema.parse({ month: "2026-03", through: day(20), accounts }),
+    revision: randomUUID(),
+    importedAt: "2026-03-20T00:00:00.000Z",
+  };
+}
+const data = month(stock, fund);
+const closed = month({
+  ...stock,
+  transactions: [
+    buy,
+    { ...buy, operation: "卖出", price: "11", amount: "1100", date: day(8) },
+  ],
+  cleared: [
+    {
+      name,
+      symbol,
+      openDate: day(1),
+      closeDate: day(8),
+      profit: "98",
+      fee: "2",
+      buyPrice: "10",
+      sellPrice: "11",
+      cycleCount: 1,
+    },
+  ],
+});
+async function ask(q: string, prior?: ChatResponse, current = data) {
+  const result = chatResponseSchema.parse(
+    await localReview(
+      chatRequestSchema.parse({
+        local: true,
+        historyMonth: current.month,
+        review: prior?.review,
+        messages: [{ role: "user", content: q }],
+      }),
+      {
+        history: () => Promise.resolve(current),
+        journal: never,
+        snapshots: never,
+        plan: never,
+      },
+      new AbortController().signal,
+      day(20)
+    )
+  );
+  return result;
+}
+function chart(reply: ChatResponse) {
+  assert.ok(reply.timeline, reply.text);
+  return reply.timeline;
+}
+const hidden = /private-|896202|仅单笔可见|other-id/u;
+
+test("month timeline retains source numbers, null fund fields and account filters across detail, return and paging", async () => {
+  const all = await ask("交易时间线");
+  const t = chart(all);
+  assert.equal(t.kind, "month");
+  assert.equal(t.count, 9);
+  const [start] = t.items;
+  assert.ok(start);
+  assert.deepEqual(
+    [
+      start.ref,
+      start.book,
+      start.currency,
+      start.fee,
+      start.price,
+      start.quantity,
+    ],
+    ["#2-1", "fund", null, null, null, null]
+  );
+  assert.doesNotMatch(JSON.stringify(t), hidden);
+  assert.deepEqual(chart(await ask("交易时间轴")), t);
+  assert.deepEqual(chart(await ask("打开交易时间线")), t);
+  const first = await ask("只看第一个账户的示例股份", all);
+  assert.equal(chart(first).count, 8);
+  assert.equal(chart(first).items[0]?.ref, "#1-8");
+  assert.ok((await ask("上一页", first)).text.includes("第一页"));
+  const second = await ask("下一页", first);
+  assert.deepEqual(
+    chart(second).items.map((r) => r.ref),
+    ["#1-2", "#1-1"]
+  );
+  assert.ok((await ask("下一页", second)).text.includes("最后一页"));
+  const detail = await ask("#1-2 的费用和备注", second);
+  assert.ok(detail.text.includes("仅单笔可见"));
+  assert.deepEqual(chart(detail), { ...chart(second), selected: "#1-2" });
+  const next = await ask("#1-1", detail);
+  assert.deepEqual(chart(await ask("本页第2笔", detail)), chart(next));
+  assert.equal(chart(next).selected, "#1-1");
+  const back = await ask("返回时间线", next);
+  assert.deepEqual(chart(back), chart(second));
+  assert.deepEqual(chart(await ask("上一页", back)), chart(first));
+  assert.equal((await ask("#1-8", second)).timeline, undefined);
+  const stale = await ask("返回时间线", next, month(stock, fund));
+  assert.ok(stale.text.includes("已更新") && !stale.timeline && !stale.review);
+});
+test("sensitive source labels and same-day duplicates never introduce inferred stages or hidden text", async () => {
+  const unsafe = {
+    ...buy,
+    name: "private-account",
+    symbol: "private-id",
+    operation: "买入\n`",
+  };
+  const reply = await ask(
+    "交易时间线",
+    undefined,
+    month({ ...stock, transactions: [unsafe, unsafe] })
+  );
+  const t = chart(reply);
+  assert.equal(t.items.length, 2);
+  assert.doesNotMatch(reply.text, hidden);
+  assert.doesNotMatch(JSON.stringify(t), hidden);
+  for (const row of t.items) {
+    assert.ok(row.label.includes("已隐藏"));
+    assert.equal(row.phase, undefined);
+    assert.equal(row.operation, "买入");
+  }
+});
+test("period and comparison timelines preserve sides, original selections and offsets on a round trip", async () => {
+  const period = await ask("2026年3月1日到3月8日的交易时间线");
+  assert.equal(chart(period).kind, "window");
+  assert.ok(chart(period).items.every((r) => r.side === "period"));
+  const second = await ask("下一页", period);
+  assert.deepEqual(
+    chart(second).items.map((r) => r.ref),
+    ["L7", "L8"]
+  );
+  const selected = await ask("L8 的备注", second);
+  assert.ok(selected.text.includes("仅单笔可见"));
+  assert.equal(chart(selected).selected, "L8");
+  const back = await ask("返回时间线", selected);
+  assert.deepEqual(chart(back), chart(second));
+  assert.deepEqual(chart(await ask("上一页", back)), chart(period));
+  const both = await ask("2026年3月1日和2026年3月8日的交易时间轴");
+  assert.deepEqual(
+    chart(both).items.map((r) => [r.ref, r.date, r.side]),
+    [
+      ["L1", day(8), "later"],
+      ["L2", day(1), "earlier"],
+    ]
+  );
+  const single = await ask("L2", both);
+  assert.equal(chart(single).selected, "L2");
+  assert.deepEqual(chart(await ask("返回交易时间线", single)), chart(both));
+});
+test("cycle questions, C, D and L selections lead to the same verified holding interval", async () => {
+  const query = (q: string, prior?: ChatResponse) => ask(q, prior, closed);
+  const first = await query("最近一次清仓的交易时间线");
+  const t = chart(first);
+  assert.equal(t.kind, "cycle");
+  assert.deepEqual(
+    t.items.map((r) => [r.phase, r.before, r.after, r.realized]),
+    [
+      ["建仓", "0", "100", undefined],
+      ["清仓", "100", "0", "98.00"],
+    ]
+  );
+  const list = await query("清仓记录");
+  const sales = await query("2026年3月8日的卖出流水");
+  const exits = await query("2026年3月8日的清仓记录");
+  const variants = await Promise.all([
+    query("从建仓到清仓的交易时间线"),
+    query("C1-1 的时间线", list),
+    query("D1 的交易时间线", exits),
+    query("L1 的时间线", sales),
+  ]);
+  for (const item of variants) {
+    assert.deepEqual(chart(item).items, t.items);
+  }
+  const selected = await query("T2 的费用", first);
+  assert.equal(chart(selected).selected, "T2");
+  assert.equal(chart(await query("T1时间线", selected)).selected, "T1");
+  assert.deepEqual(chart(await query("交易时间线", selected)), t);
+});
+test("a timeline must match one local report, its source page, its type and date bounds", async () => {
+  const all = await ask("交易时间线");
+  const t = chart(all);
+  const [first, ...rest] = t.items;
+  assert.ok(first);
+  for (const invalid of [
+    { ...all, review: undefined },
+    { ...all, draftId: randomUUID() },
+    ...[
+      { selected: "#1-1" },
+      { count: 1 },
+      { offset: 6 },
+      { items: [...rest, first] },
+      { items: [{ ...first, date: "2026-04-01" }, ...rest] },
+      { items: [{ ...first, account: 1 }, ...rest] },
+      { items: [{ ...first, note: "unexpected" }, ...rest] },
+      { items: [{ ...first, realized: "0.00" }, ...rest] },
+    ].map((change) => ({ ...all, timeline: { ...t, ...change } })),
+  ]) {
+    assert.equal(chatResponseSchema.safeParse(invalid).success, false);
+  }
+});
+
+test("old page offsets outside the current page boundaries prompt a fresh query", async () => {
+  const pages = await Promise.all([
+    ask("交易时间线"),
+    ask("2026年3月1日到3月8日的交易时间线"),
+  ]);
+  const replies = await Promise.all(
+    pages.map((page) => {
+      const s = page.review;
+      assert.ok(s?.kind === "ths");
+      const review = s.windowRows
+        ? { ...s, windowRows: { ...s.windowRows, offset: 1 } }
+        : { ...s, offset: 1 };
+      return ask("返回流水时间线", { ...page, review });
+    })
+  );
+  for (const reply of replies) {
+    assert.ok(
+      reply.text.includes("页码无效") && !reply.timeline && !reply.review,
+      reply.text
+    );
+  }
+});
+
+test("resuming a stale selection cannot put a detail on the wrong page or bind a replay to a different revision", async () => {
+  const list = await ask("交易时间线");
+  const detail = await ask("#2-1", list);
+  assert.ok(detail.review?.kind === "ths");
+  const legacy = {
+    ...detail,
+    review: { ...detail.review, offset: 0, timelineOrigin: undefined },
+  };
+  assert.equal(chart(await ask("返回时间线", legacy)).selected, undefined);
+  const window = await ask("2026年3月1日到3月8日的交易时间线");
+  const w = window.review;
+  assert.ok(w?.kind === "ths" && w.windowRows);
+  const changed = {
+    ...window,
+    review: { ...w, windowRows: { ...w.windowRows, choices: [1] } },
+  };
+  const reply = await ask("L1", changed);
+  assert.ok(reply.text.includes("不符") && !reply.timeline && !reply.review);
+  const cycle = await ask("最近一次清仓的交易时间线", undefined, closed);
+  assert.ok(cycle.review?.kind === "ths");
+  for (const patch of [
+    { account: 2 },
+    { revision: randomUUID() },
+    { entry: 1 },
+  ]) {
+    assert.equal(
+      chatResponseSchema.safeParse({
+        ...cycle,
+        review: { ...cycle.review, ...patch },
+      }).success,
+      false
+    );
+  }
+});

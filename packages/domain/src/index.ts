@@ -53,6 +53,7 @@ export {
   type ContributionLine,
   contributionRanking,
 } from "./ths-attribution.js";
+export { compareThsPeriods } from "./ths-comparison.js";
 export { replayThsCycle, thsTradeSide, traceThsQuantity } from "./ths-cycle.js";
 export { attributeThsPeriod } from "./ths-period.js";
 export { analyzeThsPosition, readThsPosition } from "./ths-position.js";

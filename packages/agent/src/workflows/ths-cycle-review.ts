@@ -5,6 +5,7 @@ import type {
 } from "@milo/contracts";
 import { timelinePageSize } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
+import { reviewThsComparison } from "./ths-comparison-review.js";
 import {
   type ClosingTarget,
   collectCycle,
@@ -31,6 +32,7 @@ import {
   timelineQuestion,
 } from "./ths-timeline.js";
 
+import { reviewWindowRows } from "./ths-window-review.js";
 
 export type { ReadThsRange } from "./ths-cycle-evidence.js";
 
@@ -296,6 +298,20 @@ export async function reviewThsHistory(
     return ordinary();
   }
   const turn = { data, prior, readRange, signal, today };
+  const windowAnswer = await reviewWindowRows(
+    { ...turn, positionSnapshots },
+    q
+  );
+  if (windowAnswer) {
+    return windowAnswer;
+  }
+  const comparison = await reviewThsComparison(
+    { ...turn, positionSnapshots },
+    q
+  );
+  if (comparison) {
+    return comparison;
+  }
   if (
     prior?.cycle &&
     (nextPage.test(q) ||
