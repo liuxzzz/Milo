@@ -24,6 +24,13 @@ const follow =
 const shortQuestion =
   /^(?:卖出(?:后|的)?)?(?:实际|到底)?(?:我?[赚亏]|盈利|亏损|净赚|是赚是亏|已实现盈亏|已实现收益|净盈亏|盈亏|收益|利润|净额|(?:费用|手续费)(?:和|及)?(?:分摊)?成本|分摊成本|成本|余量|还剩|剩余)(?:了|是)?(?:多少(?:钱|元|股)?|几股)?[呢吗？?。！!]*$/u;
 
+export function tradePosition(text: string) {
+  if (ordinal.test(text)) {
+    return text.includes("列表") || text.includes("本页") ? "page" : "date";
+  }
+  return recent.test(text) ? "date" : undefined;
+}
+
 // Only a selected trade or replay step owns an implicit single-fill question.
 // Never strip a new date, account, symbol or tag to make it fit the old row.
 export function tradeFollowUp(q: string, prior?: Scope) {
@@ -206,7 +213,7 @@ function choose(rows: Match[], text: string, prior?: Scope) {
   }
   if (nth) {
     const index = numberOf(nth) - 1;
-    if (text.includes("列表") || text.includes("本页")) {
+    if (tradePosition(text) === "page") {
       const choice = prior?.choices?.[index];
       if (!choice) {
         return noAnchor;
@@ -243,10 +250,11 @@ export function resolveTradeDetail(
   prior: Scope | undefined,
   selection: Selection
 ): ChatResponse | undefined {
+  const position = tradePosition(text);
   if (
     !(
       single.test(text) ||
-      recent.test(text) ||
+      position ||
       (prior?.entry && (follow.test(text) || shortQuestion.test(text)))
     )
   ) {
@@ -290,7 +298,7 @@ export function resolveTradeDetail(
     data,
     scope,
     filters[0],
-    traded.test(text) && (ordinal.test(text) || recent.test(text))
+    traded.test(text) && Boolean(position)
   );
   const selected = choose(rows, text, prior);
   if (Array.isArray(selected)) {

@@ -17,7 +17,11 @@ import {
   stripContributionWords,
 } from "./ths-contribution.js";
 import { backToTimeline, previousPage, timelineItem } from "./ths-timeline.js";
-import { resolveTradeDetail, textField } from "./ths-trade-detail.js";
+import {
+  resolveTradeDetail,
+  textField,
+  tradePosition,
+} from "./ths-trade-detail.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type View = Scope["view"];
@@ -31,7 +35,6 @@ interface Line {
   render: () => string;
 }
 
-const pageReference = /#|(?:本页|列表)第/u;
 const titles = {
   summary: "账户盈亏",
   trades: "交易流水",
@@ -44,6 +47,7 @@ const guide =
 export const nextPage =
   /^(?:请|继续|再看)?(?:下一页|下页|继续翻页)[呢吧。？！!?]*$/u;
 const allAccounts = /全部账户|所有账户|各账户|每个账户|所有账号|全部账号/u;
+const acrossAccounts = /(?:全部|所有)账[户号]/u;
 const allSymbols = /全部标的|所有标的|所有证券|全部证券|全部流水/u;
 const follows = /呢|刚才|只看|再看|继续|这只|那只|它|这个账户|那个账户|该账户/u;
 const accountReference = /这个账户|那个账户|该账户/u;
@@ -328,9 +332,12 @@ function resolveFilters(
   const requestedType = contribution
     ? assetType(text.replace(accountKind, " "))
     : undefined;
+  // A fee or trade keyword in “第一笔的手续费” describes the row,
+  // even though it would otherwise start a fresh monthly view.
   const inherit =
     !text.includes("#") &&
     (mode === "closing" ||
+      (mode === "month" && prior?.view === "trades" && tradePosition(text)) ||
       inheritsPeriod(text, mode === "period" ? prior : undefined));
   const previous = inherit && !allAccounts.test(text) ? prior : undefined;
   const account =
@@ -532,7 +539,11 @@ function chooseScope(
   if (issue) {
     return issue;
   }
-  const detail = resolveTradeDetail(data, text, prior, {
+  const detailText =
+    !account && tradePosition(text) === "date"
+      ? text.replace(acrossAccounts, " ")
+      : text;
+  const detail = resolveTradeDetail(data, detailText, prior, {
     account,
     symbol,
     asset,
@@ -788,6 +799,11 @@ function listScope(prior: Scope): Scope {
     : { ...prior, entry: undefined, saleSnapshotAt: undefined };
 }
 
+function questionScope(question: string, prior?: Scope) {
+  const onPage = question.includes("#") || tradePosition(question) === "page";
+  return prior && onPage ? listScope(prior) : prior;
+}
+
 function withMonthlyDetail(
   data: StoredThsMonth,
   answer: ChatResponse,
@@ -891,12 +907,7 @@ export function reviewThsMonth(
             (prior.offset ?? 0) +
             (prior.view === "contribution" ? 1 : pageSize),
         }
-      : chooseScope(
-          data,
-          question,
-          prior && pageReference.test(question) ? listScope(prior) : prior,
-          today
-        );
+      : chooseScope(data, question, questionScope(question, prior), today);
   if (typeof selected === "string") {
     return { text: `${selected}\n\n${source}`, review: prior };
   }

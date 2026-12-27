@@ -161,6 +161,26 @@ test("account, instrument and asset filters constrain lists and individual match
   assert.ok(purchase.text.includes("费用 未提供"));
 });
 
+test("a new trade ranking can explicitly reset the account filter but cannot ignore conflicts", () => {
+  const selected = ask("账户1的海岸科技交易流水");
+  for (const q of ["全部账户最近一笔的手续费", "所有账户的第一笔备注"]) {
+    const detail = ask(q, selected);
+    assert.equal(scope(detail).account, 2);
+    assert.equal(scope(detail).entry, 1);
+    assert.ok(detail.text.includes("费用 未提供"));
+  }
+  for (const q of [
+    "基金账户1的第一笔的手续费",
+    "全部账户和账户1的第一笔备注",
+    "每个账户的第一笔手续费",
+    "未知证券的第一笔手续费",
+    "股票基金第一笔的备注",
+    "第一笔和第二笔的手续费",
+  ]) {
+    expectNoDetail(ask(q, selected));
+  }
+});
+
 test("a later revision invalidates prior choices and a fresh question resets the selected trade", () => {
   const list = ask("交易流水");
   const sale = ask("#1-2", list);
@@ -171,6 +191,7 @@ test("a later revision invalidates prior choices and a fresh question resets the
   };
   for (const stale of [
     ask("#1-2", list, replacement),
+    ask("本页的第一笔手续费", sale, replacement),
     ask("那笔费用多少", sale, replacement),
   ]) {
     assert.ok(stale.text.includes("已更新"));

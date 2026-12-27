@@ -160,6 +160,27 @@ test("month timeline retains source numbers, null fund fields and account filter
   const stale = await ask("返回时间线", next, month(stock, fund));
   assert.ok(stale.text.includes("已更新") && !stale.timeline && !stale.review);
 });
+test("a page ordinal after a detail still addresses the displayed page", async () => {
+  const page = await ask("下一页", await ask("交易时间线"));
+  const detail = await ask("列表第二笔", page);
+  assert.equal(chart(detail).selected, "#1-2");
+  const questions = [
+    "本页的第一笔的手续费和备注",
+    "列表的第一笔",
+    "本页 第 1 笔 的 手续费",
+  ];
+  const results = await Promise.all(questions.map((q) => ask(q, detail)));
+  for (const result of results) {
+    assert.deepEqual(chart(result), { ...chart(page), selected: "#1-3" });
+  }
+  assert.deepEqual(chart(await ask("返回时间线", results[0])), chart(page));
+  assert.deepEqual(chart(await ask("该笔的手续费", detail)), chart(detail));
+  const invalid = ["#1-4", "本页第4笔", "本页第一笔基金的手续费"];
+  for (const answer of await Promise.all(invalid.map((q) => ask(q, detail)))) {
+    assert.equal(answer.timeline, undefined);
+    assert.doesNotMatch(answer.text, hidden);
+  }
+});
 test("sensitive source labels and same-day duplicates never introduce inferred stages or hidden text", async () => {
   const unsafe = {
     ...buy,
