@@ -26,6 +26,7 @@ import {
   allocationWidth,
   latestAllocation,
 } from "./allocation-ui";
+import { allFilings, holdingFilingQuestion } from "./holding-filings-ui";
 
 type Ask = AllocationAction["ask"];
 type Item = AllocationChart["items"][number];
@@ -200,6 +201,8 @@ function Holding({
   ask: Ask | undefined;
 }) {
   const selected = chart.selected === item.rank;
+  const filings = holdingFilingQuestion(item.rank);
+  const openFilings = useCallback(() => ask?.(filings), [ask, filings]);
   const width = allocationWidth(chart, item);
   const select = useCallback(
     () => ask?.(selected ? "返回分布" : `H${item.rank}`),
@@ -279,6 +282,16 @@ function Holding({
       ) : (
         <div className={style}>{content}</div>
       )}
+      {selected === true && ask !== undefined && (
+        <Button
+          className="mb-2 h-11 w-full"
+          onClick={openFilings}
+          type="button"
+          variant="secondary"
+        >
+          {filings}
+        </Button>
+      )}
     </li>
   );
 }
@@ -310,6 +323,7 @@ function AllocationFigure({
         card.scrollIntoView({ block: "start", behavior: "instant" });
         card
           .querySelector('[aria-expanded="true"]')
+          ?.closest("li")
           ?.scrollIntoView({ block: "nearest", behavior: "instant" });
       }
     });
@@ -336,18 +350,30 @@ function AllocationFigure({
           </p>
         </div>
         {ask !== undefined && (
-          <Button
-            aria-label={latestAllocation}
-            className="text-success h-11 px-1 text-[13px]"
-            onClick={run}
-            type="button"
-            value={latestAllocation}
-            variant="link"
-          >
-            <span>
-              查看最新<span className="hidden sm:inline">持仓分布</span>
-            </span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              className="h-11 px-2 text-[13px]"
+              onClick={run}
+              title="查看全部持仓公司的财报"
+              type="button"
+              value={allFilings}
+              variant="secondary"
+            >
+              {allFilings}
+            </Button>
+            <Button
+              aria-label={latestAllocation}
+              className="text-success h-11 px-1 text-[13px]"
+              onClick={run}
+              type="button"
+              value={latestAllocation}
+              variant="link"
+            >
+              <span>
+                查看最新<span className="hidden sm:inline">持仓分布</span>
+              </span>
+            </Button>
+          </div>
         )}
       </figcaption>
       {ask !== undefined && (

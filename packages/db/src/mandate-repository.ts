@@ -39,7 +39,11 @@ import {
   readIssuerThesisIdForPublication,
   saveIssuerThesis,
 } from "./issuer-thesis.js";
-import { findingSelection, publishedFinding } from "./published-finding.js";
+import {
+  findingSelection,
+  publicationOrder,
+  publishedFinding,
+} from "./published-finding.js";
 import {
   filingDecisions,
   issuerThesisRevisions,
@@ -94,10 +98,7 @@ async function readMandates(
       },
       findings: {
         ...findingSelection,
-        orderBy: [
-          desc(mandateFindings.filedOn),
-          desc(mandateFindings.accession),
-        ],
+        orderBy: publicationOrder,
         limit: 10,
       },
     },

@@ -115,6 +115,7 @@ export {
 } from "./chat-research.js";
 
 export * from "./conversations.js";
+export { readHoldingFilings } from "./holding-filings.js";
 export {
   createThsHistoryRepository,
   ThsHistoryConflict,

@@ -14,6 +14,7 @@ import {
   createLedgerRepository,
   createMandateRepository,
   createThsHistoryRepository,
+  readHoldingFilings,
   tradeRepository,
 } from "@milo/db";
 import { replyToMandateCommand } from "./chat-mandate-reply.js";
@@ -72,6 +73,12 @@ const main = async () => {
             return localReview(
               request,
               {
+                filings: {
+                  secConfigured: enabledMandateSources(
+                    config.filingReview.userAgent
+                  ).includes("sec"),
+                  read: (query) => readHoldingFilings(database.db, query),
+                },
                 history: (month) =>
                   createThsHistoryRepository(database.db).read("local", month),
                 historyRange: (first, last) =>

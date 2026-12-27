@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { allocationScopeSchema } from "./allocation.js";
+import { holdingFilingsScopeSchema } from "./holding-filings.js";
 import { csvMaxBytes, LedgerCsvError, parseCsvRows } from "./ledger-csv.js";
 import { calendarScopeSchema } from "./review-calendars.js";
 import { positionPageSize } from "./review-position-chart.js";
@@ -246,6 +247,7 @@ const windowRowsSchema = z
 // This context is stored on the local turn. Re-read the source at every step.
 export const reviewScopeSchema = z.discriminatedUnion("kind", [
   allocationScopeSchema,
+  holdingFilingsScopeSchema,
   z
     .strictObject({
       kind: z.literal("ths"),

@@ -6,6 +6,11 @@ import {
 } from "./allocation.js";
 import { chatFilingSchema, chatResponseSchema } from "./chat.js";
 import {
+  belongsToHoldingFilings,
+  holdingFilingsSchema,
+  localAllocationScope,
+} from "./holding-filings.js";
+import {
   belongsToCalendar,
   reviewCalendarsSchema,
 } from "./review-calendars.js";
@@ -33,6 +38,7 @@ export const conversationTurnSchema = z
     timeline: reviewTimelineSchema.optional(),
     positionChart: reviewPositionChartSchema.optional(),
     allocationChart: allocationChartSchema.optional(),
+    holdingFilings: holdingFilingsSchema.optional(),
     answer: chatResponseSchema.shape.text.nullable(),
     filing: chatFilingSchema.optional(),
     announcement: z.literal(true).optional(),
@@ -65,6 +71,7 @@ export const conversationTurnSchema = z
           !t.confirmingDraftId
       )
   )
+  .refine(belongsToHoldingFilings)
   .refine(belongsToPositionChart)
   .refine(belongsToTimeline)
   .refine(belongsToAllocation)
@@ -72,10 +79,7 @@ export const conversationTurnSchema = z
   .refine(belongsToCalendar)
   .refine((t) => !(t.calendars || t.curves) || Boolean(t.local && t.answer))
   .refine(allocationMode)
-  .refine(
-    ({ allocation, review }) =>
-      !review || Boolean(allocation) === (review.kind === "allocation")
-  )
+  .refine(localAllocationScope)
   .refine(({ historyMonth, local, review }) =>
     historyMonth
       ? local &&

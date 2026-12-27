@@ -76,6 +76,13 @@ export {
   setFilingReadSchema,
 } from "./filing-inbox.js";
 export {
+  type HoldingFilingQuery,
+  type HoldingFilingRecords,
+  type HoldingFilings,
+  holdingFilingPageSize,
+  holdingFilingsSchema,
+} from "./holding-filings.js";
+export {
   type InvestmentPreferences,
   type InvestmentProfileSnapshot,
   investmentPreferencesSchema,

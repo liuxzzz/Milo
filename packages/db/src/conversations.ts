@@ -210,7 +210,9 @@ export function beginConversationReply(
     if (busy(row)) {
       throw new ConversationError(409, "这段对话还有一条回答正在生成。");
     }
-    const turns = (await recent(tx, id, undefined, 48))
+    // A retry already has a pending row. Keep the same 48 preceding turns as
+    // the first attempt, including a local scope at the edge of that window.
+    const turns = (await recent(tx, id, undefined, previous ? 49 : 48))
       .reverse()
       .map((m) => m.turn);
     const last = turns.at(-1);
@@ -253,6 +255,8 @@ function answeredTurn(turn: ConversationTurn, reply: ChatResponse) {
     reply.calendars ||
     reply.curves ||
     reply.allocationChart ||
+    reply.holdingFilings ||
+    reply.review?.kind === "holding-filings" ||
     reply.review?.kind === "ths" ||
     reply.review?.kind === "allocation";
   const completed = conversationTurnSchema.safeParse({

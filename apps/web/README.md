@@ -10,6 +10,14 @@
 
 [持仓分布组件](src/components/assistant-ui/review-allocation.tsx)使用当轮的 `allocationChart` 回放。最新一轮可以切换账户、币种、翻页和按 H 编号查看持仓。旧图只读。未知币种组的 `byAccount` 记录各账户的持仓条数，按原序展示各行，不合并同码记录。详见[持仓分布验收](../../docs/DEVELOPMENT.zh-CN.md#持仓分布验收--2026-12-27)。
 
+在分布图点击「持仓财报」或输入同名问题，按 `F1` 等编号选公司。选中持仓 `H1` 后也可点「H1 的财报」，再用「返回分布」回到原图。仅自动匹配同花顺股票持仓中的中芯国际、台积电、英伟达和苹果，跳过基金、CSV 持仓和无法确认公司的记录。
+
+[持仓财报卡片](src/components/assistant-ui/review-holding-filings.tsx)按当轮 `holdingFilings` 回放，`review.kind` 为 `holding-filings`。仅持仓分布模式的最新回答可继续提问，旧回答只读。`detail` 每页最多 3 项委托，每项默认显示本机最新披露。点「查看历史披露」或按本页编号问「第2项委托的历史披露」，切换到 `archive`，每页最多 3 份。展开「核对结果与原文」可查当时的问题、持有理由、原文与本人对这份披露的最新判断。
+
+同一委托的披露按披露日期降序，同日按收录时间降序，缺收录时间的排在当天末尾，仍相同则按披露编号降序。委托列表取这个顺序的第一份。`review.pageIds` 保存原页委托 ID，`review.archive` 单独记录历史翻页位置。「返回委托列表」回到原页。旧会话缺少委托 ID 或委托列表已变化时，请先问「刷新财报」。历史翻页遇到披露更新时，问「刷新历史披露」回到该委托的历史首页。两种刷新都只读本机记录，不触发联网检查。
+
+点「新建委托」会打开[委托表单](src/components/assistant-ui/holding-mandate-dialog.tsx)，确认公司、问题和频率后点「保存委托」才会提交到 `POST /api/mandates`。
+
 [个人记忆](src/components/assistant-ui/memory-dialog.tsx)可从首次设置页或「本机复盘」打开。聊天里可逐次输入「记住我的投资期限是5年」「M1 改成关注毛利率」「忘记第1条原则」或「清空个人记忆」。命中本机规则时只打开弹窗，明确的单项操作会预填，点「确认保存」或「确认删除」才写入。识别到的指令不写入对话或发给 DeepSeek。规则无法覆盖所有输入，持仓问答中未识别的内容可能发给 DeepSeek，敏感内容请直接用弹窗填写。
 
 [个人记忆请求](src/components/assistant-ui/personal-memory-api.ts)通过 `GET` 和 `PUT /api/investment-profile` 读写本机投资期限和原则，原则按非空行从 `M1` 编号。写入携带 `expectedRevision`，冲突后「载入最新版」会替换草稿。清空时提交 `profile: null`，仍返回新版本，已有委托、持有理由、判断、对话和备份保留。

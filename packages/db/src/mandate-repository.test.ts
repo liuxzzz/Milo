@@ -15,7 +15,7 @@ import {
   type StoredFilingEvidence,
   storedFilingEvidenceSchema,
 } from "@milo/contracts";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { changeChatMandate } from "./chat-mandate.js";
 import {
   createDatabase,
@@ -669,7 +669,7 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
         }
       );
       const raw = await database.db.query.mandateFindings.findFirst({
-        where: (finding, { and }) =>
+        where: (finding) =>
           and(
             eq(finding.mandateId, ownerId),
             eq(finding.accession, after.accession)
@@ -1292,6 +1292,35 @@ test("filing inbox pages all mandates by collection time and persists owner read
   assert.equal(latest[0]?.mandateId, otherId);
   assert.equal(latest[0]?.filing.filedOn, "2026-01-01");
   assert.equal(latest[1]?.filing.filedOn, "2026-02-01");
+
+  // The mandate uses publication date first. Among the February filings,
+  // the newest collection beats larger IDs and legacy unknown timestamps.
+  await db
+    .update(mandateFindings)
+    .set({ collectedAt: new Date("2026-11-21T12:34:56.789Z") })
+    .where(
+      and(
+        eq(mandateFindings.mandateId, id),
+        eq(mandateFindings.accession, filing(2).accession)
+      )
+    );
+  await db
+    .update(mandateFindings)
+    .set({ collectedAt: new Date("2026-11-22T12:34:56.789Z") })
+    .where(
+      and(
+        eq(mandateFindings.mandateId, id),
+        eq(mandateFindings.accession, shared.accession)
+      )
+    );
+  const current = (await repo.list()).find((row) => row.id === id);
+  assert.deepEqual(
+    current?.findings.map((row) => row.accession),
+    [2, 12, 10, 8, 6, 4, 106, 104, 102, 1].map((n) => filing(n).accession)
+  );
+  const [firstByCollection] = await readAll("all");
+  assert.equal(firstByCollection?.filing.accession, shared.accession);
+  assert.equal(firstByCollection?.mandateId, id);
 });
 
 test("retrying a failed check changes only its backoff and honors the current lease and schedule", {

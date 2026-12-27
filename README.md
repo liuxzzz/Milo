@@ -32,6 +32,14 @@ Open **本机复盘** and choose **查看持仓分布** to view the latest holdi
 
 Milo divides each position’s market value by the total value of securities in that currency across the selected accounts. Cash is excluded. The chart reports the largest weight and the combined weight of up to three leading positions. If the ledger omits holding currencies, Milo shows a count of records by account and leaves their market weights unspecified.
 
+In the allocation chart, select **持仓财报** or type the same phrase to see all matched companies. Choose a company such as `F1`, or select a position such as `H1` and click **H1 的财报**. Milo matches current Tonghuashun stock holdings in SMIC, TSMC, NVIDIA and Apple. It skips funds, CSV holdings and ambiguous matches.
+
+Each company lists up to three mandates per page, with the latest local filing for each. Select **查看历史披露** or ask **第2项委托的历史披露** using a mandate number on the current page. History shows three filings per page, newest filing date first. For the same date, the most recently collected filing appears first. Select **返回委托列表** to return to the original page.
+
+In the history, expand **核对结果与原文** to see the question and rationale at the time of review, the source and your latest assessment of that filing. **刷新历史披露** returns to the first page of the mandate’s history. Both refresh options, **刷新历史披露** and **刷新财报**, read local records without fetching new filings.
+
+To start tracking, select **新建委托**, confirm the company, question and frequency, then click **保存委托**. Scheduled SEC checks require `SEC_USER_AGENT` on the host.
+
 Open **个人记忆** during setup or under **本机复盘** in chat. Set your investment horizon and add principles one at a time. You can also type a single command such as **记住我的投资期限是5年**, **记住单只持仓占比不超过20%**, **M1 改成关注毛利率**, **忘记第1条原则** or **清空个人记忆**. Check the current rule number and preview, then select **确认保存** or **确认删除** to apply the change.
 
 Save **单只持仓占比不超过 20%** as a standalone rule and select **核对持仓**. Milo uses the last synced Tonghuashun snapshot across all accounts. It divides each position’s value by the combined value of stocks and funds in the same currency, excluding cash. A weight of exactly 20% is within the limit. **无法核对** means there is insufficient data to verify it.
@@ -93,6 +101,7 @@ The ledger’s reported profit covers the entire holding period. For a single cl
 - Your computer stores the portfolio, conversation, OAuth grant and model settings. Docker uses the `postgres_data`, `ledger_auth` and `model_settings` volumes. The native Agent defaults to `~/.milo/model/deepseek.json`, a plaintext file with mode `0600`. Protect the host and backups.
 - Tonghuashun handles authorization and supplies the holdings over MCP. Revoking access on [its AI connections page](https://tzzb.10jqka.com.cn/pc/index.html#/mcpConnect) leaves your local snapshot in place.
 - Reviews run on the host. Date ranges, closed positions and related sales can use other months already synced for the requested period. Milo never fetches missing months automatically. Position reviews also use local Tonghuashun holdings snapshots and exclude CSV holdings. The host keeps monthly records, revisions and imported notes separate from CSV uploads. Review turns stay out of the DeepSeek context. Revoking access leaves existing records on the host.
+- Saved mandates trigger scheduled checks of SMIC’s website or the US SEC. Opening or refreshing the holdings filing view reads local records only. Your rationale and assessments stay on the host. Updating holdings leaves existing mandates in place.
 - Your saved horizon and principles stay on the host. Recognized memory commands stay out of the transcript and DeepSeek requests. Matching is rule-based, so unrecognized wording in holdings chat may reach DeepSeek. Enter sensitive details directly in **个人记忆**. Clearing memory removes the current horizon and principles only. Existing mandates, rationales, assessments, conversations and backups remain intact.
 - DeepSeek receives authenticated requests for model discovery and verification. In holdings mode it can receive your question, recent holdings turns, and tool results including instrument names, symbols, quantities, market values, currencies, weights and timestamps. The tool identifies accounts by number. Portfolio calculations run locally. Keep credentials and personal identifiers out of questions.
 
@@ -155,7 +164,7 @@ pnpm verify        # Lint, build, typecheck, and foundation tests
 pnpm smoke         # Probe an already running local stack
 ```
 
-See the [development guide (Chinese)](docs/DEVELOPMENT.zh-CN.md) for service configuration, migrations and verification limits. Earlier [local portfolio review](docs/LOCAL-REVIEW.zh-CN.md) and [investment mandate](docs/MILO-PERSONAL-AGENT.zh-CN.md) code and [evaluations](evals/README.md) remain available for developers. The homepage supports Tonghuashun holdings chat, [holdings allocation](docs/DEVELOPMENT.zh-CN.md#持仓分布验收--2026-12-27), a [profit and loss calendar](docs/DEVELOPMENT.zh-CN.md#盈亏日历验收--2026-12-27), [return curves and maximum drawdown](docs/DEVELOPMENT.zh-CN.md#收益曲线与最大回撤验收--2026-12-27), [transaction timelines](docs/DEVELOPMENT.zh-CN.md#交易时间线验收--2026-12-27), date-range attribution, comparisons across two or more periods, transaction lookup by period, changes in stock positions, remaining cost and closed-position reviews.
+See the [development guide (Chinese)](docs/DEVELOPMENT.zh-CN.md) for service configuration, migrations and verification limits. Earlier [local portfolio review](docs/LOCAL-REVIEW.zh-CN.md) and [investment mandate](docs/MILO-PERSONAL-AGENT.zh-CN.md) code and [evaluations](evals/README.md) remain available for developers. The homepage supports Tonghuashun holdings chat, [holdings allocation](docs/DEVELOPMENT.zh-CN.md#持仓分布验收--2026-12-27), [filing history by mandate](docs/DEVELOPMENT.zh-CN.md#持仓财报), a [profit and loss calendar](docs/DEVELOPMENT.zh-CN.md#盈亏日历验收--2026-12-27), [return curves and maximum drawdown](docs/DEVELOPMENT.zh-CN.md#收益曲线与最大回撤验收--2026-12-27), [transaction timelines](docs/DEVELOPMENT.zh-CN.md#交易时间线验收--2026-12-27), date-range attribution, comparisons across two or more periods, transaction lookup by period, changes in stock positions, remaining cost and closed-position reviews.
 
 ## License
 

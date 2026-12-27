@@ -1,10 +1,17 @@
 import type { AllocationChart, ConversationTurn } from "@milo/contracts";
 import { allocationMode, sameScope } from "./history-ui";
+import {
+  allFilings,
+  filingQuestions,
+  holdingFilingQuestion,
+} from "./holding-filings-ui";
 import type { ReviewAction } from "./review-action";
 
 export const latestAllocation = "查看最新持仓分布";
 const accountQuestion = /^账户(?<account>[1-9]\d*)$/u;
-export type AllocationAction = ReviewAction<string>;
+export type AllocationAction = ReviewAction<string> & {
+  canOpenArchive?: boolean;
+};
 
 export function allocationCurrency(value: string) {
   return value === "unknown" ? "币种未知" : value;
@@ -50,16 +57,43 @@ export function allocationAction(
     blocked ||
     mode !== allocationMode ||
     !latest?.answer ||
-    !sameScope(latest, mode) ||
-    latest.review?.kind !== "allocation" ||
-    !latest.allocationChart
+    !sameScope(latest, mode)
   ) {
+    return;
+  }
+  if (latest.review?.kind === "holding-filings" && latest.holdingFilings) {
+    const { navigation, companies, archives } = filingQuestions(
+      latest.holdingFilings
+    );
+    const canOpenArchive = Boolean(
+      latest.holdingFilings.detail && latest.review.pageIds
+    );
+    const choices = new Set([
+      ...navigation,
+      ...companies,
+      ...(canOpenArchive ? archives : []),
+    ]);
+    if (!latest.holdingFilings.archive) {
+      choices.add(allFilings);
+    }
+    return {
+      canOpenArchive,
+      messageId: `${latest.id}-answer`,
+      ask(question) {
+        if (choices.has(question)) {
+          submit(question, latest.id);
+        }
+      },
+    };
+  }
+  if (latest.review?.kind !== "allocation" || !latest.allocationChart) {
     return;
   }
   const { allocationChart: chart } = latest;
   const { currencies, more, back } = allocationOptions(chart);
   const allowed = new Set([
     latestAllocation,
+    allFilings,
     "全部账户",
     ...currencies.map(({ question }) => question),
     ...chart.items.map(({ rank }) => `H${rank}`),
@@ -72,6 +106,7 @@ export function allocationAction(
   }
   if (chart.selected !== undefined) {
     allowed.add("返回分布");
+    allowed.add(holdingFilingQuestion(chart.selected));
   }
   return {
     messageId: `${latest.id}-answer`,

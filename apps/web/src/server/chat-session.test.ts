@@ -347,6 +347,111 @@ test("allocation sends only the new question and the latest completed allocation
   }
 });
 
+test("holding filings resume from a local scope without forwarding questions, theses or evidence", () => {
+  const mode = { local: true, allocation: true } as const;
+  const issuer = { source: "smic", issuerId: "688981" };
+  const importedAt = "2026-12-27T00:00:00Z";
+  const head = randomUUID();
+  const origin = {
+    kind: "allocation",
+    importedAt,
+    offset: 0,
+    selected: 1,
+    currency: "CNY",
+  };
+  const review = {
+    kind: "holding-filings",
+    importedAt,
+    issuers: [issuer],
+    selected: 1,
+    offset: 0,
+    origin,
+    head,
+  };
+  const detail = conversationTurnSchema.parse({
+    ...question("H1 的财报", "本机查到的研究问题及投资理由"),
+    ...mode,
+    review,
+    holdingFilings: {
+      importedAt,
+      unmatched: 0,
+      funds: 0,
+      incomplete: 0,
+      secConfigured: false,
+      rank: 1,
+      selected: 1,
+      items: [
+        {
+          issuer,
+          symbols: ["688981.SH"],
+          count: 1,
+          active: 1,
+          paused: 0,
+          stopped: 0,
+          pending: 0,
+          latestOn: null,
+        },
+      ],
+      detail: {
+        thesis: {
+          ...issuer,
+          id: randomUUID(),
+          createdAt: importedAt,
+          revision: 1,
+          rationale: "我的私人投资理由",
+          reviewQuestion: "下次复查库存周转",
+        },
+        total: 1,
+        offset: 0,
+        records: [
+          {
+            id: head,
+            question: "未公开的研究问题",
+            cadence: "weekly",
+            status: "active",
+            checkedAt: null,
+            lastCheckFailed: false,
+            finding: null,
+          },
+        ],
+      },
+    },
+  });
+  const stopped = { ...question("这家公司的投资理由"), ...mode };
+  const follow = { ...question("返回持仓财报"), ...mode };
+  const local = chatPayload([detail, stopped, follow]);
+  const messages = [{ role: "user", content: follow.question }];
+  assert.deepEqual(chatRequestSchema.parse(JSON.parse(local.body)), {
+    ...mode,
+    review,
+    messages,
+  });
+  for (const flags of [
+    {},
+    { holdingsOnly: true as const },
+    { local: true as const },
+    { local: true as const, historyMonth: "2026-12" },
+  ]) {
+    const prior = { ...question("先前提问", "先前回复"), ...flags };
+    const next = { ...question("继续"), ...flags };
+    assert.deepEqual(
+      chatPayload([prior, detail, stopped, next]),
+      chatPayload([prior, next])
+    );
+    assert.ok(
+      !chatRequestSchema.safeParse({ ...flags, review, messages }).success
+    );
+    assert.ok(
+      !conversationTurnSchema.safeParse({
+        ...detail,
+        allocation: undefined,
+        local: undefined,
+        ...flags,
+      }).success
+    );
+  }
+});
+
 test("a malformed allocation turn cannot fall through to a provider request", () => {
   const turn = { ...question("分布私密问题"), allocation: true as const };
   for (const flags of [

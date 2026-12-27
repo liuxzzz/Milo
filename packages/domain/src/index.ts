@@ -30,6 +30,12 @@ export {
   smicMetricSchema,
 } from "./filing-interests.js";
 export {
+  type HoldingIssuerMatch,
+  type HoldingIssuerReport,
+  type HoldingIssuerSelection,
+  holdingIssuers,
+} from "./holding-issuers.js";
+export {
   issuerName,
   matchHoldingIssuer,
   matchQuestionIssuer,

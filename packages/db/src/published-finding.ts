@@ -3,6 +3,7 @@ import {
   type BuildQueryResult,
   desc,
   type ExtractTablesWithRelations,
+  sql,
 } from "drizzle-orm";
 import {
   decisionContext,
@@ -10,7 +11,15 @@ import {
 } from "./decision-context.js";
 import { toIssuerThesis } from "./issuer-thesis.js";
 import type * as schema from "./schema.js";
-import { filingDecisions } from "./schema.js";
+import { filingDecisions, mandateFindings } from "./schema.js";
+
+// A same-day correction can have a lexicographically smaller accession.
+// The inbox has a separate, collection-first order across mandates.
+export const publicationOrder = [
+  desc(mandateFindings.filedOn),
+  sql`${mandateFindings.collectedAt} desc nulls last`,
+  desc(mandateFindings.accession),
+];
 
 export const findingSelection = {
   columns: { evidence: true, followUpSummary: true, questionAtReview: true },

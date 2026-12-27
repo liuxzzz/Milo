@@ -4,6 +4,11 @@ import {
   allocationMode,
   belongsToAllocation,
 } from "./allocation.js";
+import {
+  belongsToHoldingFilings,
+  holdingFilingsSchema,
+  localAllocationScope,
+} from "./holding-filings.js";
 import { filingIdentifierSchema, mandateIdSchema } from "./mandates.js";
 import {
   belongsToCalendar,
@@ -49,10 +54,7 @@ export const chatRequestSchema = z
       .refine((messages) => messages.at(-1)?.role === "user"),
   })
   .refine(allocationMode)
-  .refine(
-    ({ allocation, review }) =>
-      !review || Boolean(allocation) === (review.kind === "allocation")
-  )
+  .refine(localAllocationScope)
   .refine(({ historyMonth, local, review }) =>
     historyMonth
       ? local &&
@@ -79,10 +81,12 @@ export const chatResponseSchema = z
     timeline: reviewTimelineSchema.optional(),
     positionChart: reviewPositionChartSchema.optional(),
     allocationChart: allocationChartSchema.optional(),
+    holdingFilings: holdingFilingsSchema.optional(),
     review: reviewScopeSchema.optional(),
     draftId: z.uuid().optional(),
     text: z.string().trim().min(1).max(16_000),
   })
+  .refine(belongsToHoldingFilings)
   .refine(belongsToPositionChart)
   .refine(belongsToTimeline)
   .refine(belongsToAllocation)

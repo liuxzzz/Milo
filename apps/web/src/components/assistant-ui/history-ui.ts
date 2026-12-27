@@ -37,20 +37,34 @@ export function historyLabel(
   review: ConversationTurn["review"]
 ) {
   if (month === allocationMode) {
-    return "持仓分布";
+    if (review?.kind !== "holding-filings") {
+      return "持仓分布";
+    }
+    return review.archive
+      ? `历史披露 · 第 ${review.archive.number} 项委托`
+      : "持仓财报";
   }
-  if (review?.kind === "ths" && review.view === "curve" && review.curve) {
-    return "收益曲线与最大回撤";
-  }
-  if (review?.kind === "ths" && review.view === "calendar" && review.calendar) {
-    return `盈亏日历 · ${review.calendar.month}`;
-  }
-  if (review?.kind === "ths" && review.view === "trend" && review.trend) {
-    return `多期盈亏 · ${review.trend.periods.length} 期`;
-  }
-  if (review?.kind !== "ths" || !(review.comparison || review.period)) {
+  if (review?.kind !== "ths") {
     return `所选月 ${month}`;
   }
+  if (review.view === "curve" && review.curve) {
+    return "收益曲线与最大回撤";
+  }
+  if (review.view === "calendar" && review.calendar) {
+    return `盈亏日历 · ${review.calendar.month}`;
+  }
+  if (review.view === "trend" && review.trend) {
+    return `多期盈亏 · ${review.trend.periods.length} 期`;
+  }
+  if (!(review.comparison || review.period)) {
+    return `所选月 ${month}`;
+  }
+  return windowLabel(review);
+}
+
+function windowLabel(
+  review: Extract<ConversationTurn["review"], { kind: "ths" }>
+) {
   const rows = review.windowRows;
   const detail = rows && (rows.kind === "trades" ? "流水" : "清仓");
   if (review.comparison) {

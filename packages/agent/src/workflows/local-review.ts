@@ -16,11 +16,13 @@ import {
 } from "@milo/domain";
 import type { ReviewIntent } from "../agents/local-planner.js";
 import { reviewAllocation } from "./allocation-review.js";
+import { type FilingTools, reviewHoldingFilings } from "./holding-filings.js";
 import { hasUnknownTicker, mentions, reviewJournal } from "./journal-review.js";
 import { portfolioCharts } from "./review-charts.js";
 import { type ReadThsRange, reviewThsHistory } from "./ths-cycle-review.js";
 
 interface ReviewTools {
+  filings?: FilingTools;
   history?: (month: string) => Promise<StoredThsMonth | null>;
   historyRange?: ReadThsRange;
   journal: () => Promise<TradeJournal>;
@@ -280,6 +282,32 @@ function renderPortfolio(
   };
 }
 
+async function reviewCurrentHoldings(
+  tools: ReviewTools,
+  q: string,
+  prior: ReviewScope | undefined,
+  signal: AbortSignal
+) {
+  const [snapshot] = await tools.snapshots();
+  signal.throwIfAborted();
+  const filing = await reviewHoldingFilings(
+    snapshot,
+    q,
+    prior,
+    tools.filings,
+    signal
+  );
+  if (filing) {
+    return filing;
+  }
+  const source = prior?.kind === "holding-filings" ? prior.origin : prior;
+  return reviewAllocation(
+    snapshot,
+    q,
+    source?.kind === "allocation" ? source : undefined
+  );
+}
+
 export async function localReview(
   request: ChatRequest,
   tools: ReviewTools,
@@ -290,13 +318,7 @@ export async function localReview(
   const q = request.messages.at(-1)?.content.trim() ?? "";
   const prior = request.review;
   if (request.allocation) {
-    const [snapshot] = await tools.snapshots();
-    signal.throwIfAborted();
-    return reviewAllocation(
-      snapshot,
-      q,
-      prior?.kind === "allocation" ? prior : undefined
-    );
+    return reviewCurrentHoldings(tools, q, prior, signal);
   }
   if (request.historyMonth) {
     // This path never falls back to a different ledger or a model.
