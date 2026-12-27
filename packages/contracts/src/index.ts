@@ -80,6 +80,10 @@ export {
   type InvestmentProfileSnapshot,
   investmentPreferencesSchema,
   investmentProfileSchema,
+  investmentRules,
+  type ProfileCheck,
+  profileCheckRequestSchema,
+  profileCheckSchema,
   type SaveInvestmentProfile,
   saveInvestmentProfileSchema,
 } from "./investment-profile.js";

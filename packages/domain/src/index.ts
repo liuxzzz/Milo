@@ -30,6 +30,15 @@ export {
   supportedIssuers,
 } from "./issuers.js";
 export {
+  isPersonalMemoryRequest,
+  isTradeHabitRequest,
+} from "./memory-intent.js";
+export {
+  checkHoldingLimit,
+  type HoldingLimitCheck,
+  holdingLimitPercent,
+} from "./memory-limits.js";
+export {
   analyzePortfolio,
   type PortfolioReport,
   type PortfolioScenario,

@@ -1,6 +1,17 @@
 import "server-only";
-import { saveInvestmentProfileSchema } from "@milo/contracts";
-import { readInvestmentProfile, saveInvestmentProfile } from "@milo/db";
+import {
+  investmentRules,
+  profileCheckRequestSchema,
+  profileCheckSchema,
+  saveInvestmentProfileSchema,
+} from "@milo/contracts";
+import {
+  createLedgerRepository,
+  readInvestmentProfile,
+  saveInvestmentProfile,
+} from "@milo/db";
+import { checkHoldingLimit } from "@milo/domain";
+import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
 import { businessDatabase } from "./database";
 
@@ -9,13 +20,7 @@ export function loadProfile() {
 }
 
 export async function updateProfile(request: Request) {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    // biome-ignore lint/style/useErrorCause: The request body contains private content.
-    throw new LedgerHttpError(400, "invalid_json", "请提交有效的投资原则。");
-  }
+  const body = await readBoundedJson(request, 16_384);
   const input = saveInvestmentProfileSchema.safeParse(body);
   if (!input.success) {
     throw new LedgerHttpError(
@@ -26,13 +31,60 @@ export async function updateProfile(request: Request) {
   }
   const saved = await saveInvestmentProfile(businessDatabase(), input.data);
   if (!saved) {
-    throw new LedgerHttpError(
-      409,
-      "profile_changed",
-      "另一处已更新投资原则。请载入最新版再编辑。"
-    );
+    throw conflict();
   }
   return saved;
+}
+
+function conflict() {
+  return new LedgerHttpError(
+    409,
+    "profile_changed",
+    "另一处已更新个人记忆。请载入最新版再操作。"
+  );
+}
+
+// A row number only has meaning at a particular revision. Never accept a
+// client-supplied limit, position or account as a saved investment rule.
+export async function checkProfileRule(request: Request) {
+  const input = profileCheckRequestSchema.safeParse(
+    await readBoundedJson(request, 1024)
+  );
+  if (!input.success) {
+    throw new LedgerHttpError(
+      400,
+      "invalid_rule",
+      "请从个人记忆选择一条原则。"
+    );
+  }
+  const { expectedRevision, number } = input.data;
+  return businessDatabase().transaction(
+    async (tx) => {
+      const { profile, revision } = await readInvestmentProfile(tx);
+      if (revision !== expectedRevision) {
+        throw conflict();
+      }
+      const rule = investmentRules(profile)[number - 1];
+      if (!rule) {
+        throw new LedgerHttpError(404, "missing_rule", "这条原则不存在。");
+      }
+      const snapshot = await createLedgerRepository(tx).listAccounts("local");
+      const checked = checkHoldingLimit(snapshot, rule);
+      if (!checked) {
+        throw new LedgerHttpError(
+          400,
+          "unsupported_rule",
+          "这条原则没有明确的单项持仓上限。"
+        );
+      }
+      return profileCheckSchema.parse({
+        ...input.data,
+        ...checked,
+        importedAt: snapshot.source === "ths" ? snapshot.importedAt : null,
+      });
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" }
+  );
 }
 
 export function profileErrorResponse(error: unknown) {

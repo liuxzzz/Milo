@@ -154,7 +154,9 @@ async function readAccounts(
   };
 }
 
-export function createLedgerRepository(database: Database) {
+export function createLedgerRepository(
+  database: Pick<Database, "select" | "transaction">
+) {
   return {
     listAccounts(ownerId: string) {
       requireOwner(ownerId);

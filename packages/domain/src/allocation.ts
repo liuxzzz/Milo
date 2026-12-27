@@ -28,7 +28,7 @@ const unsafe = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`<>[\]*|\\]/gu;
 const sensitive =
   /(?:https?:|www\.|@|sk-|api[-_ ]?key|bearer\s|secret|password|token|账号|账户|密码|密钥|令牌|\d{9,}|[\w-]{32,})/iu;
 
-function labelsFor(snapshot: LedgerAccountList) {
+export function labelsFor(snapshot: LedgerAccountList) {
   const privateValues = snapshot.accounts.flatMap(({ externalId, name }) => {
     const id = externalId.slice(externalId.indexOf(":") + 1);
     return [externalId, name, ...(id.length >= 4 ? [id] : [])]
@@ -60,7 +60,7 @@ function amount(value: string | null) {
 
 // A missing holding currency cannot be inferred from the account or another
 // lot. Keep its source row ordinal, even if the same ticker appears twice.
-function scopedHoldings(snapshot: LedgerAccountList, account?: number) {
+export function scopedHoldings(snapshot: LedgerAccountList, account?: number) {
   const unknown: Position[] = [];
   const byAccount: NonNullable<AllocationChart["byAccount"]> = [];
   const accounts = snapshot.accounts.flatMap((book, index) => {
