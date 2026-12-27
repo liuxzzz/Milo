@@ -84,7 +84,7 @@ const main = async () => {
                 snapshots: () =>
                   createLedgerRepository(database.db).recentSnapshots(
                     "local",
-                    2
+                    request.allocation ? 1 : 2
                   ),
                 plan,
               },

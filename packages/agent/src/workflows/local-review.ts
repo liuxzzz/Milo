@@ -15,6 +15,7 @@ import {
   simulatePortfolio,
 } from "@milo/domain";
 import type { ReviewIntent } from "../agents/local-planner.js";
+import { reviewAllocation } from "./allocation-review.js";
 import { hasUnknownTicker, mentions, reviewJournal } from "./journal-review.js";
 import { portfolioCharts } from "./review-charts.js";
 import { type ReadThsRange, reviewThsHistory } from "./ths-cycle-review.js";
@@ -284,6 +285,15 @@ export async function localReview(
   signal.throwIfAborted();
   const q = request.messages.at(-1)?.content.trim() ?? "";
   const prior = request.review;
+  if (request.allocation) {
+    const [snapshot] = await tools.snapshots();
+    signal.throwIfAborted();
+    return reviewAllocation(
+      snapshot,
+      q,
+      prior?.kind === "allocation" ? prior : undefined
+    );
+  }
   if (request.historyMonth) {
     // This path never falls back to a different ledger or a model.
     const data = await tools.history?.(request.historyMonth);

@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import {
+  type AllocationChart,
+  allocationChartSchema,
+  conversationMessageSchema,
+  conversationTurnSchema,
+} from "@milo/contracts";
+import {
+  allocationAction,
+  allocationCurrency,
+  allocationOptions,
+  allocationWidth,
+  latestAllocation,
+} from "../components/assistant-ui/allocation-ui";
+import {
+  allocationMode,
+  chatScope,
+  draftKey,
+  historyLabel,
+  sameScope,
+  turnMode,
+  visibleTurn,
+} from "../components/assistant-ui/history-ui";
+import { chatPayload } from "../lib/chat-context";
+
+const mode = allocationMode;
+const first: AllocationChart = {
+  importedAt: "2026-12-02T08:00:00Z",
+  accountCount: 3,
+  currency: "CNY",
+  currencies: ["CNY", "USD", "unknown"],
+  offset: 0,
+  count: 7,
+  total: "100.00000000000000000000",
+  topThreePercent: "65.00",
+  largestPercent: "30.00",
+  items: [30, 20, 15, 12, 10, 8].map((market, i) => ({
+    rank: i + 1,
+    symbol: `ABC${i}`,
+    name: `本机样例${i}`,
+    fund: false,
+    marketValue: String(market),
+    quantity: null,
+    weightPercent: market.toFixed(2),
+  })),
+};
+const last: AllocationChart = {
+  ...first,
+  offset: 6,
+  selected: 7,
+  items: [
+    {
+      rank: 7,
+      name: null,
+      symbol: "B",
+      fund: true,
+      marketValue: "5",
+      quantity: "0.5000",
+      weightPercent: "5.00",
+    },
+  ],
+};
+
+function answer(chart: AllocationChart) {
+  const { importedAt, offset, account, currency, selected } = chart;
+  return conversationTurnSchema.parse({
+    id: randomUUID(),
+    ...chatScope(mode),
+    allocationChart: chart,
+    question: latestAllocation,
+    answer: "本机分布",
+    review: {
+      kind: "allocation",
+      importedAt,
+      account,
+      currency,
+      offset,
+      selected,
+    },
+  });
+}
+
+test("allocation has its own local scope, composer draft and retry state without a history month", () => {
+  const scopes = [mode, "2026-12", null];
+  const id = randomUUID();
+  assert.equal(new Set(scopes.map((m) => draftKey(id, m))).size, 3);
+  const scope = chatScope(mode);
+  assert.deepEqual(scope, { local: true, allocation: true });
+  const pending = { id, ...scope, question: latestAllocation, answer: null };
+  assert.ok(visibleTurn(pending));
+  assert.equal(historyLabel(mode, undefined), "持仓分布");
+  assert.equal(turnMode(pending), mode);
+  for (const value of scopes) {
+    assert.equal(sameScope(pending, value), value === mode);
+    assert.equal(
+      sameScope(
+        { id, ...chatScope(value), question: "提问", answer: null },
+        mode
+      ),
+      value === mode
+    );
+  }
+  assert.equal(visibleTurn({ ...pending, historyMonth: "2026-12" }), false);
+  assert.equal(visibleTurn({ ...pending, holdingsOnly: true }), false);
+  const request = conversationMessageSchema.parse({
+    id,
+    ...scope,
+    after: null,
+    question: latestAllocation,
+  });
+  assert.equal(request.allocation, true);
+  assert.equal(request.historyMonth, undefined);
+});
+
+test("latest allocation answer permits only supported commands from its own page and account directory", () => {
+  const previous = answer(first);
+  const calls: string[] = [];
+  const action = allocationAction(previous, mode, false, (question, after) => {
+    assert.equal(after, previous.id);
+    calls.push(question);
+  });
+  assert.ok(action);
+  assert.equal(action.messageId, `${previous.id}-answer`);
+  const allowed = [
+    "账户1",
+    "账户3",
+    "全部账户",
+    "只看 CNY",
+    "只看 USD",
+    "只看币种未知",
+    "H1",
+    "H6",
+    "下一页",
+    latestAllocation,
+  ];
+  for (const q of [
+    ...allowed,
+    "H7",
+    "上一页",
+    "返回分布",
+    "账户4",
+    "账户01",
+    "只看 EUR",
+    "H1 备注",
+  ]) {
+    action.ask(q);
+  }
+  assert.deepEqual(calls, allowed);
+  const next = allocationAction(answer(last), mode, false, (q) =>
+    calls.push(q)
+  );
+  assert.ok(next);
+  for (const q of ["H1", "H7", "下一页", "上一页", "返回分布"]) {
+    next.ask(q);
+  }
+  assert.deepEqual(calls, [...allowed, "H7", "上一页", "返回分布"]);
+});
+
+test("holdings, monthly, busy, incomplete and non-chart messages have no allocation action", () => {
+  const turn = answer(first);
+  const fail = () => assert.fail("unexpected submit");
+  assert.equal(allocationAction(turn, null, false, fail), undefined);
+  assert.equal(allocationAction(turn, "2026-12", false, fail), undefined);
+  assert.equal(allocationAction(turn, mode, true, fail), undefined);
+  assert.equal(allocationAction(undefined, mode, false, fail), undefined);
+  for (const row of [
+    { ...turn, answer: null },
+    { ...turn, allocationChart: undefined },
+    { ...turn, local: undefined },
+    { ...turn, allocation: undefined },
+    { ...turn, review: undefined },
+  ]) {
+    assert.equal(allocationAction(row, mode, false, fail), undefined);
+  }
+});
+
+test("bars use the full currency group as denominator and missing weights never draw as zero", () => {
+  const [row] = first.items;
+  assert.ok(row);
+  assert.equal(allocationWidth(first, row), "30%");
+  assert.equal(allocationWidth(first, { ...row, weightPercent: "0.00" }), "0%");
+  assert.equal(allocationWidth(first, { ...row, marketValue: null }), null);
+  assert.equal(allocationWidth(first, { ...row, weightPercent: null }), null);
+  const unknown = allocationChartSchema.parse({
+    ...first,
+    currency: "unknown",
+    total: null,
+    topThreePercent: null,
+    largestPercent: null,
+    count: 1,
+    items: [{ ...row, account: 2, weightPercent: null }],
+  });
+  const byAccount = [{ account: 2, count: 1 }];
+  assert.ok(allocationChartSchema.safeParse({ ...unknown, byAccount }).success);
+  assert.ok(!allocationChartSchema.safeParse({ ...first, byAccount }).success);
+  for (const invalid of [
+    [{ account: 1, count: 1 }],
+    [{ account: 2, count: 2 }],
+    [
+      { account: 2, count: 1 },
+      { account: 2, count: 1 },
+    ],
+  ]) {
+    assert.ok(
+      !allocationChartSchema.safeParse({ ...unknown, byAccount: invalid })
+        .success
+    );
+  }
+  assert.equal(allocationWidth(unknown, row), null);
+  assert.equal(allocationCurrency(unknown.currency), "币种未知");
+  assert.equal(allocationOptions(unknown).currency?.question, "只看币种未知");
+  assert.equal(allocationOptions(last).back, true);
+  assert.equal(allocationOptions(last).more, false);
+  assert.equal(allocationOptions(first).more, true);
+  assert.equal(allocationOptions(first).back, false);
+  assert.equal(
+    allocationChartSchema.safeParse({ ...unknown, items: [row] }).success,
+    false
+  );
+});
+
+test("subsequent local requests carry the allocation scope only, with no amounts, names or holdings history", () => {
+  const previous = answer(first);
+  const request = (key: string | null) => {
+    const current = {
+      id: randomUUID(),
+      ...chatScope(key),
+      question: "下一页",
+      answer: null,
+    };
+    return JSON.parse(chatPayload([previous, current]).body);
+  };
+  const messages = [{ role: "user", content: "下一页" }];
+  assert.deepEqual(request(mode), {
+    local: true,
+    allocation: true,
+    review: JSON.parse(JSON.stringify(previous.review)),
+    messages,
+  });
+  assert.deepEqual(request("2026-12"), {
+    local: true,
+    historyMonth: "2026-12",
+    messages,
+  });
+  assert.deepEqual(request(null), { holdingsOnly: true, messages });
+});
