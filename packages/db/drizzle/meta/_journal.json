@@ -127,6 +127,13 @@
       "when": 1797690270657,
       "tag": "0017_portfolio_history",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798360197518,
+      "tag": "0018_ths_months",
+      "breakpoints": true
     }
   ]
 }

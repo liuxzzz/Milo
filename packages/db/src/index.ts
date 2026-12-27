@@ -115,4 +115,8 @@ export {
 } from "./chat-research.js";
 
 export * from "./conversations.js";
+export {
+  createThsHistoryRepository,
+  ThsHistoryConflict,
+} from "./ths-history.js";
 export { TradeJournalConflict, tradeRepository } from "./trades.js";

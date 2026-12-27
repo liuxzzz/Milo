@@ -22,6 +22,7 @@
     "fix": "ultracite fix",
     "infra:down": "docker compose down",
     "infra:up": "docker compose up -d --wait postgres",
+    "ledger:tools": "pnpm --reporter=silent --filter '@milo/connectors...' build && dotenv -e .env -- pnpm --reporter=silent --filter @milo/web exec node --conditions=react-server --import tsx scripts/ledger-tools.ts",
     "lint:doctor": "ultracite doctor",
     "setup:local": "node scripts/setup-local.mjs",
     "smoke": "node --env-file-if-exists=.env scripts/smoke.mjs",

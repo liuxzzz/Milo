@@ -5,6 +5,7 @@ import {
   fetchLedgerHoldings,
   LedgerConnectionError,
   ledgerMcpEndpoint,
+  listLedgerTools,
 } from "./ledger.js";
 
 const fixtureToken = "test-only-bearer";
@@ -38,7 +39,7 @@ const toolCall = z.object({
   arguments: z.record(z.string(), z.string()),
 });
 
-function ledgerFixture() {
+function ledgerFixture(catalog?: (params: unknown) => unknown) {
   const requests: string[] = [];
   const called: string[] = [];
   const request: typeof fetch = async (input, init) => {
@@ -68,6 +69,9 @@ function ledgerFixture() {
       case "notifications/initialized":
         return new Response(null, { status: 202 });
       case "tools/list":
+        if (catalog) {
+          return jsonRpc(rpc.id, catalog(rpc.params));
+        }
         return jsonRpc(rpc.id, {
           tools: readTools.map((name) => ({
             name,
@@ -161,5 +165,46 @@ test("HTTP authentication and transport errors expose only the sanitized public 
         }
       )
     )
+  );
+});
+
+test("catalog discovery follows cursors, strips examples and invokes no account tools", async () => {
+  const fixture = ledgerFixture((params) => {
+    const next = Boolean(
+      params && typeof params === "object" && "cursor" in params
+    );
+    return {
+      tools: [
+        {
+          name: next ? "second" : "first",
+          description: privateLabel,
+          inputSchema: {
+            type: "object",
+            properties: {
+              month: { type: "string", default: privateLabel },
+              extra: { type: "number" },
+            },
+            required: ["month"],
+          },
+        },
+      ],
+      ...(next ? {} : { nextCursor: "next" }),
+    };
+  });
+  const parameters = [
+    { name: "month", type: "string", required: true },
+    { name: "extra", type: "number", required: false },
+  ];
+  assert.deepEqual(await listLedgerTools(fixtureToken, fixture.request), [
+    { name: "first", parameters },
+    { name: "second", parameters },
+  ]);
+  assert.deepEqual(fixture.called, []);
+  const repeated = ledgerFixture(() => ({ tools: [], nextCursor: "again" }));
+  // The SDK stops walking when a server repeats an identical page and cursor.
+  assert.deepEqual(await listLedgerTools(fixtureToken, repeated.request), []);
+  assert.equal(
+    repeated.requests.filter((method) => method === "tools/list").length,
+    2
   );
 });

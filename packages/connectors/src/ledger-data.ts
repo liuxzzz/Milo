@@ -10,7 +10,7 @@ type CallLedger = (
   args: Record<string, string>
 ) => Promise<unknown>;
 
-const groupParameters = {
+export const groupParameters = {
   fund_key: "fundKey",
   rzrq_fund_key: "rzrqFundKey",
   manual_id: "manualId",
@@ -18,7 +18,7 @@ const groupParameters = {
   cust_id: "custId",
 } as const;
 type Group = keyof typeof groupParameters;
-interface Account {
+export interface Account {
   currency: string | null;
   externalId: string;
   group: Group;
@@ -29,21 +29,21 @@ interface Account {
 
 const decimal =
   /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
-const zeroAmount = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:e[+-]?\d+)?$/iu;
+export const zeroAmount = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:e[+-]?\d+)?$/iu;
 
-function invalid(): never {
+export function invalid(): never {
   // Upstream fields may contain private account identifiers. Never print a row.
   throw new Error("投资账本返回了不完整或不受支持的数据，未保存此次导入");
 }
 
-function object(value: unknown): Record<string, unknown> {
+export function object(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || !value || Array.isArray(value)) {
     return invalid();
   }
   return value as Record<string, unknown>;
 }
 
-function complete(value: unknown) {
+export function complete(value: unknown) {
   const result = object(value);
   if (
     result.isError === true ||
@@ -60,7 +60,7 @@ function complete(value: unknown) {
   return result;
 }
 
-function optionalText(value: unknown): string | null {
+export function optionalText(value: unknown): string | null {
   if (value === undefined || value === null || value === "") {
     return null;
   }
@@ -74,7 +74,7 @@ function identifier(value: unknown): string {
   return optionalText(value) ?? invalid();
 }
 
-function amount(value: unknown) {
+export function amount(value: unknown) {
   if (typeof value === "number") {
     return Number.isFinite(value) &&
       (!Number.isInteger(value) || Number.isSafeInteger(value))
@@ -88,7 +88,7 @@ function amount(value: unknown) {
   return decimal.test(text) ? text.replaceAll(",", "") : invalid();
 }
 
-function directory(raw: unknown): Account[] {
+export function directory(raw: unknown): Account[] {
   const data = complete(raw);
   const groups = (Object.keys(groupParameters) as Group[]).filter((group) =>
     Object.hasOwn(data, group)

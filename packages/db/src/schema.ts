@@ -8,6 +8,7 @@ import type {
   LedgerHolding,
   Mandate,
   StoredFilingEvidence,
+  ThsMonth,
   WatchMetric,
 } from "@milo/contracts";
 import { relations, sql } from "drizzle-orm";
@@ -16,6 +17,7 @@ import {
   bigserial,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -62,6 +64,52 @@ export const tradeJournals = miloSchema.table("trade_journals", {
   importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
   entries: jsonb("entries").$type<unknown>().notNull(),
 });
+
+// Each month is a complete read of a bounded period. Neither the user's
+// uploaded journal nor the replaceable current holdings own these records.
+function thsMonthColumns() {
+  return {
+    ownerId: text("owner_id").notNull(),
+    month: text("month").notNull(),
+    through: date("through").notNull(),
+    revision: uuid("revision").notNull(),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull(),
+    accounts: jsonb("accounts").$type<ThsMonth["accounts"]>().notNull(),
+  };
+}
+
+export const thsMonths = miloSchema.table(
+  "ths_months",
+  {
+    ...thsMonthColumns(),
+    // Listing the available periods should not require reading private rows.
+    accountCount: integer("account_count").notNull(),
+    transactionCount: integer("transaction_count").notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.ownerId, row.month] }),
+    check(
+      "ths_months_period",
+      sql`${row.month} = to_char(${row.through}, 'YYYY-MM')`
+    ),
+    check(
+      "ths_months_counts",
+      sql`${row.accountCount} = jsonb_array_length(${row.accounts}) and ${row.transactionCount} >= 0`
+    ),
+  ]
+);
+
+export const thsMonthHistory = miloSchema.table(
+  "ths_month_history",
+  thsMonthColumns(),
+  (row) => [
+    primaryKey({ columns: [row.ownerId, row.month, row.revision] }),
+    foreignKey({
+      columns: [row.ownerId, row.month],
+      foreignColumns: [thsMonths.ownerId, thsMonths.month],
+    }).onDelete("cascade"),
+  ]
+);
 
 export const ledgerAccounts = miloSchema.table(
   "ledger_accounts",

@@ -67,32 +67,10 @@ export async function importHoldings(source: "ths" | "unspecified" = "ths") {
     );
   }
   const started = new Date();
-  const unauthorized = () =>
-    new LedgerHttpError(
-      401,
-      "ledger_unauthorized",
-      "请先通过同花顺授权 Milo 读取当前持仓。"
-    );
-  let token: string | null;
-  try {
-    token = configuredToken() || (await getLedgerAccessToken());
-  } catch {
-    // biome-ignore lint/style/useErrorCause: OAuth transport errors may carry credentials.
-    throw authorizationUnavailable();
-  }
-  if (!token) {
-    throw unauthorized();
-  }
-  const accounts = await fetchLedgerHoldings(token).catch((error: unknown) => {
-    if (error instanceof LedgerConnectionError && error.unauthorized) {
-      throw unauthorized();
-    }
-    throw new LedgerHttpError(
-      502,
-      "ledger_import_failed",
-      "未能读取完整持仓。已保留上次结果，请稍后重试。"
-    );
-  });
+  const accounts = await withLedgerAuthorization(
+    fetchLedgerHoldings,
+    "未能读取完整持仓。已保留上次结果，请稍后重试。"
+  );
   try {
     return await repository().replaceAccounts(owner, accounts, started, {
       source: "ths",
@@ -139,4 +117,32 @@ function importError(error: unknown) {
     );
   }
   return error;
+}
+
+export async function withLedgerAuthorization<T>(
+  read: (token: string) => Promise<T>,
+  failure: string
+) {
+  const unauthorized = () =>
+    new LedgerHttpError(
+      401,
+      "ledger_unauthorized",
+      "请先在同花顺授权 Milo 只读访问账本。"
+    );
+  let token: string | null;
+  try {
+    token = configuredToken() || (await getLedgerAccessToken());
+  } catch {
+    // biome-ignore lint/style/useErrorCause: OAuth transport errors may carry credentials.
+    throw authorizationUnavailable();
+  }
+  if (!token) {
+    throw unauthorized();
+  }
+  return read(token).catch((error: unknown) => {
+    if (error instanceof LedgerConnectionError && error.unauthorized) {
+      throw unauthorized();
+    }
+    throw new LedgerHttpError(502, "ledger_import_failed", failure);
+  });
 }
