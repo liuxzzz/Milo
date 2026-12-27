@@ -16,6 +16,10 @@ import {
 } from "./review-calendars.js";
 import { belongsToClosures, reviewClosuresSchema } from "./review-closures.js";
 import { belongsToCurve, reviewCurvesSchema } from "./review-curves.js";
+import {
+  belongsToDrawdown,
+  reviewDrawdownDaysSchema,
+} from "./review-drawdown-days.js";
 import { belongsToHabits, reviewHabitsSchema } from "./review-habits.js";
 import {
   belongsToPositionChart,
@@ -37,6 +41,7 @@ export const conversationTurnSchema = z
     charts: reviewChartsSchema.optional(),
     calendars: reviewCalendarsSchema.optional(),
     curves: reviewCurvesSchema.optional(),
+    drawdownDays: reviewDrawdownDaysSchema.optional(),
     timeline: reviewTimelineSchema.optional(),
     closures: reviewClosuresSchema.optional(),
     habits: reviewHabitsSchema.optional(),
@@ -68,6 +73,9 @@ export const conversationTurnSchema = z
       !(
         t.timeline ||
         t.closures ||
+        t.drawdownDays ||
+        (t.review?.kind === "ths" &&
+          (t.review.drawdownPage || t.review.curveOrigin?.drawdownPage)) ||
         t.positionChart ||
         t.habits ||
         (t.review?.kind === "ths" && t.review.closures)
@@ -88,6 +96,7 @@ export const conversationTurnSchema = z
   .refine(belongsToClosures)
   .refine(belongsToAllocation)
   .refine(belongsToCurve)
+  .refine(belongsToDrawdown)
   .refine(belongsToCalendar)
   .refine((t) => !(t.calendars || t.curves) || Boolean(t.local && t.answer))
   .refine(allocationMode)

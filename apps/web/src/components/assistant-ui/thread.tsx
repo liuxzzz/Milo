@@ -10,6 +10,7 @@ import {
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import {
   reviewClosuresSchema,
+  reviewDrawdownDaysSchema,
   reviewHabitsSchema,
   reviewPositionChartSchema,
   reviewTimelineSchema,
@@ -44,6 +45,7 @@ import { ReviewAllocation } from "./review-allocation";
 import { ReviewCalendarList } from "./review-calendars";
 import { ReviewClosuresCard } from "./review-closures";
 import { ReviewCurveList } from "./review-curves";
+import { ReviewDrawdownDaysCard } from "./review-drawdown-days";
 import { ReviewFigures } from "./review-figures";
 import { ReviewHabitsCard } from "./review-habits";
 import { ReviewHoldingFilings } from "./review-holding-filings";
@@ -88,26 +90,18 @@ function RepeatedList({
 }
 const markdownComponents = { a: SourceText, table: ChatTable };
 // Only fold repeated page rows. Source notes and reconciliation warnings stay visible.
-const timelineComponents = {
-  ...markdownComponents,
-  ul: ({ children }: { children?: ReactNode }) => (
-    <RepeatedList label="查看本页文字流水">{children}</RepeatedList>
-  ),
-};
-const closureComponents = {
-  ...markdownComponents,
-  ul: ({ children }: { children?: ReactNode }) => (
-    <RepeatedList label="查看各次清仓的流水编号与备注">{children}</RepeatedList>
-  ),
-};
-const positionComponents = {
-  ...markdownComponents,
-  ul: ({ children }: { children?: ReactNode }) => (
-    <RepeatedList label="查看本页文字仓位与最新快照说明">
-      {children}
-    </RepeatedList>
-  ),
-};
+function foldedList(label: string) {
+  return {
+    ...markdownComponents,
+    ul: ({ children }: { children?: ReactNode }) => (
+      <RepeatedList label={label}>{children}</RepeatedList>
+    ),
+  };
+}
+const timelineComponents = foldedList("查看本页文字流水");
+const closureComponents = foldedList("查看各次清仓的流水编号与备注");
+const positionComponents = foldedList("查看本页文字仓位与最新快照说明");
+const drawdownComponents = foldedList("查看逐日文字明细");
 const remarkPlugins = [remarkGfm];
 const disallowedElements = ["img"];
 
@@ -115,13 +109,17 @@ function MarkdownText({
   foldTrades,
   foldPositions,
   foldClosures,
+  foldDrawdown,
 }: {
   foldClosures: boolean;
+  foldDrawdown: boolean;
   foldTrades: boolean;
   foldPositions: boolean;
 }) {
   let components = markdownComponents;
-  if (foldClosures) {
+  if (foldDrawdown) {
+    components = drawdownComponents;
+  } else if (foldClosures) {
     components = closureComponents;
   } else if (foldTrades) {
     components = timelineComponents;
@@ -148,7 +146,14 @@ function MarkdownText({
 
 function useReviewCards() {
   const metadata = useAuiState((state) => state.message.metadata.custom);
-  const { closures, habits, timeline, positionChart, historyLabel } = metadata;
+  const {
+    closures,
+    drawdownDays,
+    habits,
+    timeline,
+    positionChart,
+    historyLabel,
+  } = metadata;
   const review = typeof historyLabel === "string";
   return {
     historyLabel,
@@ -157,6 +162,10 @@ function useReviewCards() {
     curves: metadata.curves,
     holdingFilings: metadata.holdingFilings,
     allocationChart: metadata.allocationChart,
+    drawdownDays:
+      !review || drawdownDays === undefined
+        ? undefined
+        : reviewDrawdownDaysSchema.safeParse(drawdownDays).data,
     closures:
       !review || closures === undefined
         ? undefined
@@ -199,6 +208,7 @@ function ConversationMessage({
     closures,
     calendars,
     curves,
+    drawdownDays,
     habits,
     allocationChart,
     holdingFilings,
@@ -209,6 +219,7 @@ function ConversationMessage({
     <MessagePrimitive.Root
       className={user ? "flex justify-end py-3" : "pt-2 pb-6"}
       data-closures-answer={closures ? "" : undefined}
+      data-drawdown-answer={drawdownDays ? "" : undefined}
       data-habits-answer={habits ? "" : undefined}
       data-timeline-answer={timeline ? "" : undefined}
     >
@@ -236,6 +247,7 @@ function ConversationMessage({
                 part.type === "text" ? (
                   <MarkdownText
                     foldClosures={Boolean(closures)}
+                    foldDrawdown={Boolean(drawdownDays)}
                     foldPositions={positionChart?.kind === "list"}
                     foldTrades={Boolean(timeline && !timeline.selected)}
                   />
@@ -259,11 +271,27 @@ function ConversationMessage({
           {typeof historyLabel === "string" && curves !== undefined && (
             <ReviewCurveList ask={curveAction?.ask} curves={curves} />
           )}
+          {drawdownDays !== undefined && (
+            <ReviewDrawdownDaysCard
+              ask={curveAction?.ask}
+              report={drawdownDays}
+            />
+          )}
           {closures !== undefined && (
             <ReviewClosuresCard ask={timelineAction?.ask} report={closures} />
           )}
           {timeline !== undefined && (
             <ReviewTimelineCard action={timelineAction} timeline={timeline} />
+          )}
+          {curveAction?.returnToDays !== undefined && (
+            <Button
+              className="mt-3 h-11"
+              onClick={curveAction.returnToDays}
+              type="button"
+              variant="secondary"
+            >
+              返回回撤明细
+            </Button>
           )}
           {habits !== undefined && (
             <ReviewHabitsCard ask={habitsAction?.ask} report={habits} />

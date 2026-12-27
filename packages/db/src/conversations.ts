@@ -257,6 +257,7 @@ function answeredTurn(turn: ConversationTurn, reply: ChatResponse) {
     reply.review?.kind === "habits" ||
     reply.calendars ||
     reply.curves ||
+    reply.drawdownDays ||
     reply.allocationChart ||
     reply.holdingFilings ||
     reply.review?.kind === "holding-filings" ||

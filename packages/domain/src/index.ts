@@ -93,6 +93,7 @@ export {
   thsTradeSide,
   traceThsQuantity,
 } from "./ths-cycle.js";
+export { buildThsDrawdownDays } from "./ths-drawdown-days.js";
 export {
   analyzeThsHabits,
   type HabitAnalysis,

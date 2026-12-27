@@ -285,7 +285,17 @@ function DatePicker({ plot, date, select }: Cursor) {
   );
 }
 
-function Queries({
+const dayTopics = ["收益归因", "交易流水"] as const;
+const topicLabels = {
+  收益归因: "当日收益归因",
+  交易流水: "当日交易流水",
+  回撤期间的收益归因: "回撤归因",
+  回撤期间的逐日归因: "逐日归因",
+  回撤期间的交易流水: "回撤流水",
+  谷底当天的盈亏日历: "谷底日历",
+};
+
+export function CurveQueries({
   account,
   date,
   ask,
@@ -308,27 +318,32 @@ function Queries({
     },
     [account, ask, date]
   );
-  const topics = date ? ["收益归因", "交易流水"] : drawdownTopics;
+  const topics = date ? dayTopics : drawdownTopics;
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
-      {topics.map((topic, index) => (
+    <div
+      className={cn(
+        "grid min-w-0 grid-cols-2 gap-1.5",
+        !date && "@sm:grid-cols-4"
+      )}
+    >
+      {topics.map((topic) => (
         <Button
           aria-label={`查看账户${account} ${date ? `${date} 的` : ""}${topic}`}
-          className="h-11 flex-1 px-1.5 text-[13px] shadow-none"
+          className="h-auto min-h-11 min-w-0 px-1.5 text-[13px] whitespace-normal shadow-none"
           key={topic}
           onClick={follow}
           type="button"
           value={topic}
           variant="outline"
         >
-          {date ? `当日${topic}` : ["回撤归因", "回撤流水", "谷底日历"][index]}
+          {topicLabels[topic]}
         </Button>
       ))}
     </div>
   );
 }
 
-function Reading({ metric, value }: { metric: Metric; value: string }) {
+export function Reading({ metric, value }: { metric: Metric; value: string }) {
   const { compact, full } = metricLabel(metric, value);
   return compact === full ? (
     <bdi>{full}</bdi>
@@ -410,7 +425,7 @@ function AccountCurve({ curve, ask }: { curve: Curve; ask: Ask }) {
     (Date.parse(date) - plot.first) / 86_400_000
   );
   return (
-    <figure className="bg-sheet mt-4 min-w-0 rounded-xl border p-3.5 text-sm wrap-anywhere tabular-nums sm:p-5">
+    <figure className="bg-sheet @container mt-4 min-w-0 rounded-xl border p-3.5 text-sm wrap-anywhere tabular-nums sm:p-5">
       <figcaption>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="font-medium">收益曲线</span>
@@ -452,13 +467,17 @@ function AccountCurve({ curve, ask }: { curve: Curve; ask: Ask }) {
       </p>
       <TurningPoints date={date} plot={plot} select={select} />
       {ask !== undefined && drawdown !== null && (
-        <Queries account={account} ask={ask} />
+        <div className="mt-3">
+          <CurveQueries account={account} ask={ask} />
+        </div>
       )}
       <div className="mt-4 border-t pt-3">
         <DatePicker date={date} plot={plot} select={select} />
         <DailyValues date={date} point={exact} />
         {ask && exact && !exact.initial && (
-          <Queries account={account} ask={ask} date={date} />
+          <div className="mt-3">
+            <CurveQueries account={account} ask={ask} date={date} />
+          </div>
         )}
       </div>
     </figure>

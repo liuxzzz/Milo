@@ -118,17 +118,21 @@ export function startMonthlyReport(
   return { local: true, historyMonth: month, question, answer: null };
 }
 
+function allocationLabel(review: ConversationTurn["review"]) {
+  if (review?.kind !== "holding-filings") {
+    return "持仓分布";
+  }
+  return review.archive
+    ? `历史披露 · 第 ${review.archive.number} 项委托`
+    : "持仓财报";
+}
+
 export function historyLabel(
   month: string,
   review: ConversationTurn["review"]
 ) {
   if (month === allocationMode) {
-    if (review?.kind !== "holding-filings") {
-      return "持仓分布";
-    }
-    return review.archive
-      ? `历史披露 · 第 ${review.archive.number} 项委托`
-      : "持仓财报";
+    return allocationLabel(review);
   }
   if (review?.kind === "habits") {
     return "操作习惯";
@@ -140,7 +144,7 @@ export function historyLabel(
     return "清仓比较";
   }
   if (review.view === "curve" && review.curve) {
-    return "收益曲线与最大回撤";
+    return review.drawdownPage ? "回撤逐日归因" : "收益曲线与最大回撤";
   }
   if (review.view === "calendar" && review.calendar) {
     return `盈亏日历 · ${review.calendar.month}`;

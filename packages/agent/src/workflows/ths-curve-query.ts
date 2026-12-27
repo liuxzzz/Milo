@@ -1,3 +1,4 @@
+import { drawdownPageSize } from "@milo/contracts";
 import type { Period } from "./review-period.js";
 import { nextPage } from "./ths-review.js";
 import { continuousDates } from "./ths-trend-dates.js";
@@ -6,7 +7,7 @@ import type { Scope } from "./ths-window-query.js";
 
 type Anchor = NonNullable<Scope["curve"]>;
 export interface CurveQuery {
-  action: "curve" | "calendar" | "trades" | "contribution";
+  action: "curve" | "calendar" | "trades" | "contribution" | "days";
   anchor?: Anchor | undefined;
   date?: string | undefined;
   inherit: boolean;
@@ -33,6 +34,15 @@ const simpleDate =
 const action = /交易|操作|买卖|流水|成交/u;
 const analysis = /归因|拖累|贡献|造成|导致|哪些股票|哪几只|亏在哪/u;
 const daily = /日历/u;
+const dailyView =
+  /每日|每天|逐日|按日|按天|日度|逐天|各日|明细表|回撤明细|哪[一几]?天(?:亏|赚|赔|盈)|最亏的?一?天/u;
+const dailyFollow =
+  /回撤|期间|那段|这段|(?:逐日|逐天|按日|按天)(?:归因|贡献|明细)|哪[一几]?天(?:亏|赚|赔|盈)|最亏的?一?天/u;
+const dailyWords =
+  /逐日|每日|每天|按日|按天|日度|逐天|各日|盈亏|损益|最多|最亏|明细表|亏(?!损|在哪)|赚|赔|分解|拆解|都是|分别/gu;
+const worstDay = /最亏的?一?天/gu;
+const backToDays =
+  /^(?:请)?(?:返回|回到|再看)(?:原来|刚才)?的?(?:最大)?回撤(?:期间)?的?(?:逐日明细|明细|逐日归因)[呢吧。？！!?\s]*$/u;
 const pointDay = /谷底|最低点|低点|高点|峰值|前高|恢复日|收复日|修复日/u;
 const day = /\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d月\s*\d|今天|昨天|今日|昨日/u;
 const questions =
@@ -58,6 +68,23 @@ export const chooseCurve =
 export const resetAccounts = /全部账户|所有账户|各账户|每个账户/u;
 
 export function curveFilter(q: string, type: CurveQuery["action"]) {
+  if (type === "days") {
+    if (
+      pointDay.test(q) ||
+      equity.test(q) ||
+      fund.test(q) ||
+      resetAccounts.test(q)
+    ) {
+      return;
+    }
+    return q
+      .replace(dailyWords, "")
+      .replace(connectors, "")
+      .replace(general, "")
+      .trim()
+      ? undefined
+      : "逐日归因";
+  }
   const detail = type !== "curve";
   const rest = (detail ? q.replace(calendar, "").replace(connectors, "") : q)
     .replace(general, "")
@@ -103,9 +130,27 @@ function actionOf(q: string): CurveQuery["action"] {
   return "curve";
 }
 
+function wantsDays(q: string, prior?: Scope) {
+  if (q.includes("回撤")) {
+    return dailyView.test(q);
+  }
+  // A calendar opened from a curve still owns questions about its worst day.
+  return (
+    !(prior?.calendar || daily.test(q)) &&
+    (prior?.curve || prior?.curveOrigin) &&
+    dailyView.test(q) &&
+    dailyFollow.test(q)
+  );
+}
+
 function intent(q: string, prior?: Scope) {
   const last = prior?.curve;
   const link = last ?? prior?.curveOrigin?.source;
+  if (wantsDays(q, prior)) {
+    return unsupported.test(q) || action.test(q) || daily.test(q)
+      ? curveHint
+      : ({ link, byDay: false, mode: "days" } as const);
+  }
   const drill = action.test(q) || analysis.test(q) || daily.test(q);
   const byDay = Boolean(last && day.test(q) && drill && !topic.test(q));
   const follow = link && (when.test(q) || (period.test(q) && drill));
@@ -136,12 +181,42 @@ function intent(q: string, prior?: Scope) {
   return { link, byDay, mode } as const;
 }
 
+function navigateDays(
+  q: string,
+  prior?: Scope
+): CurveQuery | string | undefined {
+  const restore = backToDays.test(q);
+  const page =
+    prior?.drawdownPage ??
+    (restore ? prior?.curveOrigin?.drawdownPage : undefined);
+  const link = prior?.curve ?? prior?.curveOrigin?.source;
+  if (restore && !(page && link)) {
+    return "请先查「回撤期间的逐日归因」，再返回回撤明细。";
+  }
+  if (link && page && (restore || nextPage.test(q) || previous.test(q))) {
+    const delta = nextPage.test(q) ? drawdownPageSize : -drawdownPageSize;
+    const shift = restore ? 0 : delta;
+    return {
+      action: "days",
+      range: link,
+      anchor: link,
+      inherit: true,
+      text: "",
+      offset: page.offset + shift,
+    };
+  }
+}
+
 export function curveRequest(
   turn: Turn,
   q: string
 ): CurveQuery | string | undefined {
   const { prior } = turn;
   const last = prior?.curve;
+  const days = navigateDays(q, prior);
+  if (days) {
+    return days;
+  }
   if (last && (nextPage.test(q) || previous.test(q))) {
     return {
       action: "curve",
@@ -156,7 +231,11 @@ export function curveRequest(
   if (!request || typeof request === "string") {
     return request;
   }
-  return target(turn, q, request);
+  return target(
+    turn,
+    request.mode === "days" ? q.replace(worstDay, "最亏") : q,
+    request
+  );
 }
 function target(
   turn: Turn,

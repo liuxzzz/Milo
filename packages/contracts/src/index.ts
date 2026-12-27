@@ -160,6 +160,11 @@ export {
 } from "./review-closures.js";
 export { type ReviewCurves, reviewCurvesSchema } from "./review-curves.js";
 export {
+  drawdownPageSize,
+  type ReviewDrawdownDays,
+  reviewDrawdownDaysSchema,
+} from "./review-drawdown-days.js";
+export {
   type HabitEntry,
   type HabitItem,
   habitPageSize,

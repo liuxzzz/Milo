@@ -473,3 +473,194 @@ test("curve data is bound to the matching range and stays out of subsequent requ
     false
   );
 });
+
+const byDay = "账户1 回撤期间的逐日归因";
+const restoreDays = "返回回撤明细";
+
+test("daily drawdown, same-day trades and fees round trip through one account across rebased months", async () => {
+  const original = await ask(query);
+  const answer = await ask(byDay, original);
+  const report = answer.drawdownDays;
+  assert.ok(report, answer.text);
+  assert.equal(report.peak, peak);
+  assert.equal(report.start, decline.start);
+  assert.equal(report.trough, trough);
+  assert.deepEqual(
+    report.items.map(({ date, drawdownPct, drag }) => [
+      date,
+      drawdownPct,
+      drag?.profit,
+    ]),
+    [
+      [octoberClose, "10", "-12"],
+      ["2026-11-02", "15", "-6"],
+      [trough, "25", "-12"],
+    ]
+  );
+  assert.ok(answer.text.includes("合计 **-30.00**"));
+  assert.ok(
+    answer.text.includes("单日最大亏损 -12.00（2026-10-30、2026-11-03）")
+  );
+  assert.deepEqual(scope(answer).curve, { ...range, accounts: [1] });
+  const day = await ask(daily, answer);
+  const list = await ask("那天的交易流水", day);
+  const detail = await ask(fees, list);
+  for (const step of [day, list, detail]) {
+    const current = scope(step);
+    assert.deepEqual(current.period, {
+      start: trough,
+      end: trough,
+      versions: [november.revision],
+    });
+    assert.deepEqual(current.curveOrigin, {
+      account: 1,
+      source: scope(answer).curve,
+      drawdownPage: scope(answer).drawdownPage,
+    });
+  }
+  assert.ok(
+    detail.text.includes("6.25") && detail.text.includes("#2-2"),
+    detail.text
+  );
+  const restored = await ask(restoreDays, detail);
+  assert.deepEqual(restored.drawdownDays, report);
+  assert.deepEqual(
+    curves(await ask(back, restored), [1]),
+    original.curves?.slice(0, 1)
+  );
+  const whole = await ask(attribution, answer);
+  assert.deepEqual(scope(whole).period, decline);
+  assert.equal(scope(whole).curveOrigin?.drawdownPage, undefined);
+});
+
+function followUps(prior: ChatResponse, questions: string[]) {
+  return Promise.all(questions.map((question) => ask(question, prior)));
+}
+
+test("daily loss questions use only the chosen curve and leave calendar and timing queries intact", async () => {
+  const full = await ask(query);
+  const page = await ask(maximum, full);
+  const direct = await ask("账户1最近三个月的回撤期间逐日归因");
+  assert.ok(direct.drawdownDays, direct.text);
+  for (const reply of await followUps(page, [
+    "逐日归因",
+    "最大回撤期间哪天亏得最多？",
+    "这期间每天哪些品种拖累最大",
+    "回撤期间每天的亏损和盈利",
+    "按天看回撤",
+    "这段时间最亏的一天",
+    "回撤期间哪一天亏损最多",
+  ])) {
+    assert.deepEqual(reply.drawdownDays, direct.drawdownDays, reply.text);
+  }
+  const cal = await ask("11月盈亏日历", direct);
+  assert.equal(scope(cal).calendar?.month, november.month);
+  assert.equal(cal.drawdownDays, undefined);
+  const troughCalendar = await ask(calendar, page);
+  const worst = await ask("哪天亏得最多", troughCalendar);
+  assert.equal(scope(worst).calendar?.focus, "worst", worst.text);
+  assert.equal(worst.drawdownDays, undefined);
+  for (const reply of await followUps(full, [
+    "回撤期间的逐日归因",
+    "账户1 回撤期间每天的未知品种归因",
+    "账户1 逐日回撤的年化收益率",
+    "账户1 回撤期间逐日股票归因",
+    "账户1和账户2 回撤期间逐日归因",
+  ])) {
+    assert.equal(reply.drawdownDays, undefined, reply.text);
+    noData(reply);
+  }
+  for (const reply of await followUps(direct, [
+    "账户2 2026-11-03 的收益归因",
+    "2026-10-27 的交易流水",
+    "2026-11-30 的收益归因",
+  ])) {
+    noData(reply);
+  }
+  const rising = await ask("账户1 所选月回撤逐日归因");
+  assert.ok(rising.text.includes("没有发生回撤"), rising.text);
+});
+
+test("day pages keep transaction-only dates and omit unreconciled leaders, even across direct jumps", async () => {
+  const a = book(
+    "A",
+    [novemberClose, "100"],
+    ...Array.from(
+      { length: 7 },
+      (_, i): Observation => [`2026-12-0${i + 2}`, String(99 - i), -1]
+    )
+  );
+  const [transaction] = a.transactions;
+  const [conflict, second, third] = a.attribution?.days ?? [];
+  const item = second?.items?.[0];
+  const unsafe = third?.items?.[0];
+  assert.ok(transaction && conflict && item && unsafe);
+  a.transactions.push({ ...transaction, date: "2026-12-01" });
+  conflict.profit = "-2";
+  item.name = "private-A";
+  unsafe.name = "<>**";
+  unsafe.symbol = "[]";
+  const current = { ...month(today, a), revision: december.revision };
+  const lookup = (q: string, prior?: ChatResponse) => ask(q, prior, [current]);
+  const first = await lookup("账户1所选月回撤逐日归因");
+  const card = first.drawdownDays;
+  assert.ok(card, first.text);
+  assert.equal(card.count, 8);
+  assert.equal(card.items.length, 6);
+  assert.deepEqual(card.items[0], {
+    date: "2026-12-01",
+    profit: null,
+    drawdownPct: null,
+    entries: 1,
+    status: "incomplete",
+  });
+  assert.equal(card.items[1]?.status, "mismatch");
+  assert.equal(card.items[1]?.drag, undefined);
+  assert.ok(card.items[2]?.drag?.label.includes("已隐藏"));
+  assert.equal(card.items[3]?.drag?.label, "未提供");
+  const only = await lookup("2026-12-01 的交易流水", first);
+  assert.deepEqual(scope(only).windowRows?.choices, [1]);
+  assert.deepEqual((await lookup(restoreDays, only)).drawdownDays, card);
+  const last = await lookup("下一页", first);
+  assert.equal(last.drawdownDays?.offset, 6, last.text);
+  assert.deepEqual(scope(last).drawdownPage?.dates, [
+    "2026-12-07",
+    "2026-12-08",
+  ]);
+  const jump = await lookup("2026-12-08 的收益归因", first);
+  assert.deepEqual(
+    (await lookup(restoreDays, jump)).drawdownDays,
+    last.drawdownDays
+  );
+  assert.deepEqual((await lookup("上一页", last)).drawdownDays, card);
+  assert.ok((await lookup("下一页", last)).text.includes("最后一页"));
+});
+
+test("rebuild day references from the original curve and invalidate all follow-ups when another month changes", async () => {
+  const page = await ask(byDay, await ask(query));
+  const day = await ask(daily, page);
+  const fake = {
+    ...page,
+    review: {
+      ...scope(page),
+      drawdownPage: { offset: 0, dates: [peak, trough] },
+    },
+  };
+  for (const reply of await followUps(fake, [daily, "下一页"])) {
+    assert.ok(reply.text.includes("不一致"), reply.text);
+    assert.equal(reply.review, undefined);
+    noData(reply);
+  }
+  const changed = [{ ...october, revision: randomUUID() }, november, december];
+  for (const reply of await Promise.all([
+    ask(daily, page, changed),
+    ask("下一页", page, changed),
+    ask("那天的交易流水", day, changed),
+    ask(restoreDays, day, changed),
+  ])) {
+    noData(reply);
+    assert.ok(reply.text.includes("已更新"), reply.text);
+    assert.equal(reply.drawdownDays, undefined);
+    assert.equal(reply.review, undefined);
+  }
+});

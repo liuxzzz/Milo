@@ -4,6 +4,10 @@ import { holdingFilingsScopeSchema } from "./holding-filings.js";
 import { csvMaxBytes, LedgerCsvError, parseCsvRows } from "./ledger-csv.js";
 import { calendarScopeSchema } from "./review-calendars.js";
 import { closureScopeSchema } from "./review-closures.js";
+import {
+  drawdownPageSchema,
+  validDrawdownScope,
+} from "./review-drawdown-days.js";
 import { habitScopeSchema } from "./review-habits.js";
 import { positionPageSize } from "./review-position-chart.js";
 import { reviewPeriodSchema, thsMonthKey } from "./ths-history.js";
@@ -309,9 +313,14 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       cashDetail: z.literal(true).optional(),
       trend: trendSchema.optional(),
       curve: curveScopeSchema.optional(),
+      drawdownPage: drawdownPageSchema.optional(),
       // A drill-down carries the source range and ordinal, never the curve itself.
       curveOrigin: z
-        .strictObject({ source: curveScopeSchema, account: z.int().positive() })
+        .strictObject({
+          source: curveScopeSchema,
+          account: z.int().positive(),
+          drawdownPage: drawdownPageSchema.optional(),
+        })
         .refine(({ source, account }) => source.accounts.includes(account))
         .optional(),
       calendar: calendarScopeSchema.optional(),
@@ -347,6 +356,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       symbol: z.string().min(1).max(256).optional(),
       offset: z.int().nonnegative().optional(),
     })
+    .refine(validDrawdownScope)
     .refine((s) => {
       if (!s.closures) {
         return true;

@@ -82,6 +82,8 @@ Ask **最近三个月的收益曲线** for a three-month return curve, then **�
 
 Maximum drawdown is the largest percentage decline from a peak to a later trough. The recovery date is the first recorded date after the trough when the index reaches or exceeds that peak. Ask **回撤期间哪些股票拖累了我** for stocks that contributed losses, then **那段时间的交易流水** for transactions. Both queries cover the day after the peak through the trough date, inclusive. Ask **返回曲线** to return to the chart, then **账户1 谷底当天的盈亏日历** to check the trough date on account 1's calendar.
 
+Select **逐日归因** below the curve or ask **账户1 回撤期间哪天亏得最多** to see the largest daily loss during the drawdown. Each page lists up to six dates, including days with only transaction records. Milo shows the biggest losing and gaining instruments only when the account, calendar and instrument totals agree. Select **当日交易流水**, ask **L1 的手续费和备注** to check the fee and note, then select **返回回撤明细** to return to that page.
+
 Ask **11月30日到12月4日的收益归因** to span two months, or **今年以来的收益** for the year to date. Sync each month in the range first. Older imports may need a fresh sync to add daily instrument data. Milo sums only recorded days within each account. It flags dates that fail reconciliation and never fills missing days with zeroes.
 
 Ask **收益归因** for each account’s largest gains and losses and a chart of instrument contributions. Follow up with **哪些股票赚钱了** and **亏的呢** to filter by sign. Milo checks the ledger’s daily figures and account totals, shows any unexplained difference separately and leaves missing currencies unknown. Sync older months again to add contribution data.

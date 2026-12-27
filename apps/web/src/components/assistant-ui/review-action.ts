@@ -19,6 +19,7 @@ interface Target<Choice> {
 type ReviewView =
   | "calendar"
   | "curve"
+  | "drawdownOrigin"
   | "cleared"
   | "timeline"
   | "positions"
@@ -30,11 +31,13 @@ function matchesView(turn: ConversationTurn, month: string, view: ReviewView) {
   if (view === "habits") {
     return review?.kind === "habits" && review.month === month;
   }
-  return (
-    review?.kind === "ths" &&
-    review.month === month &&
-    (view === "timeline" ? Boolean(turn.timeline) : review.view === view)
-  );
+  if (review?.kind !== "ths" || review.month !== month) {
+    return false;
+  }
+  if (view === "drawdownOrigin") {
+    return Boolean(review.curveOrigin?.drawdownPage);
+  }
+  return view === "timeline" ? Boolean(turn.timeline) : review.view === view;
 }
 
 // The selected chat month owns the scope even when the figure shows a

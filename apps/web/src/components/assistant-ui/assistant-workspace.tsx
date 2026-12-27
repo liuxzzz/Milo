@@ -15,6 +15,7 @@ import {
   type ReviewCharts,
   type ReviewClosures,
   type ReviewCurves,
+  type ReviewDrawdownDays,
   type ReviewHabits,
   type ReviewPositionChart,
   type ReviewTimeline,
@@ -37,7 +38,7 @@ import {
   conversationApi,
   errorText,
 } from "./conversation-api";
-import { curveTarget } from "./curve-ui";
+import { bindCurveAction } from "./curve-ui";
 import { habitsTarget } from "./habits-ui";
 import {
   allocationMode,
@@ -76,6 +77,7 @@ interface DisplayMessage {
       closures?: ReviewClosures;
       calendars?: ReviewCalendars;
       curves?: ReviewCurves;
+      drawdownDays?: ReviewDrawdownDays;
       habits?: ReviewHabits;
       positionChart?: ReviewPositionChart;
       timeline?: ReviewTimeline;
@@ -114,6 +116,7 @@ function displayMessages(turns: ConversationTurn[]) {
               ...(turn.closures && { closures: turn.closures }),
               ...(turn.calendars?.length && { calendars: turn.calendars }),
               ...(turn.curves?.length && { curves: turn.curves }),
+              ...(turn.drawdownDays && { drawdownDays: turn.drawdownDays }),
               ...(turn.habits && { habits: turn.habits }),
               ...(turn.positionChart && { positionChart: turn.positionChart }),
               ...(turn.timeline && { timeline: turn.timeline }),
@@ -465,10 +468,7 @@ export function AssistantWorkspace({
     calendarTarget(lastTurn, month, blocked),
     submitReview
   );
-  const curveAction = bindReviewAction(
-    curveTarget(lastTurn, month, blocked),
-    submitReview
-  );
+  const curveAction = bindCurveAction(lastTurn, month, blocked, submitReview);
   const interrupted = lastTurn?.answer === null && sameScope(lastTurn, month);
   const issue = error || (interrupted ? "上次提问还没有收到回答。" : "");
   const messages = useMemo(() => displayMessages(turns), [turns]);

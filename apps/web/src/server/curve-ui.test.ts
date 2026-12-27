@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { conversationTurnSchema, reviewCurvesSchema } from "@milo/contracts";
 import {
+  conversationTurnSchema,
+  drawdownPageSize,
+  type ReviewDrawdownDays,
+  reviewCurvesSchema,
+} from "@milo/contracts";
+import {
+  bindCurveAction,
   type Curve,
   curvePlot,
   curveTarget,
+  drawdownPage,
   drawdownTopics,
   locateDay,
   metricLabel,
@@ -156,7 +163,7 @@ test("zero drawdown and unrecovered declines retain different markers and valid 
   }
 });
 
-test("all five follow-ups keep the chat month and exact original account, with no series in the request", () => {
+test("curve follow-ups keep the chat month and exact original account, with no series in the request", () => {
   assert.equal(
     historyLabel(historyMonth, previous.review),
     "收益曲线与最大回撤"
@@ -186,6 +193,7 @@ test("all five follow-ups keep the chat month and exact original account, with n
   action.ask({ account: 3, date: "2026-11-02", topic: "交易流水" });
   assert.deepEqual(sent, [
     "账户1 回撤期间的收益归因",
+    "账户1 回撤期间的逐日归因",
     "账户1 回撤期间的交易流水",
     "账户1 谷底当天的盈亏日历",
     "账户1 2026-11-05 的收益归因",
@@ -227,4 +235,249 @@ test("holdings, stale or busy messages, baseline, unknown dates, missing account
     holdingsOnly: true,
     messages: [{ role: "user", content: "持仓" }],
   });
+});
+
+const version = randomUUID();
+const source = {
+  start: curve.start,
+  end: curve.end,
+  versions: [version],
+  accounts: [1],
+};
+const scope = {
+  kind: "ths",
+  month: historyMonth,
+  revision: randomUUID(),
+  view: "curve",
+  curve: source,
+  account: 1,
+} as const;
+const recorded = ["03", "04", "05", "06", "09", "10", "15"].map(
+  (d) => `2026-11-${d}`
+);
+
+function days(offset = 0): ReviewDrawdownDays {
+  return {
+    account: 1,
+    peak: "2026-11-02",
+    start: "2026-11-03",
+    trough: "2026-11-15",
+    currency: "CNY",
+    offset,
+    count: recorded.length,
+    items: recorded
+      .slice(offset, offset + drawdownPageSize)
+      .map((date, index) => {
+        if (index === 1) {
+          return {
+            date,
+            profit: null,
+            drawdownPct: null,
+            entries: 1,
+            status: "incomplete",
+          };
+        }
+        if (index === 2) {
+          return {
+            date,
+            profit: "0",
+            drawdownPct: "1",
+            entries: 0,
+            status: "mismatch",
+          };
+        }
+        return {
+          date,
+          profit: "-9.01",
+          drawdownPct: offset ? "5.02" : "0.5",
+          entries: 3,
+          status: "matched",
+          drag: { label: "合成甲", profit: "-5.005", ties: 2 },
+          gain: { label: "合成乙", profit: "1", ties: 1 },
+        };
+      }),
+  };
+}
+
+function pageTurn(offset = 0) {
+  const report = days(offset);
+  return conversationTurnSchema.parse({
+    id: randomUUID(),
+    historyMonth,
+    local: true,
+    question: "账户1 回撤期间的逐日归因",
+    answer: "按日复核",
+    drawdownDays: report,
+    review: {
+      ...scope,
+      drawdownPage: { offset, dates: report.items.map((item) => item.date) },
+    },
+  });
+}
+
+test("drawdown navigation is limited to the active page's dates, original curve account and available pages", () => {
+  const first = pageTurn();
+  assert.equal(historyLabel(historyMonth, first.review), "回撤逐日归因");
+  assert.deepEqual(drawdownPage(days()), {
+    back: false,
+    more: true,
+    range: "第 1–6 天，共 7 天",
+  });
+  const calls: string[] = [];
+  const action = bindCurveAction(
+    first,
+    historyMonth,
+    false,
+    (request, after) => {
+      assert.equal(after, first.id);
+      calls.push(request.question);
+      const { body } = chatPayload([
+        previous,
+        first,
+        { ...request, id: randomUUID() },
+      ]);
+      assert.deepEqual(JSON.parse(body), {
+        local: true,
+        historyMonth,
+        review: first.review,
+        messages: [{ role: "user", content: request.question }],
+      });
+    }
+  );
+  assert.ok(action);
+  assert.equal(action.messageId, `${first.id}-answer`);
+  assert.equal(action.returnToDays, undefined);
+  action.ask({ account: 1, date: "2026-11-03", topic: "收益归因" });
+  action.ask({ account: 1, date: "2026-11-04", topic: "交易流水" });
+  action.ask({ account: 2, date: "2026-11-03", topic: "收益归因" });
+  action.ask({ account: 1, topic: "回撤期间的逐日归因" });
+  for (const date of ["2026-11-02", "2026-11-07", "2026-11-15"]) {
+    action.ask({ account: 1, date, topic: "交易流水" });
+  }
+  action.ask("上一页");
+  action.ask("下一页");
+  action.ask("返回曲线");
+  action.ask("返回回撤明细");
+  assert.deepEqual(calls, [
+    "账户1 2026-11-03 的收益归因",
+    "账户1 2026-11-04 的交易流水",
+    "下一页",
+    "返回曲线",
+  ]);
+  const last = pageTurn(drawdownPageSize);
+  assert.deepEqual(drawdownPage(days(drawdownPageSize)), {
+    back: true,
+    more: false,
+    range: "第 7 天，共 7 天",
+  });
+  const target = curveTarget(last, historyMonth, false);
+  assert.ok(target);
+  assert.equal(target.request("上一页")?.question, "上一页");
+  assert.equal(target.request("下一页"), null);
+  assert.equal(target.request("返回曲线")?.question, "返回曲线");
+  assert.equal(
+    target.request({ account: 1, date: "2026-11-03", topic: "交易流水" }),
+    null
+  );
+  assert.equal(
+    target.request({ account: 1, date: "2026-11-15", topic: "收益归因" })
+      ?.question,
+    "账户1 2026-11-15 的收益归因"
+  );
+});
+
+test("historical, mixed or unbound drawdown pages are read-only and never become holdings context", () => {
+  const first = pageTurn();
+  const report = days();
+  assert.equal(curveTarget(first, null, false), null);
+  assert.equal(curveTarget(first, curve.start.slice(0, 7), false), null);
+  assert.equal(curveTarget(first, historyMonth, true), null);
+  for (const patch of [
+    { answer: null },
+    { local: undefined },
+    { holdingsOnly: true as const },
+    { allocation: true as const },
+    { review: undefined },
+    { review: scope },
+    { drawdownDays: undefined },
+    { drawdownDays: { ...report, account: 3 } },
+    { drawdownDays: { ...report, offset: drawdownPageSize } },
+    { drawdownDays: { ...report, items: report.items.slice().reverse() } },
+  ]) {
+    assert.equal(
+      curveTarget({ ...first, ...patch }, historyMonth, false),
+      null
+    );
+  }
+  const { body } = chatPayload([
+    first,
+    { id: randomUUID(), holdingsOnly: true, question: "持仓", answer: null },
+  ]);
+  assert.deepEqual(JSON.parse(body), {
+    holdingsOnly: true,
+    messages: [{ role: "user", content: "持仓" }],
+  });
+});
+
+test("a day drill-down can return to its exact drawdown page even after the daily directory renumbers accounts", () => {
+  const origin = {
+    source,
+    account: 1,
+    drawdownPage: { offset: 6, dates: ["2026-11-15"] },
+  };
+  for (const trades of [false, true]) {
+    const detail = conversationTurnSchema.parse({
+      id: randomUUID(),
+      historyMonth,
+      local: true,
+      question: trades
+        ? "账户1 2026-11-15 的交易流水"
+        : "账户1 2026-11-15 的收益归因",
+      answer: "当日记录",
+      review: {
+        kind: "ths",
+        month: historyMonth,
+        revision: scope.revision,
+        view: "contribution",
+        account: 2,
+        period: { start: "2026-11-15", end: "2026-11-15", versions: [version] },
+        curveOrigin: origin,
+        ...(trades && {
+          windowRows: { kind: "trades", offset: 0, choices: [1] },
+        }),
+      },
+    });
+    const sent: string[] = [];
+    const action = bindCurveAction(
+      detail,
+      historyMonth,
+      false,
+      (request, after) => {
+        assert.equal(after, detail.id);
+        sent.push(request.question);
+        const { body } = chatPayload([
+          detail,
+          { ...request, id: randomUUID() },
+        ]);
+        assert.deepEqual(JSON.parse(body).review.curveOrigin, origin);
+      }
+    );
+    assert.ok(action?.returnToDays);
+    action.returnToDays();
+    action.ask("返回曲线");
+    action.ask("下一页");
+    action.ask({ account: 2, date: "2026-11-15", topic: "交易流水" });
+    assert.deepEqual(sent, ["返回回撤明细"]);
+    assert.equal(
+      bindCurveAction(detail, historyMonth, true, assert.fail),
+      undefined
+    );
+    assert.equal(bindCurveAction(detail, null, false, assert.fail), undefined);
+    assert.ok(detail.review?.kind === "ths");
+    const plain = {
+      ...detail,
+      review: { ...detail.review, curveOrigin: { source, account: 1 } },
+    };
+    assert.equal(curveTarget(plain, historyMonth, false), null);
+  }
 });

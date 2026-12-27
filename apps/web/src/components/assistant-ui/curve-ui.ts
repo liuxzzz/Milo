@@ -1,24 +1,119 @@
-import type { ConversationTurn, ReviewCurves } from "@milo/contracts";
+import type {
+  ConversationTurn,
+  ReviewCurves,
+  ReviewDrawdownDays,
+} from "@milo/contracts";
 import { Decimal } from "@milo/domain";
 import type { CalendarChoice } from "./calendar-ui";
-import { type ReviewAction, reviewTarget } from "./review-action";
+import {
+  bindReviewAction,
+  type ReviewAction,
+  type ReviewRequest,
+  reviewTarget,
+} from "./review-action";
 
 export type Curve = ReviewCurves[number];
 export const drawdownTopics = [
   "回撤期间的收益归因",
+  "回撤期间的逐日归因",
   "回撤期间的交易流水",
   "谷底当天的盈亏日历",
 ] as const;
 type CurveChoice =
+  | "上一页"
+  | "下一页"
+  | "返回曲线"
+  | "返回回撤明细"
   | CalendarChoice
   | { account: number; topic: (typeof drawdownTopics)[number] };
-export type CurveAction = ReviewAction<CurveChoice>;
+export type CurveAction = ReviewAction<CurveChoice> & {
+  returnToDays?: () => void;
+};
+
+export function drawdownPage({ offset, count, items }: ReviewDrawdownDays) {
+  const end = offset + items.length;
+  const shown = items.length === 1 ? String(end) : `${offset + 1}–${end}`;
+  return {
+    back: offset > 0,
+    more: end < count,
+    range: `第 ${shown} 天，共 ${count} 天`,
+  };
+}
+
+function dateQuestion({ account, date, topic }: CalendarChoice) {
+  return topic === "收益归因" || topic === "交易流水"
+    ? `账户${account} ${date} 的${topic}`
+    : null;
+}
+
+function drawdownTarget(
+  latest: ConversationTurn,
+  month: string | null,
+  blocked: boolean
+) {
+  const { review, drawdownDays: report } = latest;
+  if (
+    !report ||
+    review?.kind !== "ths" ||
+    !review.drawdownPage ||
+    review.account !== report.account ||
+    review.curve?.accounts.length !== 1 ||
+    review.curve.accounts[0] !== report.account ||
+    review.drawdownPage.offset !== report.offset ||
+    review.drawdownPage.dates.length !== report.items.length ||
+    !review.drawdownPage.dates.every(
+      (date, i) => report.items[i]?.date === date
+    )
+  ) {
+    return null;
+  }
+  const { back, more } = drawdownPage(report);
+  const { dates } = review.drawdownPage;
+  return reviewTarget<CurveChoice>(
+    latest,
+    month,
+    blocked,
+    "curve",
+    (choice) => {
+      if (typeof choice === "string") {
+        const allowed =
+          choice === "返回曲线" ||
+          (back && choice === "上一页") ||
+          (more && choice === "下一页");
+        return allowed ? choice : null;
+      }
+      if (
+        !("date" in choice) ||
+        choice.account !== report.account ||
+        !dates.includes(choice.date)
+      ) {
+        return null;
+      }
+      return dateQuestion(choice);
+    }
+  );
+}
 
 export function curveTarget(
   latest: ConversationTurn | undefined,
   month: string | null,
   blocked: boolean
 ) {
+  if (latest?.drawdownDays) {
+    return drawdownTarget(latest, month, blocked);
+  }
+  if (
+    latest?.review?.kind === "ths" &&
+    latest.review.curveOrigin?.drawdownPage
+  ) {
+    return reviewTarget<CurveChoice>(
+      latest,
+      month,
+      blocked,
+      "drawdownOrigin",
+      (choice) => (choice === "返回回撤明细" ? choice : null)
+    );
+  }
   if (!latest?.curves?.length) {
     return null;
   }
@@ -29,6 +124,9 @@ export function curveTarget(
     blocked,
     "curve",
     (choice) => {
+      if (typeof choice === "string") {
+        return null;
+      }
       const { account, topic } = choice;
       const curve = curves.find((entry) => entry.account === account);
       if (!curve) {
@@ -43,13 +141,30 @@ export function curveTarget(
         ) {
           return null;
         }
-        return `账户${account} ${date} 的${topic}`;
+        return dateQuestion(choice);
       }
       return curve.drawdown && drawdownTopics.includes(choice.topic)
         ? `账户${account} ${topic}`
         : null;
     }
   );
+}
+
+export function bindCurveAction(
+  latest: ConversationTurn | undefined,
+  month: string | null,
+  blocked: boolean,
+  submit: (request: ReviewRequest, after: string) => void
+): CurveAction | undefined {
+  const action = bindReviewAction(curveTarget(latest, month, blocked), submit);
+  if (
+    action &&
+    latest?.review?.kind === "ths" &&
+    latest.review.curveOrigin?.drawdownPage
+  ) {
+    return { ...action, returnToDays: () => action.ask("返回回撤明细") };
+  }
+  return action;
 }
 
 export function returnLabel(value: string) {

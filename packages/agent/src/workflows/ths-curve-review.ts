@@ -14,6 +14,7 @@ import {
   curveRequest,
   resetAccounts,
 } from "./ths-curve-query.js";
+import { drawdownDays } from "./ths-drawdown-days.js";
 import {
   periodDirectory,
   readPeriodHistory,
@@ -204,7 +205,7 @@ function render(
     ...cards.map((row) => row.text),
     paging,
     curves.some((c) => c.drawdown)
-      ? "可按账户查回撤期间的收益归因和证券交易流水，或查看谷底当天的盈亏日历。"
+      ? "可按账户查回撤期间的逐日归因、收益归因和证券交易流水，或查看谷底当天的盈亏日历。"
       : "",
     "同花顺投资账本 · 仅用本机月报返回的账户净值指数，未推算无记录日期或盘中波动。",
   ]
@@ -313,7 +314,14 @@ async function drill(
     return { text: chooseCurve, review: turn.prior };
   }
   const source = request.anchor ?? sourceOf(request, months, visible);
-  const dates = drawdownDates(entry, source, request);
+  const days = drawdownDays(turn, entry, source, request, months);
+  if (days && "text" in days) {
+    return days;
+  }
+  const dates =
+    days && request.date
+      ? { start: request.date, end: request.date }
+      : drawdownDates(entry, source, request);
   if (typeof dates === "string") {
     return { text: dates, review: turn.prior };
   }
@@ -372,12 +380,22 @@ async function drill(
       : `曲线账户 ${entry.account} 在此区间对应账户 ${account}。`;
   return {
     ...answer,
-    text: [intro + changed, answer.text, "回复「返回曲线」回到原区间。"]
+    text: [
+      intro + changed,
+      answer.text,
+      days
+        ? "回复「返回回撤明细」回看该日所在页，或回复「返回曲线」。"
+        : "回复「返回曲线」回到原区间。",
+    ]
       .filter(Boolean)
       .join("\n\n"),
     review: {
       ...review,
-      curveOrigin: { source, account: entry.account },
+      curveOrigin: {
+        source,
+        account: entry.account,
+        ...(days && { drawdownPage: days.day }),
+      },
     },
   };
 }
