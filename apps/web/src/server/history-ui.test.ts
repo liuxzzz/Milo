@@ -5,17 +5,22 @@ import {
   type ConversationTurn,
   chatRequestSchema,
   conversationMessageSchema,
+  type LedgerStatus,
   type ThsMonthSummary,
 } from "@milo/contracts";
 import {
   allocationMode,
+  canRetryTurn,
   canUseMode,
   chatScope,
   currentMonth,
   draftKey,
+  hasThsHoldings,
   historyLabel,
   readSelectedMonth,
+  rememberReviewForReconnect,
   sameScope,
+  savedReviewMonth,
   saveSelectedMonth,
   shouldImportOnOpen,
   syncRequest,
@@ -25,12 +30,84 @@ import {
 } from "../components/assistant-ui/history-ui";
 import { chatPayload } from "../lib/chat-context";
 
+const noHoldings: LedgerStatus = {
+  authorized: true,
+  source: null,
+  holdingCount: 0,
+  importedAt: null,
+};
+const emptyThs = {
+  ...noHoldings,
+  source: "ths" as const,
+  importedAt: "2025-01-01T08:00:00Z",
+};
+
+test("a saved month works without holdings, but neither model nor distribution can be selected or retried", () => {
+  for (const snapshot of [
+    null,
+    noHoldings,
+    { ...noHoldings, source: "ths" as const },
+    { ...emptyThs, source: "csv" as const, holdingCount: 1 },
+  ]) {
+    for (const configured of [false, true]) {
+      assert.equal(canUseMode(null, configured, snapshot), false);
+      assert.equal(canUseMode(allocationMode, configured, snapshot), false);
+      assert.ok(canUseMode("2025-01", configured, snapshot));
+    }
+    assert.equal(hasThsHoldings(snapshot), false);
+  }
+});
+
+test("an unavailable holdings retry does not block a periodic report in a month-only workspace", () => {
+  const pending = (mode: string | null) => ({
+    ...chatScope(mode),
+    id: randomUUID(),
+    question: "继续",
+    answer: null,
+  });
+  for (const mode of [null, allocationMode]) {
+    const turn = pending(mode);
+    assert.equal(canRetryTurn(turn, true, noHoldings), false);
+    assert.equal(canRetryTurn(turn, true, emptyThs), true);
+    assert.equal(canRetryTurn(turn, false, emptyThs), mode === allocationMode);
+    assert.equal(sameScope(turn, "2025-01"), false);
+  }
+  const monthly = pending("2025-01");
+  assert.equal(canRetryTurn(monthly, false, null), true);
+  assert.equal(
+    canRetryTurn({ ...monthly, answer: "已完成" }, false, null),
+    false
+  );
+  assert.equal(canRetryTurn(undefined, true, emptyThs), false);
+});
+
+test("a confirmed empty THS snapshot remains usable even after authorization expires", () => {
+  const snapshot = { ...emptyThs, authorized: false };
+  assert.ok(hasThsHoldings(snapshot));
+  assert.ok(canUseMode(allocationMode, false, snapshot));
+  assert.ok(canUseMode(null, true, snapshot));
+  assert.equal(canUseMode(null, false, snapshot), false);
+});
+
+test("month-only entry restores a saved selection or opens the latest available Beijing month", () => {
+  const rows = ["2025-04", "2024-12", "2025-03", "2025-01"].map((month) => ({
+    month,
+  }));
+  const latest = "2025-03";
+  assert.equal(savedReviewMonth("2024-12", rows, latest), "2024-12");
+  for (const mode of [null, allocationMode, "2025-02", "2025-04"]) {
+    assert.equal(savedReviewMonth(mode, rows, latest), "2025-03");
+  }
+  assert.equal(savedReviewMonth("2025-03", [], latest), null);
+  assert.equal(savedReviewMonth(null, [{ month: "2025-04" }], latest), null);
+});
+
 test("without a configured model only local destinations can be selected, sent or retried", () => {
-  assert.equal(canUseMode(null, false), false);
-  assert.equal(canUseMode(null, true), true);
+  assert.equal(canUseMode(null, false, emptyThs), false);
+  assert.equal(canUseMode(null, true, emptyThs), true);
   for (const mode of ["", "holdings", "2026-13", "9999-12"]) {
-    assert.equal(canUseMode(mode, false), false);
-    assert.equal(canUseMode(mode, true), false);
+    assert.equal(canUseMode(mode, false, emptyThs), false);
+    assert.equal(canUseMode(mode, true, emptyThs), false);
   }
   const question = "仅在本机查看";
   const old = {
@@ -40,8 +117,8 @@ test("without a configured model only local destinations can be selected, sent o
     ...chatScope(null),
   };
   for (const mode of [allocationMode, "2025-01"]) {
-    assert.ok(canUseMode(mode, false));
-    assert.ok(canUseMode(mode, true));
+    assert.ok(canUseMode(mode, false, emptyThs));
+    assert.ok(canUseMode(mode, true, emptyThs));
     assert.equal(sameScope(old, mode), false);
     const turn = {
       id: randomUUID(),
@@ -88,6 +165,15 @@ test("a tab restores its review after refresh or OAuth without saving a model or
   assert.equal(entries.size, 0);
   saveSelectedMonth(workspaceId, "holdings");
   assert.equal(readSelectedMonth(workspaceId), null);
+  rememberReviewForReconnect(undefined);
+  assert.equal(readSelectedMonth(workspaceId), allocationMode);
+  rememberReviewForReconnect("2025-01");
+  for (const missing of [undefined, "9999-12"]) {
+    rememberReviewForReconnect(missing);
+    const mode = readSelectedMonth(workspaceId);
+    assert.equal(mode, "2025-01");
+    assert.equal(shouldImportOnOpen(mode, noHoldings, "connected"), false);
+  }
 });
 
 test("local entry skips imports even after authorization, and CSV always requires confirmation", () => {

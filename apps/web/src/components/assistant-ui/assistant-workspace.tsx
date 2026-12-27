@@ -40,6 +40,7 @@ import { curveTarget } from "./curve-ui";
 import { habitsTarget, startHabits } from "./habits-ui";
 import {
   allocationMode,
+  canRetryTurn,
   canUseMode,
   chatScope,
   draftKey,
@@ -48,6 +49,7 @@ import {
   sameScope,
   saveSelectedMonth,
   turnMode,
+  validMonth,
 } from "./history-ui";
 import { MemoryDialog } from "./memory-dialog";
 import { PeriodicDialog } from "./periodic-dialog";
@@ -146,9 +148,14 @@ export function AssistantWorkspace({
   const closeMemory = useCallback(() => setMemory(null), []);
   const [before, setBefore] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [month, setMonth] = useState(() =>
-    canUseMode(initialMode, modelConfigured) ? initialMode : allocationMode
+  const canSelect = useCallback(
+    (mode: string | null) => canUseMode(mode, modelConfigured, ledger.snapshot),
+    [ledger.snapshot, modelConfigured]
   );
+  const [month, setMonth] = useState(initialMode);
+  useEffect(() => {
+    saveSelectedMonth(id, month);
+  }, [month]);
   const draftId = draftKey(id, month);
   const [recoveredDraft, setRecoveredDraft] = useState<{
     id: string;
@@ -231,7 +238,7 @@ export function AssistantWorkspace({
         active.current ||
         !ready ||
         remoteBusy ||
-        !canUseMode(destination, modelConfigured) ||
+        !canSelect(destination) ||
         !sameScope(turn, destination)
       ) {
         return;
@@ -277,12 +284,12 @@ export function AssistantWorkspace({
         setRunning(false);
       }
     },
-    [ready, remoteBusy, recoverConflict, month, modelConfigured]
+    [ready, remoteBusy, recoverConflict, month, canSelect]
   );
 
   const onNew = useCallback(
     async (message: AppendMessage) => {
-      if (!ready || active.current || remoteBusy) {
+      if (!ready || active.current || remoteBusy || !canSelect(month)) {
         return;
       }
       const question = message.content
@@ -314,7 +321,7 @@ export function AssistantWorkspace({
       writeDraft("", draftId);
       await run(turn, turns.at(-1)?.id ?? null);
     },
-    [ready, remoteBusy, run, turns, month, draftId]
+    [ready, remoteBusy, run, turns, month, draftId, canSelect]
   );
   const retry = useCallback(async () => {
     const last = turns.at(-1);
@@ -358,11 +365,16 @@ export function AssistantWorkspace({
   }, []);
   const lastTurn = turns.at(-1);
   const blocked = !ready || running || remoteBusy || ledger.pending;
+  // A report must not displace a retry, but an inaccessible holdings turn
+  // cannot be retried from a workspace with only a monthly archive.
+  const reportBlocked =
+    blocked || canRetryTurn(lastTurn, modelConfigured, ledger.snapshot);
   const submitAllocation = useCallback(
     (question: string, after: string | null, entering = false) => {
       if (
         active.current ||
         blocked ||
+        !canSelect(allocationMode) ||
         (!entering && month !== allocationMode) ||
         after !== (lastTurn?.id ?? null)
       ) {
@@ -379,10 +391,13 @@ export function AssistantWorkspace({
       setTurns((previous) => [...previous, turn]);
       return run(turn, after, allocationMode);
     },
-    [blocked, lastTurn, month, run]
+    [blocked, lastTurn, month, run, canSelect]
   );
   const sendReview = useCallback(
     (request: ReviewRequest, after: string | null) => {
+      if (!validMonth(request.historyMonth)) {
+        return;
+      }
       const turn = { ...request, id: crypto.randomUUID() };
       figureTurn.current = turn.id;
       setTurns((previous) => [...previous, turn]);
@@ -392,10 +407,9 @@ export function AssistantWorkspace({
   );
   const selectMonth = useCallback(
     (value: string | null, report?: "habits") => {
-      if (active.current || blocked || !canUseMode(value, modelConfigured)) {
+      if (active.current || blocked || !canSelect(value)) {
         return;
       }
-      saveSelectedMonth(id, value);
       setMonth(value);
       setError("");
       setNotice("");
@@ -411,11 +425,11 @@ export function AssistantWorkspace({
         return submitAllocation(latestAllocation, lastTurn?.id ?? null, true);
       }
     },
-    [blocked, lastTurn, sendReview, submitAllocation, modelConfigured]
+    [blocked, lastTurn, sendReview, submitAllocation, canSelect]
   );
   const reviewEdition = useCallback(
     (value: string, question: string) => {
-      if (active.current || blocked || lastTurn?.answer === null) {
+      if (active.current || reportBlocked) {
         return;
       }
       selectMonth(value);
@@ -429,7 +443,7 @@ export function AssistantWorkspace({
         lastTurn?.id ?? null
       );
     },
-    [blocked, lastTurn, selectMonth, sendReview]
+    [reportBlocked, lastTurn, selectMonth, sendReview]
   );
   function submitReview(request: ReviewRequest, after: string) {
     if (
@@ -457,7 +471,8 @@ export function AssistantWorkspace({
     messages,
     convertMessage,
     isDisabled: !ready || remoteBusy,
-    isSendDisabled: running || remoteBusy || ledger.pending,
+    isSendDisabled:
+      running || remoteBusy || ledger.pending || !canSelect(month),
     isRunning: running,
     onNew,
     onCancel: cancel,
@@ -516,9 +531,7 @@ export function AssistantWorkspace({
         <PeriodicDialog
           command={periodic}
           onClose={closePeriodic}
-          onReview={
-            blocked || lastTurn?.answer === null ? undefined : reviewEdition
-          }
+          onReview={reportBlocked ? undefined : reviewEdition}
           onSync={blocked ? undefined : setSyncPrompt}
           onUpdate={inbox.refresh}
         />

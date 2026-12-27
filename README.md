@@ -21,7 +21,9 @@ The setup script creates a local `.env` from `.env.example` and generates a rand
 
 ## Your first conversation
 
-**Local review without a model key.** Select **仅使用本机复盘** to use saved holdings, filings and monthly reports. For a first import, select **连接同花顺** on the host and then **同步持仓** when you return. Authorization and imports require network access. You can save investment principles and set up weekly or monthly reviews before connecting a ledger. Use **设置 DeepSeek** later if you want to enable holdings chat. Your current review stays local.
+**Local review without a model key.** Select **仅使用本机复盘** to review saved holdings and filings. If you only have monthly reports, Milo opens the last saved month you selected in this tab or the latest available month. Select **本机复盘** to change months. Try asking for account results (各账户盈亏) or transactions (交易流水).
+
+For a first holdings import, select **连接同花顺** on the host and then **同步持仓** when you return. From a monthly report, open **持仓设置** to find these controls. If you have CSV holdings, only **替换并同步** authorizes replacing them. Authorization and imports require network access. You can save investment principles and set up weekly or monthly reviews before connecting a ledger. Use **设置 DeepSeek** later if you want to enable holdings chat. Your current review stays local.
 
 **Holdings chat with DeepSeek**
 

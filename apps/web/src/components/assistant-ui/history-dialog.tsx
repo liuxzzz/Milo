@@ -31,12 +31,14 @@ import { cn } from "@/lib/utils";
 import {
   allocationMode,
   currentMonth,
+  rememberReviewForReconnect,
   savedMonths,
   syncMonth,
   validMonth,
 } from "./history-ui";
 
 interface PickerProps {
+  hasHoldings: boolean;
   local: boolean;
   month: string | null;
   onEnter: (month: string, report?: "habits") => void;
@@ -44,7 +46,15 @@ interface PickerProps {
   onPeriodic: () => void;
 }
 
+function syncAction(saved: boolean, syncing: boolean) {
+  const action = saved
+    ? ({ label: "重新同步", variant: "ghost" } as const)
+    : ({ label: "同步并开始复盘", variant: "default" } as const);
+  return syncing ? { ...action, label: "正在同步…" } : action;
+}
+
 function HistoryPicker({
+  hasHoldings,
   local,
   month,
   onEnter,
@@ -63,10 +73,7 @@ function HistoryPicker({
   const pending = useRef<AbortController | null>(null);
   const summary = rows?.find((row) => row.month === selected);
   const valid = validMonth(selected, latest);
-  const action = summary
-    ? ({ label: "重新同步", variant: "ghost" } as const)
-    : ({ label: "同步并开始复盘", variant: "default" } as const);
-  const label = syncing ? "正在同步…" : action.label;
+  const action = syncAction(Boolean(summary), syncing);
 
   const load = useCallback(async (notice = "") => {
     pending.current?.abort();
@@ -106,6 +113,10 @@ function HistoryPicker({
     [onEnter, selected]
   );
   const allocation = useCallback(() => onEnter(allocationMode), [onEnter]);
+  const reconnect = useCallback(
+    () => rememberReviewForReconnect(summary?.month),
+    [summary]
+  );
   const sync = useCallback(async () => {
     if (!(rows && valid) || syncing) {
       return;
@@ -175,25 +186,27 @@ function HistoryPicker({
         </span>
         <ArrowUpRight aria-hidden className="ml-auto" />
       </Button>
-      <div>
-        <Button
-          className="bg-sheet min-h-14 w-full justify-start shadow-none"
-          disabled={syncing}
-          onClick={allocation}
-          type="button"
-          variant="outline"
-        >
-          <ChartNoAxesColumn aria-hidden className="text-success" />
-          查看持仓分布
-          <span className="text-muted-foreground text-xs font-normal">
-            无需月报
-          </span>
-          <ArrowUpRight aria-hidden className="ml-auto" />
-        </Button>
-        <p className="text-muted-foreground mt-2 text-[13px] leading-5">
-          进入持仓分布后，问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
-        </p>
-      </div>
+      {hasHoldings === true && (
+        <div>
+          <Button
+            className="bg-sheet min-h-14 w-full justify-start shadow-none"
+            disabled={syncing}
+            onClick={allocation}
+            type="button"
+            variant="outline"
+          >
+            <ChartNoAxesColumn aria-hidden className="text-success" />
+            查看持仓分布
+            <span className="text-muted-foreground text-xs font-normal">
+              无需月报
+            </span>
+            <ArrowUpRight aria-hidden className="ml-auto" />
+          </Button>
+          <p className="text-muted-foreground mt-2 text-[13px] leading-5">
+            进入持仓分布后，问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
+          </p>
+        </div>
+      )}
       <div>
         <label className="text-sm font-medium" htmlFor={id}>
           复盘月份
@@ -276,7 +289,9 @@ function HistoryPicker({
         )}
         {expired === true && local && (
           <Button asChild className="h-11" variant="outline">
-            <a href="/api/ledger/connect">重新连接</a>
+            <a href="/api/ledger/connect" onClick={reconnect}>
+              重新连接
+            </a>
           </Button>
         )}
         {rows && !expired && (
@@ -290,7 +305,7 @@ function HistoryPicker({
             {syncing === true && (
               <RefreshCw aria-hidden className="motion-safe:animate-spin" />
             )}
-            {label}
+            {action.label}
           </Button>
         )}
         {summary && (
@@ -309,6 +324,7 @@ function HistoryPicker({
 }
 
 export function HistoryDialog({
+  hasHoldings,
   local,
   month,
   onEnter,
@@ -380,6 +396,7 @@ export function HistoryDialog({
         </DialogDescription>
         {open === true && (
           <HistoryPicker
+            hasHoldings={hasHoldings}
             local={local}
             month={syncPrompt ?? month}
             onEnter={enter}

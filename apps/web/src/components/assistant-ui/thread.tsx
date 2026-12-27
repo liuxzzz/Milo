@@ -32,7 +32,8 @@ import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
 import type { CurveAction } from "./curve-ui";
 import type { HabitsAction } from "./habits-ui";
 import { HistoryDialog } from "./history-dialog";
-import { allocationMode } from "./history-ui";
+import { allocationMode, hasThsHoldings } from "./history-ui";
+import { HoldingsSetupDialog } from "./ledger-setup";
 import type { PositionAction } from "./position-ui";
 import { ReviewAllocation } from "./review-allocation";
 import { ReviewCalendarList } from "./review-calendars";
@@ -280,8 +281,14 @@ function SyncButton({
   running,
 }: Pick<Controls, "ledger" | "local"> & { running: boolean }) {
   const { snapshot, pending, refresh } = ledger;
-  if (!snapshot?.importedAt) {
-    return null;
+  if (!hasThsHoldings(snapshot)) {
+    return (
+      <HoldingsSetupDialog
+        disabled={running || pending}
+        ledger={ledger}
+        local={local}
+      />
+    );
   }
   if (!snapshot.authorized && local && !running) {
     return (
@@ -327,7 +334,7 @@ function SyncButton({
   );
 }
 
-function composerLabels(month: string | null) {
+function composerLabels(month: string | null, hasHoldings: boolean) {
   if (month === allocationMode) {
     return {
       label: "本机持仓分布问题",
@@ -337,7 +344,9 @@ function composerLabels(month: string | null) {
   return month
     ? {
         label: `${month} 本机复盘问题`,
-        prompt: "这周和上周比，哪些股票由盈转亏？",
+        prompt: hasHoldings
+          ? "这周和上周比，哪些股票由盈转亏？"
+          : "问「账户盈亏」「交易流水」或「盈亏日历」",
       }
     : { label: "持仓问题", prompt: "想了解持仓的哪些情况？" };
 }
@@ -396,7 +405,8 @@ function Composer({
   );
   const holdings = useCallback(() => switchMode(null), [switchMode]);
   const disabled = !ready || running || ledger.pending;
-  const { prompt, label } = composerLabels(month);
+  const hasHoldings = hasThsHoldings(ledger.snapshot);
+  const { prompt, label } = composerLabels(month, hasHoldings);
   return (
     <ComposerPrimitive.Root className="milo-composer bg-sheet min-w-0 rounded-[22px] border p-3 transition-shadow sm:p-4">
       <ComposerPrimitive.Input
@@ -419,6 +429,7 @@ function Composer({
         <HistoryDialog
           clearPrompt={clearPrompt}
           disabled={disabled}
+          hasHoldings={hasHoldings}
           local={local}
           month={month}
           onEnter={switchMode}
@@ -427,7 +438,7 @@ function Composer({
           syncPrompt={syncPrompt}
         />
         <div className="flex-1" />
-        {month && modelConfigured ? (
+        {month && modelConfigured && hasHoldings ? (
           <Button
             aria-label="切回 DeepSeek 持仓问答"
             className="text-muted-foreground h-11 px-2 text-[13px]"
@@ -526,7 +537,8 @@ export function MiloThread({
   const empty = useAuiState((state) => state.thread.isEmpty);
   const running = useAuiState((state) => state.thread.isRunning);
   const status = running ? "Milo 正在回答…" : notice;
-  const showLedger = !(month && modelConfigured);
+  const hasHoldings = hasThsHoldings(ledger.snapshot);
+  const showLedger = !(month && modelConfigured && hasHoldings);
   const aui = useAui();
   const showAllocation = useCallback(
     () => onSelectMonth(allocationMode),
@@ -609,7 +621,7 @@ export function MiloThread({
         )}
       >
         {empty && <h1 className="milo-signature mb-9 text-center">Milo</h1>}
-        {empty && month === allocationMode && (
+        {empty && month === allocationMode && hasHoldings && (
           <div className="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
             <Button
               className="bg-sheet min-h-11 rounded-full"
@@ -644,10 +656,14 @@ export function MiloThread({
           )}
           {showLedger && ledger.error.length > 0 && (
             <p className="mb-2 px-2" role="status">
-              {ledger.error} 仍可询问上次同步的持仓。
+              {ledger.error}
+              {hasHoldings
+                ? "仍可询问上次同步的持仓。"
+                : "仍可复盘已同步的月报。"}
             </p>
           )}
           {showLedger &&
+            hasHoldings &&
             !ledger.pending &&
             ledger.snapshot?.holdingCount === 0 && (
               <p className="mb-2 px-2" role="status">
@@ -686,7 +702,7 @@ export function MiloThread({
               DeepSeek 会收到你的问题、相关持仓和近期持仓对话。
             </p>
           )}
-          {!modelConfigured && model}
+          {!(modelConfigured && hasHoldings) && model}
           {periodicButton}
         </div>
       </div>

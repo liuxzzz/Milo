@@ -18,10 +18,43 @@ export const allocationMode = "allocation";
 // One shared conversation, with a separate destination in each browser tab.
 export const workspaceId = "7301469a-ed97-48b1-a2df-70d0bbe7ba35";
 
-export function canUseMode(mode: string | null, modelConfigured: boolean) {
-  return mode === null
-    ? modelConfigured
-    : mode === allocationMode || validMonth(mode);
+export function hasThsHoldings(
+  snapshot: LedgerStatus | null
+): snapshot is LedgerStatus & { source: "ths"; importedAt: string } {
+  return snapshot?.source === "ths" && Boolean(snapshot.importedAt);
+}
+
+export function canUseMode(
+  mode: string | null,
+  modelConfigured: boolean,
+  snapshot: LedgerStatus | null
+) {
+  if (mode === null || mode === allocationMode) {
+    return (
+      hasThsHoldings(snapshot) && (mode === allocationMode || modelConfigured)
+    );
+  }
+  return validMonth(mode);
+}
+
+export function savedReviewMonth(
+  preferred: string | null,
+  rows: Pick<ThsMonthSummary, "month">[],
+  latest = currentMonth()
+) {
+  let newest: string | null = null;
+  for (const { month } of rows) {
+    if (!validMonth(month, latest)) {
+      continue;
+    }
+    if (month === preferred) {
+      return month;
+    }
+    if (!newest || month > newest) {
+      newest = month;
+    }
+  }
+  return newest;
 }
 
 // Opening a local review, even after OAuth, must never import holdings.
@@ -123,6 +156,18 @@ export function visibleTurn(turn: ConversationTurn) {
   return turnMode(turn) !== undefined;
 }
 
+export function canRetryTurn(
+  turn: ConversationTurn | undefined,
+  modelConfigured: boolean,
+  snapshot: LedgerStatus | null
+) {
+  if (turn?.answer !== null) {
+    return false;
+  }
+  const mode = turnMode(turn);
+  return mode !== undefined && canUseMode(mode, modelConfigured, snapshot);
+}
+
 export function sameScope(turn: ConversationTurn, month: string | null) {
   return turnMode(turn) === month;
 }
@@ -137,7 +182,9 @@ export function draftKey(id: string, month: string | null) {
 export function readSelectedMonth(id: string) {
   try {
     const month = sessionStorage.getItem(`milo.chat.month.${id}`);
-    return canUseMode(month, false) ? month : null;
+    return month && (month === allocationMode || validMonth(month))
+      ? month
+      : null;
   } catch {
     return null;
   }
@@ -154,6 +201,13 @@ export function saveSelectedMonth(id: string, month: string | null) {
   } catch {
     // The active tab keeps the selection in memory if storage is unavailable.
   }
+}
+
+// Reconnecting from the monthly picker must not start a holdings import.
+// A month that failed its first sync has no local data to open yet.
+export function rememberReviewForReconnect(saved: string | undefined) {
+  const previous = readSelectedMonth(workspaceId) ?? allocationMode;
+  saveSelectedMonth(workspaceId, saved && validMonth(saved) ? saved : previous);
 }
 
 const url = "/api/ledger/history";

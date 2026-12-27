@@ -20,11 +20,11 @@ export function useLedger(initialMode: string | null) {
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
 
-  const sync = useCallback(async (replaceCsv = false) => {
+  const sync = useCallback(async (allowReplacement = false) => {
     setPending(true);
     setError("");
     try {
-      const path = replaceCsv
+      const path = allowReplacement
         ? "/api/ledger/import"
         : "/api/ledger/import?auto=1";
       const response = await fetch(path, { method: "POST", cache: "no-store" });
@@ -62,7 +62,8 @@ export function useLedger(initialMode: string | null) {
   }, []);
 
   const load = useCallback(
-    async (signal?: AbortSignal) => {
+    async (opening?: { mode: string | null; signal: AbortSignal }) => {
+      const signal = opening?.signal;
       setPending(true);
       setError("");
       try {
@@ -82,7 +83,10 @@ export function useLedger(initialMode: string | null) {
         setSnapshot(value);
         if (callback === "error") {
           setError("未能完成同花顺授权，请重新连接。");
-        } else if (shouldImportOnOpen(initialMode, value, callback)) {
+        } else if (
+          opening &&
+          shouldImportOnOpen(opening.mode, value, callback)
+        ) {
           await sync();
         }
       } catch {
@@ -95,25 +99,28 @@ export function useLedger(initialMode: string | null) {
         }
       }
     },
-    [initialMode, sync]
+    [sync]
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal);
+    load({ mode: initialMode, signal: controller.signal });
     return () => controller.abort();
-  }, [load]);
+  }, [load, initialMode]);
 
   function refresh() {
     if (pending) {
       return;
     }
-    if (snapshot) {
-      return sync(snapshot.source === "csv");
-    }
-    return load();
+    // Status retries and ordinary sync buttons never authorize replacement.
+    return snapshot ? sync() : load();
   }
-  return { snapshot, pending, error, refresh };
+  function replaceCsv() {
+    if (!pending && snapshot?.source === "csv" && snapshot.authorized) {
+      return sync(true);
+    }
+  }
+  return { snapshot, pending, error, refresh, replaceCsv };
 }
 
 export type LedgerConnection = ReturnType<typeof useLedger>;

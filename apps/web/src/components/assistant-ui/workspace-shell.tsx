@@ -1,21 +1,25 @@
 "use client";
 
 import { type ModelSettings, modelSettingsSchema } from "@milo/contracts";
-import { ArrowUpRight, CalendarDays, RefreshCw } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AssistantWorkspace } from "./assistant-workspace";
 import {
   allocationMode,
+  hasThsHoldings,
   readSelectedMonth,
+  savedMonths,
+  savedReviewMonth,
   saveSelectedMonth,
   workspaceId,
 } from "./history-ui";
+import { LedgerSetup } from "./ledger-setup";
 import { MemoryLauncher } from "./memory-dialog";
 import { ModelControl, ModelForm, requestModel } from "./model-form";
 import { PeriodicDialog } from "./periodic-dialog";
 import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
-import { type LedgerConnection, useLedger } from "./use-ledger";
+import { useLedger } from "./use-ledger";
 
 function LocalControls() {
   const [open, setOpen] = useState(false);
@@ -43,31 +47,41 @@ function Welcome({ children }: { children: ReactNode }) {
   );
 }
 
-function ledgerPrompt(
-  { snapshot, pending, error }: LedgerConnection,
-  local: boolean,
-  initialMode: string | null
-) {
-  if (pending) {
-    return snapshot ? "正在同步同花顺持仓…" : "正在读取本机持仓…";
-  }
-  if (error) {
-    return error;
-  }
-  if (!(snapshot?.authorized || local)) {
-    return "请先在运行 Milo 的电脑上连接同花顺。";
-  }
-  if (snapshot?.source === "csv") {
-    return snapshot.authorized
-      ? "同步将替换本机当前的 CSV 持仓。"
-      : "连接同花顺后，需确认替换当前的 CSV 持仓。";
-  }
-  if (snapshot?.authorized) {
-    return "同花顺已连接。点「同步持仓」导入当前持仓，再按需同步月报。";
-  }
-  return initialMode
-    ? "连接同花顺后，点「同步持仓」将持仓只读导入本机。"
-    : "授权后，持仓将只读同步到本机。";
+// Only look up the monthly archive when holdings cannot open the workspace.
+// Keep a resolved destination mounted while the owner retries a holdings sync.
+function useSavedReview(needed: boolean, initialMode: string | null) {
+  const [result, setResult] = useState<{
+    month: string | null;
+    failed: boolean;
+  } | null>(null);
+  const [requested, setRequested] = useState(initialMode !== null);
+  const enter = useCallback(() => setRequested(true), []);
+  const retry = useCallback(() => setResult(null), []);
+  useEffect(() => {
+    if (!needed || result) {
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        const rows = await savedMonths(signal);
+        if (!signal.aborted) {
+          setResult({
+            month: savedReviewMonth(initialMode, rows),
+            failed: false,
+          });
+        }
+      } catch {
+        if (!signal.aborted) {
+          setResult({ month: null, failed: true });
+        }
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [needed, initialMode, result]);
+  return { result, requested, enter, retry };
 }
 
 function HoldingsChat({
@@ -82,14 +96,17 @@ function HoldingsChat({
   initialMode: string | null;
 }) {
   const ledger = useLedger(initialMode);
-  const { snapshot, pending, error, refresh } = ledger;
+  const holdings = hasThsHoldings(ledger.snapshot);
+  const review = useSavedReview(!(ledger.pending || holdings), initialMode);
+  const month = review.result?.month ?? null;
+  const openingMode = holdings ? initialMode : month;
   const model = (
     <ModelControl local={local} onSave={onSave} settings={settings} />
   );
-  if (snapshot?.source === "ths" && snapshot.importedAt) {
+  if (holdings || (review.requested && month !== null)) {
     return (
       <AssistantWorkspace
-        initialMode={initialMode}
+        initialMode={openingMode}
         ledger={ledger}
         local={local}
         model={model}
@@ -97,9 +114,6 @@ function HoldingsChat({
       />
     );
   }
-  const connect = snapshot && !snapshot.authorized;
-  const csv = snapshot?.source === "csv";
-  const syncLabel = csv ? "替换并同步" : "同步持仓";
   return (
     <Welcome>
       <div className="milo-composer bg-sheet w-full max-w-2xl rounded-[22px] border p-3 sm:p-4">
@@ -108,35 +122,44 @@ function HoldingsChat({
             仅使用本机复盘
           </h2>
         )}
-        <p className="px-2 pt-1.5 pb-5 text-base text-balance" role="status">
-          {ledgerPrompt(ledger, local, initialMode)}
-        </p>
-        {csv && error.length > 0 && (
-          <p className="text-muted-foreground px-2 pb-4 text-sm">
-            同步将替换本机当前的 CSV 持仓。
+        <LedgerSetup
+          ledger={ledger}
+          local={local}
+          localReview={initialMode !== null}
+        >
+          {model}
+        </LedgerSetup>
+        {!(ledger.pending || review.result) && (
+          <p className="text-muted-foreground px-2 py-3 text-sm" role="status">
+            正在读取本机月报…
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {model}
-          {!pending && connect && local && (
-            <Button asChild className="h-11 rounded-full">
-              <a href="/api/ledger/connect">
-                连接同花顺
-                <ArrowUpRight aria-hidden />
-              </a>
-            </Button>
-          )}
-          {!(pending || connect) && (
+        {review.result?.failed === true && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t px-2 pt-3 text-sm">
+            <p role="alert">未能读取本机月报。</p>
             <Button
-              className="h-11 rounded-full"
-              onClick={refresh}
+              className="h-11"
+              disabled={ledger.pending}
+              onClick={review.retry}
               type="button"
+              variant="outline"
             >
-              <RefreshCw aria-hidden />
-              {snapshot ? syncLabel : "重新读取"}
+              重新读取月报
             </Button>
-          )}
-        </div>
+          </div>
+        )}
+        {month !== null && (
+          <Button
+            className="mt-3 h-12 w-full rounded-xl"
+            disabled={ledger.pending}
+            onClick={review.enter}
+            type="button"
+            variant="outline"
+          >
+            <CalendarDays aria-hidden className="text-success" />
+            在本机复盘 {month} 月报
+          </Button>
+        )}
       </div>
     </Welcome>
   );
