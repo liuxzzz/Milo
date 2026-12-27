@@ -48,6 +48,12 @@ export {
   unsupportedSmicMetrics,
 } from "./smic-cash-profit.js";
 export {
+  attributeThsAccount,
+  type ContributionLine,
+  contributionRanking,
+} from "./ths-attribution.js";
+export { attributeThsPeriod } from "./ths-period.js";
+export {
   formatSingleTrade,
   formatTradeReport,
   type TradeView,
