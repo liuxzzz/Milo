@@ -14,6 +14,7 @@ import {
   belongsToCalendar,
   reviewCalendarsSchema,
 } from "./review-calendars.js";
+import { belongsToClosures, reviewClosuresSchema } from "./review-closures.js";
 import { belongsToCurve, reviewCurvesSchema } from "./review-curves.js";
 import { belongsToHabits, reviewHabitsSchema } from "./review-habits.js";
 import {
@@ -82,6 +83,7 @@ export const chatResponseSchema = z
     calendars: reviewCalendarsSchema.optional(),
     curves: reviewCurvesSchema.optional(),
     timeline: reviewTimelineSchema.optional(),
+    closures: reviewClosuresSchema.optional(),
     habits: reviewHabitsSchema.optional(),
     positionChart: reviewPositionChartSchema.optional(),
     allocationChart: allocationChartSchema.optional(),
@@ -94,6 +96,7 @@ export const chatResponseSchema = z
   .refine(belongsToHoldingFilings)
   .refine(belongsToPositionChart)
   .refine(belongsToTimeline)
+  .refine(belongsToClosures)
   .refine(belongsToAllocation)
   .refine(belongsToCurve)
   .refine(belongsToCalendar);

@@ -225,8 +225,12 @@ function monthlyCycle(t: ReviewTimeline, s: Scope) {
 }
 function matchesCycle(t: ReviewTimeline, s: Scope) {
   const w = s.windowRows;
-  const replay = w?.replay ?? s.cycle;
-  if (!replay || (w ? !w.replay || s.cycle : !monthlyCycle(t, s))) {
+  const drill = s.closures?.replay;
+  const replay = drill ?? w?.replay ?? s.cycle;
+  if (!replay || (!drill && (w ? !w.replay || s.cycle : !monthlyCycle(t, s)))) {
+    return false;
+  }
+  if (s.closures && !matchesClosureRows(t, s.closures)) {
     return false;
   }
   const selectedCycle = replay.cycleNumber;
@@ -241,10 +245,31 @@ function matchesCycle(t: ReviewTimeline, s: Scope) {
     return false;
   }
   return (
-    t.offset === (w?.replay?.offset ?? s.offset ?? 0) &&
+    t.offset === (drill?.offset ?? w?.replay?.offset ?? s.offset ?? 0) &&
     t.selected === (replay.step ? `T${replay.step}` : undefined)
   );
 }
+
+function matchesClosureRows(
+  t: ReviewTimeline,
+  scope: NonNullable<Scope["closures"]>
+) {
+  const { history, replay, selected } = scope;
+  if (!(selected && replay)) {
+    return false;
+  }
+  // The complete source can also contain later cycles beyond the selected cutoff.
+  return t.items.every((row) => {
+    const month = row.date.slice(0, 7);
+    return (
+      row.date >= history.start &&
+      row.date <= history.end &&
+      (month < replay.month ||
+        (month === replay.month && row.account === replay.account))
+    );
+  });
+}
+
 function matchesWindow(t: ReviewTimeline, s: Scope) {
   const w = s.windowRows;
   if (

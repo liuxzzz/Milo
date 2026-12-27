@@ -136,6 +136,9 @@ export function historyLabel(
   if (review?.kind !== "ths") {
     return `所选月 ${month}`;
   }
+  if (review.closures) {
+    return "清仓比较";
+  }
   if (review.view === "curve" && review.curve) {
     return "收益曲线与最大回撤";
   }

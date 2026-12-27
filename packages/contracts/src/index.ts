@@ -154,6 +154,10 @@ export {
   type ReviewCalendars,
   reviewCalendarsSchema,
 } from "./review-calendars.js";
+export {
+  type ReviewClosures,
+  reviewClosuresSchema,
+} from "./review-closures.js";
 export { type ReviewCurves, reviewCurvesSchema } from "./review-curves.js";
 export {
   type HabitEntry,

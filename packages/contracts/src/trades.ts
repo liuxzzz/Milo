@@ -3,6 +3,7 @@ import { allocationScopeSchema } from "./allocation.js";
 import { holdingFilingsScopeSchema } from "./holding-filings.js";
 import { csvMaxBytes, LedgerCsvError, parseCsvRows } from "./ledger-csv.js";
 import { calendarScopeSchema } from "./review-calendars.js";
+import { closureScopeSchema } from "./review-closures.js";
 import { habitScopeSchema } from "./review-habits.js";
 import { positionPageSize } from "./review-position-chart.js";
 import { reviewPeriodSchema, thsMonthKey } from "./ths-history.js";
@@ -236,6 +237,10 @@ const windowRowsSchema = z
       (kind === "trades" || !operation)
   );
 
+function monthIndex(date: string) {
+  return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+}
+
 // This context is stored on the local turn. Re-read the source at every step.
 export const reviewScopeSchema = z.discriminatedUnion("kind", [
   allocationScopeSchema,
@@ -268,6 +273,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
         .optional(),
       entry: z.int().positive().optional(),
       redemption: redemptionScopeSchema.optional(),
+      closures: closureScopeSchema.optional(),
       saleSnapshotAt: z.iso.datetime().optional(),
       choices: z
         .array(z.string().regex(/^#[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
@@ -340,6 +346,42 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       account: z.int().positive().optional(),
       symbol: z.string().min(1).max(256).optional(),
       offset: z.int().nonnegative().optional(),
+    })
+    .refine((s) => {
+      if (!s.closures) {
+        return true;
+      }
+      const { history } = s.closures;
+      const version =
+        history.versions[monthIndex(s.month) - monthIndex(history.start)];
+      return (
+        s.view === "cleared" &&
+        !(
+          s.cycle ||
+          s.period ||
+          s.calendar ||
+          s.curve ||
+          s.curveOrigin ||
+          s.cashDetail ||
+          s.trend ||
+          s.timelineOrigin ||
+          s.saleSnapshotAt ||
+          s.comparison ||
+          s.choices ||
+          s.clearChoices ||
+          s.position ||
+          s.redemption ||
+          s.windowRows ||
+          s.entry ||
+          s.account ||
+          s.instrument ||
+          s.direction ||
+          s.asset ||
+          s.symbol ||
+          s.offset !== undefined
+        ) &&
+        (version === undefined || version === s.revision)
+      );
     })
     .refine((s) => {
       const r = s.redemption;

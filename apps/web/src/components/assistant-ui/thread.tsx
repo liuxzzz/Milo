@@ -9,6 +9,7 @@ import {
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import {
+  reviewClosuresSchema,
   reviewHabitsSchema,
   reviewPositionChartSchema,
   reviewTimelineSchema,
@@ -41,6 +42,7 @@ import { HoldingsSetupDialog } from "./ledger-setup";
 import type { PositionAction } from "./position-ui";
 import { ReviewAllocation } from "./review-allocation";
 import { ReviewCalendarList } from "./review-calendars";
+import { ReviewClosuresCard } from "./review-closures";
 import { ReviewCurveList } from "./review-curves";
 import { ReviewFigures } from "./review-figures";
 import { ReviewHabitsCard } from "./review-habits";
@@ -92,6 +94,12 @@ const timelineComponents = {
     <RepeatedList label="查看本页文字流水">{children}</RepeatedList>
   ),
 };
+const closureComponents = {
+  ...markdownComponents,
+  ul: ({ children }: { children?: ReactNode }) => (
+    <RepeatedList label="查看各次清仓的流水编号与备注">{children}</RepeatedList>
+  ),
+};
 const positionComponents = {
   ...markdownComponents,
   ul: ({ children }: { children?: ReactNode }) => (
@@ -106,12 +114,16 @@ const disallowedElements = ["img"];
 function MarkdownText({
   foldTrades,
   foldPositions,
+  foldClosures,
 }: {
+  foldClosures: boolean;
   foldTrades: boolean;
   foldPositions: boolean;
 }) {
   let components = markdownComponents;
-  if (foldTrades) {
+  if (foldClosures) {
+    components = closureComponents;
+  } else if (foldTrades) {
     components = timelineComponents;
   } else if (foldPositions) {
     components = positionComponents;
@@ -136,7 +148,7 @@ function MarkdownText({
 
 function useReviewCards() {
   const metadata = useAuiState((state) => state.message.metadata.custom);
-  const { habits, timeline, positionChart, historyLabel } = metadata;
+  const { closures, habits, timeline, positionChart, historyLabel } = metadata;
   const review = typeof historyLabel === "string";
   return {
     historyLabel,
@@ -145,6 +157,10 @@ function useReviewCards() {
     curves: metadata.curves,
     holdingFilings: metadata.holdingFilings,
     allocationChart: metadata.allocationChart,
+    closures:
+      !review || closures === undefined
+        ? undefined
+        : reviewClosuresSchema.safeParse(closures).data,
     habits:
       !review || habits === undefined
         ? undefined
@@ -180,6 +196,7 @@ function ConversationMessage({
   const {
     historyLabel,
     charts,
+    closures,
     calendars,
     curves,
     habits,
@@ -191,6 +208,7 @@ function ConversationMessage({
   return (
     <MessagePrimitive.Root
       className={user ? "flex justify-end py-3" : "pt-2 pb-6"}
+      data-closures-answer={closures ? "" : undefined}
       data-habits-answer={habits ? "" : undefined}
       data-timeline-answer={timeline ? "" : undefined}
     >
@@ -217,6 +235,7 @@ function ConversationMessage({
               {({ part }) =>
                 part.type === "text" ? (
                   <MarkdownText
+                    foldClosures={Boolean(closures)}
                     foldPositions={positionChart?.kind === "list"}
                     foldTrades={Boolean(timeline && !timeline.selected)}
                   />
@@ -240,8 +259,11 @@ function ConversationMessage({
           {typeof historyLabel === "string" && curves !== undefined && (
             <ReviewCurveList ask={curveAction?.ask} curves={curves} />
           )}
+          {closures !== undefined && (
+            <ReviewClosuresCard ask={timelineAction?.ask} report={closures} />
+          )}
           {timeline !== undefined && (
-            <ReviewTimelineCard ask={timelineAction?.ask} timeline={timeline} />
+            <ReviewTimelineCard action={timelineAction} timeline={timeline} />
           )}
           {habits !== undefined && (
             <ReviewHabitsCard ask={habitsAction?.ask} report={habits} />

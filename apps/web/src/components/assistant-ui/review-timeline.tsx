@@ -143,11 +143,12 @@ function Entry({
 
 function TimelineHeader({
   timeline,
-  ask,
+  action,
 }: {
   timeline: ReviewTimeline;
-  ask: Ask;
+  action: TimelineAction | undefined;
 }) {
+  const ask = action?.ask;
   const { direction, range, more, back } = timelinePage(timeline);
   const jumps = timelineJumps(timeline);
   const sale = timelineSaleQuestion(timeline);
@@ -217,6 +218,17 @@ function TimelineHeader({
           </div>
         )}
       </div>
+      {action?.comparison !== undefined && (
+        <Button
+          className="mt-1 min-h-11 px-2 text-[13px]"
+          onClick={run}
+          type="button"
+          value={action.comparison}
+          variant="secondary"
+        >
+          {action.comparison}
+        </Button>
+      )}
       {ask !== undefined && jumps.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           <span className="text-muted-foreground text-xs">跳转至</span>
@@ -249,11 +261,12 @@ function TimelineHeader({
 
 export function ReviewTimelineCard({
   timeline,
-  ask,
+  action,
 }: {
   timeline: ReviewTimeline;
-  ask: Ask;
+  action: TimelineAction | undefined;
 }) {
+  const ask = action?.ask;
   const figure = useRef<HTMLElement>(null);
   const entries = useRef<HTMLElement>(null);
   const active = ask !== undefined;
@@ -287,7 +300,7 @@ export function ReviewTimelineCard({
       className="bg-sheet mt-4 min-w-0 scroll-mt-3 rounded-xl border px-2 py-3 wrap-anywhere tabular-nums sm:px-3.5"
       ref={figure}
     >
-      <TimelineHeader ask={ask} timeline={timeline} />
+      <TimelineHeader action={action} timeline={timeline} />
       <section
         aria-label="逐笔交易记录"
         className="focus-visible:outline-ring mt-1 max-h-[clamp(11rem,42dvh,30rem)] overflow-y-auto rounded-md p-1 focus-visible:outline-2 sm:max-h-[clamp(11rem,48dvh,30rem)]"

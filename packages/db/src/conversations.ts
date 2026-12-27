@@ -252,6 +252,7 @@ function answeredTurn(turn: ConversationTurn, reply: ChatResponse) {
   const localAnswer =
     reply.positionChart ||
     reply.timeline ||
+    reply.closures ||
     reply.habits ||
     reply.review?.kind === "habits" ||
     reply.calendars ||

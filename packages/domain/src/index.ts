@@ -84,6 +84,7 @@ export {
 } from "./ths-attribution.js";
 export { buildThsCalendar } from "./ths-calendar.js";
 export { analyzeThsCash } from "./ths-cash.js";
+export { compareThsClosures } from "./ths-closure-stats.js";
 export { compareThsPeriods } from "./ths-comparison.js";
 export { buildThsCurve } from "./ths-curve.js";
 export {

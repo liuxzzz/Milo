@@ -6,6 +6,7 @@ import {
   timelinePageSize,
 } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
+import { closureReport } from "./ths-closure-report.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import {
   type ClosingTarget,
@@ -287,6 +288,7 @@ function replayIssue(
 }
 
 type SaleTurn = PeriodTurn & {
+  closureLimit?: number;
   positionSnapshots?: ReadPositionSnapshots | undefined;
 };
 
@@ -344,6 +346,12 @@ function supportedRow(item: Item) {
   );
 }
 
+function closingHeading(closing: WindowClosing, label: string) {
+  const count = closing.row.cycleCount;
+  const source = count && count > 1 ? "汇总记录的最后一次清仓" : "清仓";
+  return `${label}\n\n${source}在${side[closing.side]}，以下清仓编号和账户序号按 ${closing.month.month} 原月报列示。持有期盈亏覆盖从建仓到清仓的全部流水，不代表区间盈亏。`;
+}
+
 export async function windowCycle(
   turn: SaleTurn,
   scope: WindowScope,
@@ -377,10 +385,8 @@ export async function windowCycle(
       `${label}\n\n所查区间内未找到唯一对应的清仓记录，无法核对该笔卖出的成本与已实现盈亏。请核对清仓日期或扩大查询范围。`
     );
   }
-  const count = closing.row.cycleCount;
-  const source = count && count > 1 ? "汇总记录的最后一次清仓" : "清仓";
-  const heading = `${label}\n\n${source}在${side[closing.side]}，以下清仓编号和账户序号按 ${closing.month.month} 原月报列示。持有期盈亏覆盖从建仓到清仓的全部流水，不代表区间盈亏。`;
-  if (!count) {
+  const heading = closingHeading(closing, label);
+  if (!closing.row.cycleCount) {
     return reply(`${heading}\n\n月报缺少清仓次数，请重新同步清仓月。`);
   }
   const target: ClosingTarget = {
@@ -400,6 +406,23 @@ export async function windowCycle(
     return evidence === staleHistory
       ? { text: evidence }
       : reply(`${heading}\n\n${evidence}`);
+  }
+  if (turn.closureLimit) {
+    const { replay } = scope.windowRows;
+    return closureReport(
+      turn,
+      {
+        month: closing.month.month,
+        revision: closing.month.revision,
+        account: target.account,
+        index: target.index,
+        step: replay?.step,
+        cycleNumber: replay?.cycleNumber,
+        versions: evidence.versions,
+        pinned: [...pinned.values()],
+      },
+      turn.closureLimit
+    );
   }
   const page = cyclePage(q, scope, item, evidence);
   if (typeof page === "string") {

@@ -29,6 +29,7 @@ import {
 import type { WindowSource } from "./ths-window-rows.js";
 
 export interface Turn extends PeriodTurn {
+  closureLimit?: number;
   positionSnapshots: ReadPositionSnapshots | undefined;
   redemption?: RedemptionQuery | undefined;
 }

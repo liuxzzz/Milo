@@ -7,11 +7,13 @@ import { timelinePageSize } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
 import { reviewThsCalendar } from "./ths-calendar-review.js";
 import { reviewThsCash } from "./ths-cash-review.js";
+import { reviewClosures } from "./ths-closure-review.js";
 import { reviewThsComparison } from "./ths-comparison-review.js";
 import { retainCurveOrigin, reviewThsCurve } from "./ths-curve-review.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import {
   type ClosingTarget,
+  closingRows,
   collectCycle,
   type ReadThsRange,
   staleHistory,
@@ -64,27 +66,6 @@ const summary =
   /完整复盘|交易全程|整个持有期|建仓.*清仓|持有期|加仓|减仓|几次|几笔/u;
 const unknown =
   "请指定清仓所在月、一个账户和完整证券名称或代码。可先查「清仓记录」，再回复对应的 C 编号。";
-
-function closingRows(data: StoredThsMonth, scope: Scope) {
-  const result: ClosingTarget[] = [];
-  data.accounts.forEach((book, i) => {
-    if (
-      (scope.account && scope.account !== i + 1) ||
-      scope.asset === "fund" ||
-      book.kind !== "stock"
-    ) {
-      return;
-    }
-    book.cleared?.forEach((closing, j) => {
-      if (!scope.symbol || scope.symbol === closing.symbol) {
-        result.push({ book, account: i + 1, closing, index: j + 1 });
-      }
-    });
-  });
-  return result.sort((a, b) =>
-    b.closing.closeDate.localeCompare(a.closing.closeDate)
-  );
-}
 
 function unavailable(
   data: StoredThsMonth,
@@ -377,11 +358,19 @@ export async function reviewThsHistory(
   ) {
     return reviewThsMonth(data, question, previous, today);
   }
-  const redemption = redemptionQuery(question, previous);
+  const closure = await reviewClosures(
+    { data, prior: previous, today, readRange, signal, positionSnapshots },
+    question
+  );
+  if (closure) {
+    return closure;
+  }
+  const context = previous?.closures ? undefined : previous;
+  const redemption = redemptionQuery(question, context);
   // Receipt terms never carry over to another trade or a different view.
-  const prior = previous?.redemption
-    ? { ...previous, redemption: undefined }
-    : previous;
+  const prior = context?.redemption
+    ? { ...context, redemption: undefined }
+    : context;
   if (typeof redemption === "string") {
     return { text: redemption, review: prior };
   }

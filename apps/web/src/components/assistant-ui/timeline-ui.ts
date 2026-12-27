@@ -4,16 +4,30 @@ import {
   isFundRedemption,
   isRedemptionPeriodValid,
   parseRedemptionQuestion,
+  type ReviewClosures,
   type ReviewTimeline,
   redemptionTermsSchema,
 } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
-import { type ReviewAction, reviewTarget } from "./review-action";
+import { dailyAmount } from "./calendar-ui";
+import {
+  bindReviewAction,
+  type ReviewAction,
+  type ReviewRequest,
+  reviewTarget,
+} from "./review-action";
 
-export type TimelineAction = ReviewAction<string>;
+export type TimelineAction = ReviewAction<string> & {
+  comparison: string | undefined;
+};
 export type TimelineItem = ReviewTimeline["items"][number];
 const wholeDays = /^\d+$/u;
 const sides = { earlier: "前期", later: "后期", period: "区间" };
+const profitLabels: Record<string, string> = {
+  盈: "盈利",
+  亏: "亏损",
+  "0": "持平",
+};
 export const timelineTitles = {
   month: "月度交易时间线",
   window: "区间交易时间线",
@@ -153,17 +167,67 @@ export function redemptionRequest(row: TimelineItem, form: FormData) {
   return { question: formatRedemptionQuestion(row.ref, parsed.data) };
 }
 
+function cycleQuestion(turn: ConversationTurn | undefined) {
+  if (turn?.timeline?.kind !== "cycle" || turn.review?.kind !== "ths") {
+    return;
+  }
+  return turn.review.closures?.selected ? "返回清仓比较" : "对比最近3次清仓";
+}
+
+export function closureAmounts({
+  profit,
+  fee,
+}: Pick<ReviewClosures["items"][number], "profit" | "fee">) {
+  const { sign, text } = dailyAmount(profit);
+  return {
+    sign,
+    label: profitLabels[sign] ?? "盈亏",
+    profit: profit === null ? "未核实" : text,
+    fee: fee ?? "未核实",
+  };
+}
+
+function closureTarget(
+  latest: ConversationTurn,
+  month: string | null,
+  blocked: boolean
+) {
+  const { review, closures, timeline } = latest;
+  const scope = review?.kind === "ths" ? review.closures : undefined;
+  if (
+    !closures ||
+    timeline ||
+    !scope ||
+    scope.selected ||
+    scope.limit !== closures.limit ||
+    scope.choices.length !== closures.items.length ||
+    !closures.items.every(({ ref }, index) => ref === scope.choices[index])
+  ) {
+    return null;
+  }
+  return reviewTarget<string>(latest, month, blocked, "cleared", (value) =>
+    scope.choices.includes(value) ? value : null
+  );
+}
+
 export function timelineTarget(
   latest: ConversationTurn | undefined,
   month: string | null,
   blocked: boolean
 ) {
+  if (latest?.closures) {
+    return closureTarget(latest, month, blocked);
+  }
   if (!latest?.timeline) {
     return null;
   }
   const { timeline } = latest;
   const { back, more } = timelinePage(timeline);
   const options = new Set(timeline.items.map(({ ref }) => ref));
+  const comparison = cycleQuestion(latest);
+  if (comparison) {
+    options.add(comparison);
+  }
   for (const question of timelineJumps(timeline)) {
     options.add(question);
   }
@@ -198,6 +262,21 @@ export function timelineTarget(
     }
     return value;
   });
+}
+
+export function timelineAction(
+  latest: ConversationTurn | undefined,
+  month: string | null,
+  blocked: boolean,
+  submit: (request: ReviewRequest, after: string) => void
+): TimelineAction | undefined {
+  const action = bindReviewAction(
+    timelineTarget(latest, month, blocked),
+    submit
+  );
+  if (action) {
+    return { ...action, comparison: cycleQuestion(latest) };
+  }
 }
 
 export function timelineDetails(item: TimelineItem) {

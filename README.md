@@ -118,6 +118,8 @@ Sync every month from opening to closing, including months outside the requested
 
 The ledger may combine several round trips in one row for a stock. Ask **清仓复盘** and then **第2次清仓** to find the second round trip in chronological order. Ask **这次一共赚了多少** for its result. Trade numbers run continuously across the row. **最近一次清仓** opens the last round trip, and **完整复盘** returns to the full list.
 
+Choose **对比最近3次清仓** on a closing timeline to compare the last three round trips in the same security and account. Ask for two to six, counting back from the selected closing date. The comparison stops at a gap in the monthly records. It shows holding days, changes in position size, and reconciled fees and net profit. Expand **查看各次清仓的流水编号与备注** for original notes. Select `K1` for the newest round trip, open a trade such as `T1` on the original timeline, then choose **返回清仓比较** to return.
+
 For ordinary long stock trades, Milo traces the shares from each opening purchase to the sale that brings the balance back to zero. The number of closures must match the ledger. If the sequence is ambiguous or the count differs, Milo keeps the grouped record intact. With a verified quantity history, Milo can still show share movements when the currency is unknown. It calculates the cost of each sale using a fee-inclusive moving average and shows per-cycle fees and profit only when the currency is known and both totals reconcile with the ledger.
 
 ## Data and privacy

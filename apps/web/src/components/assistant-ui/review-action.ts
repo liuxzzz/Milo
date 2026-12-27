@@ -19,6 +19,7 @@ interface Target<Choice> {
 type ReviewView =
   | "calendar"
   | "curve"
+  | "cleared"
   | "timeline"
   | "positions"
   | "comparison"

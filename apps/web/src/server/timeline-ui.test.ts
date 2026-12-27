@@ -6,15 +6,21 @@ import {
   conversationTurnSchema,
   formatRedemptionQuestion,
   type RedemptionTerms,
+  type ReviewClosures,
   type ReviewTimeline,
   reviewTimelineSchema,
 } from "@milo/contracts";
-import { allocationMode } from "../components/assistant-ui/history-ui";
+import {
+  allocationMode,
+  historyLabel,
+} from "../components/assistant-ui/history-ui";
 import { bindReviewAction } from "../components/assistant-ui/review-action";
 import {
+  closureAmounts,
   redemptionRequest,
   supportsRedemption,
   type TimelineItem,
+  timelineAction,
   timelineDetails,
   timelineJumps,
   timelinePage,
@@ -853,5 +859,228 @@ test("selected cycle must match the visible page for monthly and window replays"
       conversationTurnSchema.safeParse({ ...turn, review: invalid }).success,
       false
     );
+  }
+});
+
+const compareClosures = "对比最近3次清仓";
+const returnToClosures = "返回清仓比较";
+const closures: ReviewClosures = {
+  limit: 3,
+  currency: "CNY",
+  items: [7, 6, 5].map((cycleNumber, i) => ({
+    ref: `K${i + 1}`,
+    source: "C2-1",
+    sourceMonth: month,
+    openDate: `2026-12-${cycleNumber * 2}`,
+    closeDate: `2026-12-${cycleNumber * 2 + 1}`,
+    cycleNumber,
+    days: 1,
+    buys: 1,
+    sells: 1,
+    profit: ["2.0100", "-1.40", null][i] ?? null,
+    fee: ["0.12", "0.0300", null][i] ?? null,
+  })),
+};
+const closureScope = {
+  history: { start: "2026-12-01", end: "2026-12-31", versions: [revision] },
+  account: 2,
+  index: 1,
+  cutoff: "2026-12-15",
+  limit: 3,
+  choices: ["K1", "K2", "K3"],
+};
+const compared = conversationTurnSchema.parse({
+  id: randomUUID(),
+  question: compareClosures,
+  answer: "原始备注留在本机回答中",
+  local: true,
+  historyMonth: month,
+  closures,
+  review: { ...base, view: "cleared", closures: closureScope },
+});
+
+test("monthly and interval cycle timelines offer the same local comparison, including selected steps", () => {
+  const monthlyCycle = answer(cycle, {
+    ...base,
+    view: "cleared",
+    account: 2,
+    cycle: { index: 1, versions: [revision] },
+  });
+  const period = answer(
+    { ...cycle, selected: "T1" },
+    {
+      ...base,
+      view: "contribution",
+      period: closureScope.history,
+      windowRows: {
+        kind: "cleared",
+        offset: 0,
+        choices: [1],
+        selected: 1,
+        replay: { offset: 0, versions: [revision], step: 1 },
+      },
+    }
+  );
+  for (const turn of [monthlyCycle, period]) {
+    const calls: string[] = [];
+    const action = timelineAction(turn, month, false, (request, after) => {
+      assert.equal(after, turn.id);
+      assert.equal(request.local, true);
+      assert.equal(request.historyMonth, month);
+      calls.push(request.question);
+    });
+    assert.ok(action);
+    assert.equal(action.messageId, `${turn.id}-answer`);
+    assert.equal(action.comparison, compareClosures);
+    for (const query of [
+      compareClosures,
+      returnToClosures,
+      "对比最近4次清仓",
+      "K1",
+      "T2",
+    ]) {
+      action.ask(query);
+    }
+    assert.deepEqual(calls, [compareClosures, "T2"]);
+  }
+  for (const turn of [list, monthlySale("卖出"), monthlySale("赎回", "fund")]) {
+    const target = timelineTarget(turn, month, false);
+    assert.ok(target);
+    assert.equal(target.request(compareClosures), null);
+    assert.equal(target.request(returnToClosures), null);
+  }
+});
+
+test("closure amounts preserve source decimals, distinguish a flat outcome and never convert unavailable money to zero", () => {
+  const [gain, loss, unknown] = closures.items;
+  assert.ok(gain && loss && unknown);
+  assert.deepEqual(closureAmounts(gain), {
+    sign: "盈",
+    label: "盈利",
+    profit: "+2.0100",
+    fee: "0.12",
+  });
+  assert.deepEqual(closureAmounts(loss), {
+    sign: "亏",
+    label: "亏损",
+    profit: "-1.40",
+    fee: "0.0300",
+  });
+  assert.deepEqual(closureAmounts(unknown), {
+    sign: "缺",
+    label: "盈亏",
+    profit: "未核实",
+    fee: "未核实",
+  });
+  assert.deepEqual(closureAmounts({ profit: "0.00", fee: "0" }), {
+    sign: "0",
+    label: "持平",
+    profit: "0.00",
+    fee: "0",
+  });
+});
+
+test("only visible K references on the latest same-month comparison send a local follow-up, without card money or notes", () => {
+  assert.equal(historyLabel(month, compared.review), "清仓比较");
+  const calls: string[] = [];
+  const action = timelineAction(compared, month, false, (request, after) => {
+    assert.equal(after, compared.id);
+    calls.push(request.question);
+    const { body } = chatPayload([compared, { ...request, id: randomUUID() }]);
+    assert.deepEqual(JSON.parse(body), {
+      local: true,
+      historyMonth: month,
+      review: compared.review,
+      messages: [{ role: "user", content: request.question }],
+    });
+  });
+  assert.ok(action);
+  assert.equal(action.messageId, `${compared.id}-answer`);
+  assert.equal(action.comparison, undefined);
+  for (const q of [
+    "K0",
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K2 备注",
+    "C2-1",
+    "T1",
+    "下一页",
+    compareClosures,
+    returnToClosures,
+  ]) {
+    action.ask(q);
+  }
+  assert.deepEqual(calls, closureScope.choices);
+  for (const mode of [null, allocationMode, "2026-11"]) {
+    assert.equal(timelineTarget(compared, mode, false), null);
+  }
+  assert.equal(timelineTarget(compared, month, true), null);
+  for (const change of [
+    { answer: null },
+    { timeline: cycle },
+    { local: undefined },
+    { holdingsOnly: true as const },
+    { review: undefined },
+    { closures: undefined },
+    { closures: { ...closures, items: closures.items.slice(0, 2) } },
+    { closures: { ...closures, items: closures.items.slice().reverse() } },
+  ]) {
+    assert.equal(
+      timelineTarget({ ...compared, ...change }, month, false),
+      null
+    );
+  }
+  const holding: ConversationTurn = {
+    id: randomUUID(),
+    holdingsOnly: true,
+    question: "持仓",
+    answer: null,
+  };
+  assert.deepEqual(JSON.parse(chatPayload([compared, holding]).body), {
+    holdingsOnly: true,
+    messages: [{ role: "user", content: "持仓" }],
+  });
+});
+
+test("opening K1 keeps global T references and offers return in both the page and a step", () => {
+  const page = grouped(12);
+  for (const step of [undefined, 14]) {
+    const detail = answer(
+      { ...page, selected: step ? "T14" : undefined },
+      {
+        ...base,
+        view: "cleared",
+        closures: {
+          ...closureScope,
+          selected: "K1",
+          replay: { month, account: 2, offset: 12, cycleNumber: 7, step },
+        },
+      }
+    );
+    const calls: string[] = [];
+    const action = timelineAction(detail, month, false, (request, after) => {
+      assert.equal(after, detail.id);
+      calls.push(request.question);
+    });
+    assert.ok(action);
+    assert.equal(action.comparison, returnToClosures);
+    for (const q of [
+      returnToClosures,
+      compareClosures,
+      "K2",
+      "T15",
+      "T1",
+      "上一页",
+      "返回时间线",
+    ]) {
+      action.ask(q);
+    }
+    assert.deepEqual(calls, [
+      returnToClosures,
+      "T15",
+      step ? "返回时间线" : "上一页",
+    ]);
   }
 });

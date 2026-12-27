@@ -1,4 +1,8 @@
-import type { StoredThsMonth, ThsHistoryAccount } from "@milo/contracts";
+import type {
+  ReviewScope,
+  StoredThsMonth,
+  ThsHistoryAccount,
+} from "@milo/contracts";
 import { thsCurrencyCode } from "@milo/domain";
 
 export type ReadThsRange = (
@@ -13,6 +17,28 @@ export interface ClosingTarget {
   closing: Closing;
   index: number;
 }
+type Scope = Extract<ReviewScope, { kind: "ths" }>;
+export function closingRows(data: StoredThsMonth, scope: Scope) {
+  const result: ClosingTarget[] = [];
+  data.accounts.forEach((book, i) => {
+    if (
+      (scope.account && scope.account !== i + 1) ||
+      scope.asset === "fund" ||
+      book.kind !== "stock"
+    ) {
+      return;
+    }
+    book.cleared?.forEach((closing, j) => {
+      if (!scope.symbol || scope.symbol === closing.symbol) {
+        result.push({ book, account: i + 1, closing, index: j + 1 });
+      }
+    });
+  });
+  return result.sort((a, b) =>
+    b.closing.closeDate.localeCompare(a.closing.closeDate)
+  );
+}
+
 export interface SourceRow {
   account: number;
   entry: number;

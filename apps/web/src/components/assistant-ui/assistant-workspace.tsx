@@ -13,6 +13,7 @@ import {
   type HoldingFilings,
   type ReviewCalendars,
   type ReviewCharts,
+  type ReviewClosures,
   type ReviewCurves,
   type ReviewHabits,
   type ReviewPositionChart,
@@ -60,7 +61,7 @@ import { parseMemoryEdit } from "./personal-memory";
 import { positionTarget } from "./position-ui";
 import { bindReviewAction, type ReviewRequest } from "./review-action";
 import { MiloThread } from "./thread";
-import { timelineTarget, timelineTitles } from "./timeline-ui";
+import { timelineAction, timelineTitles } from "./timeline-ui";
 import type { LedgerConnection } from "./use-ledger";
 
 interface DisplayMessage {
@@ -72,6 +73,7 @@ interface DisplayMessage {
       allocationChart?: AllocationChart;
       holdingFilings?: HoldingFilings;
       charts?: ReviewCharts;
+      closures?: ReviewClosures;
       calendars?: ReviewCalendars;
       curves?: ReviewCurves;
       habits?: ReviewHabits;
@@ -109,6 +111,7 @@ function displayMessages(turns: ConversationTurn[]) {
                 holdingFilings: turn.holdingFilings,
               }),
               ...(turn.charts?.length && { charts: turn.charts }),
+              ...(turn.closures && { closures: turn.closures }),
               ...(turn.calendars?.length && { calendars: turn.calendars }),
               ...(turn.curves?.length && { curves: turn.curves }),
               ...(turn.habits && { habits: turn.habits }),
@@ -524,10 +527,7 @@ export function AssistantWorkspace({
         recoveredDraft={recoveredDraft?.id === draftId ? recoveredDraft : null}
         retryLabel={interrupted ? "重试" : "重新加载"}
         syncPrompt={syncPrompt}
-        timelineAction={bindReviewAction(
-          timelineTarget(lastTurn, month, blocked),
-          submitReview
-        )}
+        timelineAction={timelineAction(lastTurn, month, blocked, submitReview)}
       />
       {periodic !== null && (
         <PeriodicDialog
