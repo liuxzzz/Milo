@@ -161,6 +161,10 @@ async function single(
       return selected ?? { text: pickBook };
     }
     scope = selected.review;
+  } else if (resumed && turn.prior?.view === "cash") {
+    // The trade list has its own page and resolves rows in this same period.
+    scope.account = turn.prior.account;
+    scope.asset = turn.prior.asset;
   } else if (resumed && turn.prior) {
     scope = turn.prior;
   } else if (wantsOne(q) && context.inherited?.symbol) {

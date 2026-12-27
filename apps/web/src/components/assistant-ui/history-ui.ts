@@ -5,6 +5,7 @@ import {
   thsMonthKey,
   thsMonthSummarySchema,
 } from "@milo/contracts";
+import type { ReviewRequest } from "./review-action";
 
 const beijingMonth = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Shanghai",
@@ -89,6 +90,34 @@ export function chatScope(month: string | null) {
     : ({ local: true, historyMonth: month } as const);
 }
 
+export const monthlyReports = [
+  {
+    label: "查看操作习惯",
+    detail: "交易频率与原则偏差",
+    question: "操作习惯",
+  },
+  {
+    label: "查看资产变动",
+    detail: "净转入、投资盈亏与差额",
+    question: "所选月资产变动",
+  },
+] as const;
+export type MonthlyQuestion = (typeof monthlyReports)[number]["question"];
+
+export function startMonthlyReport(
+  month: string,
+  question: MonthlyQuestion,
+  latest: ConversationTurn | undefined
+): ReviewRequest | null {
+  if (
+    !validMonth(month) ||
+    (latest?.answer === null && sameScope(latest, month))
+  ) {
+    return null;
+  }
+  return { local: true, historyMonth: month, question, answer: null };
+}
+
 export function historyLabel(
   month: string,
   review: ConversationTurn["review"]
@@ -115,6 +144,11 @@ export function historyLabel(
   }
   if (review.view === "trend" && review.trend) {
     return `多期盈亏 · ${review.trend.periods.length} 期`;
+  }
+  if (review.view === "cash" && review.period) {
+    const start = review.period.start.slice(0, 7);
+    const end = review.period.end.slice(0, 7);
+    return start === end ? `资产变动 · ${start}` : "区间资产变动";
   }
   if (!(review.comparison || review.period)) {
     return `所选月 ${month}`;

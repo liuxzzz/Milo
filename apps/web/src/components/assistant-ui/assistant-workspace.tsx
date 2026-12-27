@@ -37,7 +37,7 @@ import {
   errorText,
 } from "./conversation-api";
 import { curveTarget } from "./curve-ui";
-import { habitsTarget, startHabits } from "./habits-ui";
+import { habitsTarget } from "./habits-ui";
 import {
   allocationMode,
   canRetryTurn,
@@ -46,8 +46,10 @@ import {
   draftKey,
   historyLabel,
   workspaceId as id,
+  type MonthlyQuestion,
   sameScope,
   saveSelectedMonth,
+  startMonthlyReport,
   turnMode,
   validMonth,
 } from "./history-ui";
@@ -406,7 +408,7 @@ export function AssistantWorkspace({
     [run]
   );
   const selectMonth = useCallback(
-    (value: string | null, report?: "habits") => {
+    (value: string | null, report?: MonthlyQuestion) => {
       if (active.current || blocked || !canSelect(value)) {
         return;
       }
@@ -414,8 +416,8 @@ export function AssistantWorkspace({
       setError("");
       setNotice("");
       setRecoveredDraft(null);
-      if (report === "habits" && value) {
-        const request = startHabits(value, lastTurn);
+      if (report && value) {
+        const request = startMonthlyReport(value, report, lastTurn);
         return request ? sendReview(request, lastTurn?.id ?? null) : undefined;
       }
       if (

@@ -32,7 +32,11 @@ import { maxQuestionLength, readDraft, writeDraft } from "./chat-session";
 import type { CurveAction } from "./curve-ui";
 import type { HabitsAction } from "./habits-ui";
 import { HistoryDialog } from "./history-dialog";
-import { allocationMode, hasThsHoldings } from "./history-ui";
+import {
+  allocationMode,
+  hasThsHoldings,
+  type MonthlyQuestion,
+} from "./history-ui";
 import { HoldingsSetupDialog } from "./ledger-setup";
 import type { PositionAction } from "./position-ui";
 import { ReviewAllocation } from "./review-allocation";
@@ -271,7 +275,7 @@ interface Controls {
   month: string | null;
   onMemory: () => void;
   onPeriodic: () => void;
-  onSelectMonth: (month: string | null, report?: "habits") => void;
+  onSelectMonth: (month: string | null, report?: MonthlyQuestion) => void;
   syncPrompt: string | null;
 }
 
@@ -395,7 +399,7 @@ function Composer({
     []
   );
   const switchMode = useCallback(
-    (value: string | null, report?: "habits") => {
+    (value: string | null, report?: MonthlyQuestion) => {
       onSelectMonth(value, report);
       if (!report) {
         refocus();

@@ -1,11 +1,6 @@
 import type { ConversationTurn, ReviewHabits } from "@milo/contracts";
 import { habitRule } from "@milo/domain";
-import { sameScope, validMonth } from "./history-ui";
-import {
-  type ReviewAction,
-  type ReviewRequest,
-  reviewTarget,
-} from "./review-action";
+import { type ReviewAction, reviewTarget } from "./review-action";
 
 export type HabitsAction = ReviewAction<string>;
 export const habitViews = {
@@ -14,24 +9,6 @@ export const habitViews = {
   both: "同日双向",
   deviations: "原则偏差",
 } as const;
-
-export function startHabits(
-  month: string,
-  latest: ConversationTurn | undefined
-): ReviewRequest | null {
-  if (
-    !validMonth(month) ||
-    (latest?.answer === null && sameScope(latest, month))
-  ) {
-    return null;
-  }
-  return {
-    local: true,
-    historyMonth: month,
-    question: "操作习惯",
-    answer: null,
-  };
-}
 
 export function habitPage(report: ReviewHabits) {
   const { evidence, groups } = report;

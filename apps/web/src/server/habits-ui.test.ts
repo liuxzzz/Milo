@@ -12,11 +12,11 @@ import {
   habitPage,
   habitRuleHint,
   habitsTarget,
-  startHabits,
 } from "../components/assistant-ui/habits-ui";
 import {
   allocationMode,
   historyLabel,
+  startMonthlyReport,
 } from "../components/assistant-ui/history-ui";
 import {
   parseMemoryEdit,
@@ -103,22 +103,15 @@ function answer(habits: ReviewHabits): ConversationTurn {
   });
 }
 
-test("monthly shortcut is local, requires a valid month and leaves unfinished questions for retry", () => {
-  const launch = startHabits(month, undefined);
-  assert.deepEqual(launch, {
+test("the habits shortcut can restart after a completed report", () => {
+  const review = answer(days);
+  assert.equal(historyLabel(month, review.review), "操作习惯");
+  assert.deepEqual(startMonthlyReport(month, "操作习惯", review), {
     local: true,
     historyMonth: month,
     question: "操作习惯",
     answer: null,
   });
-  assert.equal(startHabits(allocationMode, undefined), null);
-  assert.equal(startHabits("2025-13", undefined), null);
-  const pending = { ...launch, id: randomUUID() };
-  assert.equal(startHabits(month, pending), null);
-  assert.equal(startHabits("2025-10", pending)?.historyMonth, "2025-10");
-  const review = answer(days);
-  assert.equal(historyLabel(month, review.review), "操作习惯");
-  assert.deepEqual(startHabits(month, review), launch);
 });
 
 test("group shortcuts only submit visible groups, other views and available pages", () => {

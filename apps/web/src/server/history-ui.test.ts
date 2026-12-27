@@ -17,12 +17,14 @@ import {
   draftKey,
   hasThsHoldings,
   historyLabel,
+  monthlyReports,
   readSelectedMonth,
   rememberReviewForReconnect,
   sameScope,
   savedReviewMonth,
   saveSelectedMonth,
   shouldImportOnOpen,
+  startMonthlyReport,
   syncRequest,
   validMonth,
   visibleTurn,
@@ -100,6 +102,44 @@ test("month-only entry restores a saved selection or opens the latest available 
   }
   assert.equal(savedReviewMonth("2025-03", [], latest), null);
   assert.equal(savedReviewMonth(null, [{ month: "2025-04" }], latest), null);
+});
+
+test("monthly shortcuts stay local to the selected month and preserve same-month retries", () => {
+  const month = "2025-11";
+  const holding = {
+    ...chatScope(null),
+    id: randomUUID(),
+    question: "持仓",
+    answer: "持仓回答",
+  };
+  assert.deepEqual(
+    monthlyReports.map(({ question }) => question),
+    ["操作习惯", "所选月资产变动"]
+  );
+  for (const { question } of monthlyReports) {
+    for (const mode of [allocationMode, "", "2025-13", "9999-12"]) {
+      assert.equal(startMonthlyReport(mode, question, undefined), null);
+    }
+    const launch = startMonthlyReport(month, question, undefined);
+    assert.deepEqual(launch, {
+      local: true,
+      historyMonth: month,
+      question,
+      answer: null,
+    });
+    const pending = { ...launch, id: randomUUID() };
+    assert.equal(startMonthlyReport(month, question, pending), null);
+    assert.equal(
+      startMonthlyReport("2025-10", question, pending)?.historyMonth,
+      "2025-10"
+    );
+    assert.deepEqual(startMonthlyReport(month, question, holding), launch);
+    assert.deepEqual(JSON.parse(chatPayload([holding, pending]).body), {
+      local: true,
+      historyMonth: month,
+      messages: [{ role: "user", content: question }],
+    });
+  }
 });
 
 test("without a configured model only local destinations can be selected, sent or retried", () => {
@@ -274,6 +314,29 @@ test("review labels distinguish daily, range and paired records from the origina
       assert.equal(historyLabel(month, review), `两期${topic}`);
     }
   }
+});
+
+test("asset history labels use the requested interval even if the picker was on another month", () => {
+  const month = "2025-11";
+  const cash = {
+    kind: "ths",
+    month,
+    revision: randomUUID(),
+    view: "cash",
+  } as const;
+  const period = {
+    start: "2025-09-01",
+    end: "2025-09-30",
+    versions: [randomUUID()],
+  };
+  assert.equal(historyLabel(month, cash), "所选月 2025-11");
+  assert.equal(historyLabel(month, { ...cash, period }), "资产变动 · 2025-09");
+  const range = {
+    ...period,
+    end: "2025-10-31",
+    versions: [...period.versions, randomUUID()],
+  };
+  assert.equal(historyLabel(month, { ...cash, period: range }), "区间资产变动");
 });
 
 test("sync uses only the selected month's revision and preserves an empty history", () => {

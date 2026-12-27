@@ -298,6 +298,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
         })
         .optional(),
       period: reviewPeriodSchema.optional(),
+      cashDetail: z.literal(true).optional(),
       trend: trendSchema.optional(),
       curve: curveScopeSchema.optional(),
       // A drill-down carries the source range and ordinal, never the curve itself.
@@ -338,6 +339,21 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       symbol: z.string().min(1).max(256).optional(),
       offset: z.int().nonnegative().optional(),
     })
+    .refine((s) =>
+      s.view === "cash" && s.period
+        ? !(
+            s.symbol ||
+            s.instrument ||
+            s.direction ||
+            s.entry ||
+            s.choices ||
+            s.clearChoices ||
+            s.position ||
+            s.cycle ||
+            s.comparison
+          )
+        : !s.cashDetail
+    )
     .refine(
       (s) =>
         !s.saleSnapshotAt ||

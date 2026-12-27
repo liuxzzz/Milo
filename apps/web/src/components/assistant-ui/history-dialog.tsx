@@ -31,6 +31,8 @@ import { cn } from "@/lib/utils";
 import {
   allocationMode,
   currentMonth,
+  type MonthlyQuestion,
+  monthlyReports,
   rememberReviewForReconnect,
   savedMonths,
   syncMonth,
@@ -41,7 +43,7 @@ interface PickerProps {
   hasHoldings: boolean;
   local: boolean;
   month: string | null;
-  onEnter: (month: string, report?: "habits") => void;
+  onEnter: (month: string, report?: MonthlyQuestion) => void;
   onMemory: () => void;
   onPeriodic: () => void;
 }
@@ -108,9 +110,16 @@ function HistoryPicker({
     [rows, expired]
   );
   const enter = useCallback(() => onEnter(selected), [onEnter, selected]);
-  const habits = useCallback(
-    () => onEnter(selected, "habits"),
-    [onEnter, selected]
+  const openReport = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      const report = monthlyReports.find(
+        ({ question }) => question === event.currentTarget.value
+      );
+      if (summary && valid && report && !syncing) {
+        onEnter(summary.month, report.question);
+      }
+    },
+    [onEnter, summary, valid, syncing]
   );
   const allocation = useCallback(() => onEnter(allocationMode), [onEnter]);
   const reconnect = useCallback(
@@ -158,55 +167,6 @@ function HistoryPicker({
   }, [rows, valid, selected, syncing, summary, load, onEnter]);
   return (
     <>
-      <Button
-        className="bg-sheet min-h-14 w-full justify-start shadow-none"
-        disabled={syncing}
-        onClick={onMemory}
-        type="button"
-        variant="outline"
-      >
-        <NotebookPen aria-hidden className="text-success" />
-        个人记忆
-        <span className="text-muted-foreground text-xs font-normal">
-          期限与投资原则
-        </span>
-        <ArrowUpRight aria-hidden className="ml-auto" />
-      </Button>
-      <Button
-        className="bg-sheet min-h-14 w-full justify-start shadow-none"
-        disabled={syncing}
-        onClick={onPeriodic}
-        type="button"
-        variant="outline"
-      >
-        <Bell aria-hidden className="text-success" />
-        定期复盘
-        <span className="text-muted-foreground text-xs font-normal">
-          周报与月报提醒
-        </span>
-        <ArrowUpRight aria-hidden className="ml-auto" />
-      </Button>
-      {hasHoldings === true && (
-        <div>
-          <Button
-            className="bg-sheet min-h-14 w-full justify-start shadow-none"
-            disabled={syncing}
-            onClick={allocation}
-            type="button"
-            variant="outline"
-          >
-            <ChartNoAxesColumn aria-hidden className="text-success" />
-            查看持仓分布
-            <span className="text-muted-foreground text-xs font-normal">
-              无需月报
-            </span>
-            <ArrowUpRight aria-hidden className="ml-auto" />
-          </Button>
-          <p className="text-muted-foreground mt-2 text-[13px] leading-5">
-            进入持仓分布后，问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
-          </p>
-        </div>
-      )}
       <div>
         <label className="text-sm font-medium" htmlFor={id}>
           复盘月份
@@ -227,7 +187,7 @@ function HistoryPicker({
           className="text-muted-foreground mt-2 text-[13px] leading-5"
           id={`${id}-history`}
         >
-          跨月复盘请逐月同步。核对清仓成本需要从建仓到清仓的完整流水。查仓位时还会核对本机已有的同花顺持仓快照。
+          跨月复盘请逐月同步。
         </p>
       </div>
       {rows && rows.length > 0 && (
@@ -266,21 +226,25 @@ function HistoryPicker({
         )}
         {error.length > 0 && <p className="text-destructive">{error}</p>}
       </div>
-      {summary && (
-        <Button
-          className="bg-sheet min-h-14 w-full flex-wrap justify-start gap-y-1 whitespace-normal shadow-none"
-          disabled={syncing || !valid}
-          onClick={habits}
-          type="button"
-          variant="outline"
-        >
-          查看操作习惯
-          <span className="text-muted-foreground text-xs font-normal">
-            交易频率与原则偏差
-          </span>
-          <ArrowUpRight aria-hidden className="ml-auto" />
-        </Button>
-      )}
+      {summary !== undefined &&
+        valid === true &&
+        monthlyReports.map(({ label, detail, question }) => (
+          <Button
+            className="bg-sheet h-auto min-h-14 w-full flex-wrap justify-start gap-y-1 whitespace-normal shadow-none"
+            disabled={syncing}
+            key={question}
+            onClick={openReport}
+            type="button"
+            value={question}
+            variant="outline"
+          >
+            {label}
+            <span className="text-muted-foreground text-xs font-normal">
+              {detail}
+            </span>
+            <ArrowUpRight aria-hidden className="ml-auto" />
+          </Button>
+        ))}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {!rows && error.length > 0 && (
           <Button className="h-11" onClick={retry} type="button">
@@ -319,6 +283,72 @@ function HistoryPicker({
           </Button>
         )}
       </div>
+      <div className="border-border grid grid-cols-2 gap-2 border-t pt-3">
+        <Button
+          className="bg-sheet h-auto min-h-14 flex-wrap gap-x-1.5 gap-y-0.5 whitespace-normal shadow-none"
+          disabled={syncing}
+          onClick={onMemory}
+          type="button"
+          variant="outline"
+        >
+          <NotebookPen aria-hidden className="text-success" />
+          个人记忆
+          <span className="text-muted-foreground w-full text-xs font-normal">
+            期限与投资原则
+          </span>
+        </Button>
+        <Button
+          className="bg-sheet h-auto min-h-14 flex-wrap gap-x-1.5 gap-y-0.5 whitespace-normal shadow-none"
+          disabled={syncing}
+          onClick={onPeriodic}
+          type="button"
+          variant="outline"
+        >
+          <Bell aria-hidden className="text-success" />
+          定期复盘
+          <span className="text-muted-foreground w-full text-xs font-normal">
+            周报与月报提醒
+          </span>
+        </Button>
+      </div>
+      {hasHoldings === true && (
+        <div>
+          <Button
+            className="bg-sheet min-h-14 w-full justify-start shadow-none"
+            disabled={syncing}
+            onClick={allocation}
+            type="button"
+            variant="outline"
+          >
+            <ChartNoAxesColumn aria-hidden className="text-success" />
+            查看持仓分布
+            <span className="text-muted-foreground text-xs font-normal">
+              无需月报
+            </span>
+            <ArrowUpRight aria-hidden className="ml-auto" />
+          </Button>
+          <p className="text-muted-foreground mt-2 text-[13px] leading-5">
+            进入持仓分布后，问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
+          </p>
+        </div>
+      )}
+      <details className="text-muted-foreground text-[13px] leading-5">
+        <summary className="focus-visible:outline-ring hover:text-foreground min-h-11 cursor-pointer rounded-sm py-3 focus-visible:outline-2">
+          复盘问法和数据要求
+        </summary>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>问「最近两个月的净转入」，再问「按月明细」或「收益归因」。</li>
+          <li>
+            问「交易时间线」或「最近一次清仓的交易时间线」。核对清仓成本需要从建仓到清仓的完整流水。
+          </li>
+          <li>
+            问「这周的仓位变化图」，Milo 还会核对本机已有的同花顺持仓快照。
+          </li>
+          <li>
+            也可以问「盈亏日历」「收益曲线和最大回撤」或「最近三个月，哪些股票持续拖累收益？」
+          </li>
+        </ul>
+      </details>
     </>
   );
 }
@@ -359,7 +389,7 @@ export function HistoryDialog({
   }, [onMemory, setOpen]);
   const modeLabel = month === allocationMode ? "持仓分布" : month;
   const enter = useCallback(
-    (value: string, report?: "habits") => {
+    (value: string, report?: MonthlyQuestion) => {
       setOpen(false);
       onEnter(value, report);
     },
@@ -388,11 +418,10 @@ export function HistoryDialog({
           )}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-md sm:p-8">
+      <DialogContent className="max-h-[90dvh] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
         <DialogTitle>同花顺账本复盘</DialogTitle>
         <DialogDescription className="leading-6">
-          选好月份后，问「操作习惯」核对交易频率与投资原则，或用「交易时间线」「最近一次清仓的交易时间线」回顾持有过程。还可以问「这周的仓位变化图」「盈亏日历」「收益曲线和最大回撤」或「最近三个月，哪些股票持续拖累收益？」复盘问题和数据留在本机，不会发给
-          DeepSeek。
+          复盘问题和账本数据留在本机，不会发给 DeepSeek。
         </DialogDescription>
         {open === true && (
           <HistoryPicker

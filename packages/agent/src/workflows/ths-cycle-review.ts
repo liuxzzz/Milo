@@ -6,6 +6,7 @@ import type {
 import { timelinePageSize } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
 import { reviewThsCalendar } from "./ths-calendar-review.js";
+import { reviewThsCash } from "./ths-cash-review.js";
 import { reviewThsComparison } from "./ths-comparison-review.js";
 import { retainCurveOrigin, reviewThsCurve } from "./ths-curve-review.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
@@ -380,6 +381,10 @@ export async function reviewThsHistory(
     return ordinary();
   }
   const turn = { data, prior, readRange, signal, today, positionSnapshots };
+  const cash = await reviewThsCash(turn, q);
+  if (cash) {
+    return await retainCurveOrigin(turn, cash);
+  }
   const curve = await reviewThsCurve(turn, q);
   if (curve) {
     return curve;

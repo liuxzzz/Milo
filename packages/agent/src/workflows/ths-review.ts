@@ -292,10 +292,12 @@ function assetType(text: string): Scope["asset"] {
   return investmentType.test(text) ? "stock" : undefined;
 }
 
-export function inheritsPeriod(text: string) {
+export function inheritsPeriod(text: string, prior?: Scope) {
   return (
     !allAccounts.test(text) &&
-    (follows.test(text) || !(viewOf(text) || incomeView.test(text)))
+    (prior?.view === "cash" ||
+      follows.test(text) ||
+      !(viewOf(text) || incomeView.test(text)))
   );
 }
 
@@ -327,7 +329,9 @@ function resolveFilters(
     ? assetType(text.replace(accountKind, " "))
     : undefined;
   const inherit =
-    !text.includes("#") && (mode === "closing" || inheritsPeriod(text));
+    !text.includes("#") &&
+    (mode === "closing" ||
+      inheritsPeriod(text, mode === "period" ? prior : undefined));
   const previous = inherit && !allAccounts.test(text) ? prior : undefined;
   const account =
     explicit ??

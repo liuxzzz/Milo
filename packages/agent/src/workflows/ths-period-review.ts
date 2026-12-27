@@ -70,6 +70,9 @@ export async function readPeriodHistory(
       : ((await readRange?.(first, last)) ?? []);
   signal.throwIfAborted();
   const saved = new Map(months.map((m) => [m.month, m]));
+  if (months.length !== saved.size) {
+    return "同一月份存在重复月报，请重新同步后查询。";
+  }
   if (
     data.month >= first &&
     data.month <= last &&
@@ -197,7 +200,7 @@ function periodContext(
   ) {
     return "切换区间后账户序号发生变化。请先查询新区间的全部账户，再按序号选择。";
   }
-  if (!inheritsPeriod(text)) {
+  if (!inheritsPeriod(text, prior)) {
     return;
   }
   if (!prior.account || explicit) {
