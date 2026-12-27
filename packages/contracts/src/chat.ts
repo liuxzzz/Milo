@@ -15,6 +15,7 @@ import {
   reviewCalendarsSchema,
 } from "./review-calendars.js";
 import { belongsToCurve, reviewCurvesSchema } from "./review-curves.js";
+import { belongsToHabits, reviewHabitsSchema } from "./review-habits.js";
 import {
   belongsToPositionChart,
   reviewPositionChartSchema,
@@ -58,8 +59,10 @@ export const chatRequestSchema = z
   .refine(({ historyMonth, local, review }) =>
     historyMonth
       ? local &&
-        (!review || (review.kind === "ths" && review.month === historyMonth))
-      : review?.kind !== "ths"
+        (!review ||
+          ((review.kind === "ths" || review.kind === "habits") &&
+            review.month === historyMonth))
+      : review?.kind !== "ths" && review?.kind !== "habits"
   )
   .refine(({ local, holdingsOnly, review, filing, draftId }) => {
     if (holdingsOnly) {
@@ -79,6 +82,7 @@ export const chatResponseSchema = z
     calendars: reviewCalendarsSchema.optional(),
     curves: reviewCurvesSchema.optional(),
     timeline: reviewTimelineSchema.optional(),
+    habits: reviewHabitsSchema.optional(),
     positionChart: reviewPositionChartSchema.optional(),
     allocationChart: allocationChartSchema.optional(),
     holdingFilings: holdingFilingsSchema.optional(),
@@ -86,6 +90,7 @@ export const chatResponseSchema = z
     draftId: z.uuid().optional(),
     text: z.string().trim().min(1).max(16_000),
   })
+  .refine(belongsToHabits)
   .refine(belongsToHoldingFilings)
   .refine(belongsToPositionChart)
   .refine(belongsToTimeline)

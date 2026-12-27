@@ -15,6 +15,7 @@ import {
   reviewCalendarsSchema,
 } from "./review-calendars.js";
 import { belongsToCurve, reviewCurvesSchema } from "./review-curves.js";
+import { belongsToHabits, reviewHabitsSchema } from "./review-habits.js";
 import {
   belongsToPositionChart,
   reviewPositionChartSchema,
@@ -36,6 +37,7 @@ export const conversationTurnSchema = z
     calendars: reviewCalendarsSchema.optional(),
     curves: reviewCurvesSchema.optional(),
     timeline: reviewTimelineSchema.optional(),
+    habits: reviewHabitsSchema.optional(),
     positionChart: reviewPositionChartSchema.optional(),
     allocationChart: allocationChartSchema.optional(),
     holdingFilings: holdingFilingsSchema.optional(),
@@ -61,7 +63,7 @@ export const conversationTurnSchema = z
   )
   .refine(
     (t) =>
-      !(t.timeline || t.positionChart) ||
+      !(t.timeline || t.positionChart || t.habits) ||
       Boolean(
         t.local &&
           t.historyMonth &&
@@ -71,6 +73,7 @@ export const conversationTurnSchema = z
           !t.confirmingDraftId
       )
   )
+  .refine(belongsToHabits)
   .refine(belongsToHoldingFilings)
   .refine(belongsToPositionChart)
   .refine(belongsToTimeline)
@@ -83,8 +86,10 @@ export const conversationTurnSchema = z
   .refine(({ historyMonth, local, review }) =>
     historyMonth
       ? local &&
-        (!review || (review.kind === "ths" && review.month === historyMonth))
-      : review?.kind !== "ths"
+        (!review ||
+          ((review.kind === "ths" || review.kind === "habits") &&
+            review.month === historyMonth))
+      : review?.kind !== "ths" && review?.kind !== "habits"
   )
   .refine(
     (t) =>

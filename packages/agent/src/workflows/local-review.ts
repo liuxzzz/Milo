@@ -1,6 +1,7 @@
 import type {
   ChatRequest,
   ChatResponse,
+  InvestmentProfileSnapshot,
   LedgerAccountList,
   ReviewScope,
   StoredThsMonth,
@@ -11,6 +12,7 @@ import {
   formatPortfolioHolding,
   formatPortfolioReport,
   formatPortfolioScenario,
+  isTradeHabitRequest,
   type PortfolioView,
   simulatePortfolio,
 } from "@milo/domain";
@@ -20,6 +22,8 @@ import { type FilingTools, reviewHoldingFilings } from "./holding-filings.js";
 import { hasUnknownTicker, mentions, reviewJournal } from "./journal-review.js";
 import { portfolioCharts } from "./review-charts.js";
 import { type ReadThsRange, reviewThsHistory } from "./ths-cycle-review.js";
+
+import { reviewHabits } from "./ths-habit-review.js";
 
 interface ReviewTools {
   filings?: FilingTools;
@@ -33,6 +37,7 @@ interface ReviewTools {
     start: string,
     end: string
   ) => Promise<LedgerAccountList[]>;
+  profile?: () => Promise<InvestmentProfileSnapshot>;
   snapshots: () => Promise<LedgerAccountList[]>;
 }
 const changes = /变化|变了|变动|怎么变|有变|对比|相比|差别|加仓|减仓/u;
@@ -58,6 +63,23 @@ const shanghaiDay = new Intl.DateTimeFormat("en-CA", {
 });
 const guide =
   "本机复盘可以核对持仓快照和交易流水。试试「组合体检」「复盘全部流水」「最近一笔卖出赚了多少」或「2026年10月的收益归因」。\n\n查公告或发起跟踪，可打开「长期跟踪」或切换到 DeepSeek 研究。";
+
+// The CSV journal already reports buy/sell counts, fees and realized wins.
+// Principle checks, grouped activity and G/E evidence require a synced month.
+const journalHabit = /(?:交易|操作|买卖)的?习惯|频繁/u;
+const habitReference = /(?<!\w)[GE]\s*\d+(?!\w)/iu;
+const monthlyHabit =
+  /月报|同花顺|所选月|原则|偏差|偏离|频率|频次|反复|重复交易|来回|双向|又买又卖|既买又卖|返回|回到|切回/u;
+
+function supportsJournalHabit(q: string) {
+  const text = q.normalize("NFKC");
+  return (
+    trade.test(q) &&
+    journalHabit.test(q) &&
+    !habitReference.test(text) &&
+    !monthlyHabit.test(text.replaceAll(/\s+/gu, ""))
+  );
+}
 
 function route(q: string, prior: ReviewScope | undefined): ReviewIntent {
   if (target.test(q) || (adjust.test(q) && !trade.test(q))) {
@@ -308,6 +330,47 @@ async function reviewCurrentHoldings(
   );
 }
 
+async function reviewMonthlyLedger(
+  month: string,
+  q: string,
+  prior: ReviewScope | undefined,
+  tools: ReviewTools,
+  signal: AbortSignal,
+  today: string
+): Promise<ChatResponse> {
+  // This path never falls back to a different ledger or a model.
+  const data = await tools.history?.(month);
+  signal.throwIfAborted();
+  if (!data || data.month !== month) {
+    return {
+      text: "本机还没有所选月份的同花顺数据。请在「本机复盘」中同步该月。",
+    };
+  }
+  const habits = reviewHabits(
+    {
+      data,
+      prior: prior?.kind === "habits" ? prior : undefined,
+      readRange: tools.historyRange,
+      profile: tools.profile,
+      today,
+      signal,
+    },
+    q
+  );
+  if (habits) {
+    return habits;
+  }
+  return reviewThsHistory(
+    data,
+    q,
+    prior?.kind === "ths" ? prior : undefined,
+    today,
+    tools.historyRange,
+    signal,
+    tools.positionSnapshots
+  );
+}
+
 export async function localReview(
   request: ChatRequest,
   tools: ReviewTools,
@@ -317,26 +380,26 @@ export async function localReview(
   signal.throwIfAborted();
   const q = request.messages.at(-1)?.content.trim() ?? "";
   const prior = request.review;
+  if (
+    !request.historyMonth &&
+    isTradeHabitRequest(q) &&
+    (request.allocation || !supportsJournalHabit(q))
+  ) {
+    return {
+      text: "请在「本机复盘」中选择已同步的月份，再查看操作习惯和原则偏差。",
+    };
+  }
   if (request.allocation) {
     return reviewCurrentHoldings(tools, q, prior, signal);
   }
   if (request.historyMonth) {
-    // This path never falls back to a different ledger or a model.
-    const data = await tools.history?.(request.historyMonth);
-    signal.throwIfAborted();
-    if (!data || data.month !== request.historyMonth) {
-      return {
-        text: "本机还没有所选月份的同花顺数据。请在「本机复盘」中同步该月。",
-      };
-    }
-    return reviewThsHistory(
-      data,
+    return reviewMonthlyLedger(
+      request.historyMonth,
       q,
-      prior?.kind === "ths" ? prior : undefined,
-      today,
-      tools.historyRange,
+      prior,
+      tools,
       signal,
-      tools.positionSnapshots
+      today
     );
   }
   if (unsupported.test(q)) {

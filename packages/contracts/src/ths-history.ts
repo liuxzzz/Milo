@@ -170,3 +170,15 @@ export type StoredThsMonth = ThsMonth & {
   importedAt: string;
 };
 export type ThsMonthSummary = z.infer<typeof thsMonthSummarySchema>;
+
+export const reviewPeriodSchema = z
+  .strictObject({
+    start: z.iso.date(),
+    end: z.iso.date(),
+    versions: z.array(z.uuid()).min(1).max(1200),
+  })
+  .refine(({ start, end, versions }) => {
+    const serial = (date: string) =>
+      Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+    return start <= end && serial(end) - serial(start) + 1 === versions.length;
+  });

@@ -3,8 +3,9 @@ import { allocationScopeSchema } from "./allocation.js";
 import { holdingFilingsScopeSchema } from "./holding-filings.js";
 import { csvMaxBytes, LedgerCsvError, parseCsvRows } from "./ledger-csv.js";
 import { calendarScopeSchema } from "./review-calendars.js";
+import { habitScopeSchema } from "./review-habits.js";
 import { positionPageSize } from "./review-position-chart.js";
-import { thsMonthKey } from "./ths-history.js";
+import { reviewPeriodSchema, thsMonthKey } from "./ths-history.js";
 
 export const tradeCsvHeader = [
   "流水号",
@@ -137,19 +138,6 @@ export function parseTradeCsv(csv: string): TradeEntry[] {
   });
 }
 
-// Monthly revisions are ordered from the start month through the end month.
-const reviewPeriodSchema = z
-  .strictObject({
-    start: z.iso.date(),
-    end: z.iso.date(),
-    versions: z.array(z.uuid()).min(1).max(1200),
-  })
-  .refine(({ start, end, versions }) => {
-    const serial = (date: string) =>
-      Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
-    return start <= end && serial(end) - serial(start) + 1 === versions.length;
-  });
-
 const curveScopeSchema = z
   .strictObject({
     start: z.iso.date(),
@@ -248,6 +236,7 @@ const windowRowsSchema = z
 export const reviewScopeSchema = z.discriminatedUnion("kind", [
   allocationScopeSchema,
   holdingFilingsScopeSchema,
+  habitScopeSchema,
   z
     .strictObject({
       kind: z.literal("ths"),

@@ -38,6 +38,63 @@ async function ask(content: string, review?: ReviewScope, data = journal) {
   return chatResponseSchema.parse(answer);
 }
 
+test("CSV trading habits keep the journal behavior report and inherited filters", async () => {
+  const questions = [
+    "交易习惯",
+    "我的操作习惯",
+    "买卖习惯",
+    "我是不是频繁交易",
+  ];
+  const answers = await Promise.all(questions.map((q) => ask(q)));
+  for (const answer of answers) {
+    assert.ok(answer.review?.kind === "journal", answer.text);
+    assert.equal(answer.review.view, "behavior");
+    assert.equal(answer.habits, undefined);
+    assert.ok(answer.text.includes("买入 3 笔，卖出 2 笔"));
+    assert.ok(answer.text.includes("交易时的备注"));
+  }
+  const selected = await ask("复盘 #T06");
+  const filtered = await ask("这只的交易习惯呢", selected.review);
+  assert.ok(filtered.review?.kind === "journal");
+  assert.equal(filtered.review.symbol, "DEMO-A");
+  assert.equal(filtered.review.view, "behavior");
+  assert.ok(filtered.text.includes("买入 2 笔，卖出 1 笔"));
+  assert.ok(!filtered.text.includes("DEMO-B"));
+});
+
+test("month-only habit questions cannot use the CSV journal, holdings or planner", async () => {
+  const never = () => assert.fail("unexpected data or planner access");
+  const tools = {
+    journal: never,
+    snapshots: never,
+    profile: never,
+    plan: never,
+  };
+  await Promise.all(
+    [
+      "原则偏差",
+      "我的操作符合投资原则吗",
+      "反复交易",
+      "同日双向",
+      "交易频率",
+      "Ｇ１",
+      "E1 费用",
+      "交易习惯中哪些违反了我的投资原则",
+      "交易习惯中的原 则 偏 差",
+      "操作习惯 Ｅ ２",
+      "返回操作习惯",
+    ].map(async (content) => {
+      const answer = await localReview(
+        { local: true, messages: [{ role: "user", content }] },
+        tools,
+        signal
+      );
+      assert.ok(answer.text.includes("选择已同步的月份"), content);
+      assert.equal(answer.review, undefined);
+    })
+  );
+});
+
 test("scope follows the exact sale, its moving cost and a subsequent mark", async () => {
   const result = await ask("复盘交易 #T06");
   assert.ok(result.text.includes("+396"));

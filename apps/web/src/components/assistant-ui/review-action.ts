@@ -16,13 +16,33 @@ interface Target<Choice> {
   request: (choice: Choice) => ReviewRequest | null;
 }
 
+type ReviewView =
+  | "calendar"
+  | "curve"
+  | "timeline"
+  | "positions"
+  | "comparison"
+  | "habits";
+
+function matchesView(turn: ConversationTurn, month: string, view: ReviewView) {
+  const { review } = turn;
+  if (view === "habits") {
+    return review?.kind === "habits" && review.month === month;
+  }
+  return (
+    review?.kind === "ths" &&
+    review.month === month &&
+    (view === "timeline" ? Boolean(turn.timeline) : review.view === view)
+  );
+}
+
 // The selected chat month owns the scope even when the figure shows a
 // different month. Only the last answer can still supply a review context.
 export function reviewTarget<Choice>(
   latest: ConversationTurn,
   month: string | null,
   blocked: boolean,
-  view: "calendar" | "curve" | "timeline" | "positions" | "comparison",
+  view: ReviewView,
   format: (choice: Choice) => string | null
 ): Target<Choice> | null {
   if (
@@ -33,9 +53,7 @@ export function reviewTarget<Choice>(
     latest.allocation ||
     !latest.answer ||
     latest.historyMonth !== month ||
-    latest.review?.kind !== "ths" ||
-    latest.review.month !== month ||
-    (view === "timeline" ? !latest.timeline : latest.review.view !== view)
+    !matchesView(latest, month, view)
   ) {
     return null;
   }

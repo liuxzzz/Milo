@@ -15,6 +15,7 @@ import {
   createMandateRepository,
   createThsHistoryRepository,
   readHoldingFilings,
+  readInvestmentProfile,
   tradeRepository,
 } from "@milo/db";
 import { replyToMandateCommand } from "./chat-mandate-reply.js";
@@ -79,6 +80,7 @@ const main = async () => {
                   ).includes("sec"),
                   read: (query) => readHoldingFilings(database.db, query),
                 },
+                profile: () => readInvestmentProfile(database.db),
                 history: (month) =>
                   createThsHistoryRepository(database.db).read("local", month),
                 historyRange: (first, last) =>

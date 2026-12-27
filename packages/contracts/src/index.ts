@@ -155,6 +155,13 @@ export {
 } from "./review-calendars.js";
 export { type ReviewCurves, reviewCurvesSchema } from "./review-curves.js";
 export {
+  type HabitEntry,
+  type HabitItem,
+  habitPageSize,
+  type ReviewHabits,
+  reviewHabitsSchema,
+} from "./review-habits.js";
+export {
   positionPageSize,
   positionStepLimit,
   type ReviewPositionChart,

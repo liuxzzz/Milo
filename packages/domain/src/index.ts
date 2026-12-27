@@ -80,6 +80,13 @@ export { buildThsCalendar } from "./ths-calendar.js";
 export { compareThsPeriods } from "./ths-comparison.js";
 export { buildThsCurve } from "./ths-curve.js";
 export { replayThsCycle, thsTradeSide, traceThsQuantity } from "./ths-cycle.js";
+export {
+  analyzeThsHabits,
+  type HabitAnalysis,
+  type HabitGroup,
+  type HabitTrade,
+  habitRule,
+} from "./ths-habits.js";
 export { attributeThsPeriod } from "./ths-period.js";
 export { analyzeThsPosition, readThsPosition } from "./ths-position.js";
 export { compareThsTrend } from "./ths-trend.js";

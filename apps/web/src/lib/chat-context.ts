@@ -6,6 +6,20 @@ import {
 import { sameFiling } from "./chat-filing";
 
 const maxQuestionLength = 4000;
+// Inbox actions explicitly request all accounts and an exact interval.
+// Never reuse a narrower security filter or a superseded month revision.
+const freshPeriod =
+  /^全部账户，\d{4}-\d{2}-\d{2}到\d{4}-\d{2}-\d{2}的(?:交易频率|原则偏差|收益归因)$/u;
+function priorReview(last: ChatTurn, turns: ChatTurn[]) {
+  if (last.historyMonth && freshPeriod.test(last.question)) {
+    return;
+  }
+  return turns
+    .slice(0, -1)
+    .reverse()
+    .find((turn) => turn.answer)?.review;
+}
+
 // Retain complete, most recent exchanges under both the message and UTF-8 transport limits.
 export function chatPayload(historyTurns: ChatTurn[]) {
   const last = historyTurns.at(-1);
@@ -28,16 +42,12 @@ export function chatPayload(historyTurns: ChatTurn[]) {
       turn.holdingsOnly === last.holdingsOnly
   );
   if (last.local) {
-    const previous = turns
-      .slice(0, -1)
-      .reverse()
-      .find((turn) => turn.answer);
     return {
       body: JSON.stringify({
         local: true,
         allocation: last.allocation,
         historyMonth: last.historyMonth,
-        review: previous?.review,
+        review: priorReview(last, turns),
         messages: [{ role: "user", content: last.question }],
       }),
       shortened: false,

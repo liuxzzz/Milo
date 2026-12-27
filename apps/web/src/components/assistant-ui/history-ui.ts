@@ -44,6 +44,9 @@ export function historyLabel(
       ? `历史披露 · 第 ${review.archive.number} 项委托`
       : "持仓财报";
   }
+  if (review?.kind === "habits") {
+    return "操作习惯";
+  }
   if (review?.kind !== "ths") {
     return `所选月 ${month}`;
   }

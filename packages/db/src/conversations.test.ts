@@ -692,6 +692,163 @@ test("a retried monthly timeline and its selected detail reopen with their origi
   assert.equal((await readConversation(db, id)).turns.at(-1)?.answer, null);
 });
 
+function habitAnswer(month: string) {
+  const revision = randomUUID();
+  const dates = { start: `${month}-01`, end: `${month}-05` };
+  const page = { view: "deviations", count: 1, offset: 0 } as const;
+  const evidence = { group: 1, count: 2, offset: 0, selected: 2 };
+  const trade = {
+    date: `${month}-03`,
+    name: "示例 A",
+    account: 1,
+    sourceAccount: 1,
+  };
+  return {
+    text: "E2 是同日双向交易中的卖出记录。",
+    review: {
+      ...page,
+      kind: "habits",
+      month,
+      revision,
+      profileRevision: randomUUID(),
+      period: { ...dates, versions: [revision] },
+      evidence,
+    },
+    habits: {
+      ...dates,
+      ...page,
+      total: 2,
+      buys: 1,
+      sells: 1,
+      excluded: 0,
+      activeDays: 1,
+      repeatCount: 0,
+      bothCount: 1,
+      deviationCount: 1,
+      groups: [
+        {
+          number: 1,
+          kind: "both",
+          title: "示例 A 同日双向交易",
+          buys: 1,
+          sells: 1,
+          days: 1,
+          breaches: [1],
+        },
+      ],
+      evidence: {
+        ...evidence,
+        rows: [
+          { ...trade, number: 1, entry: 1, operation: "买入", side: "buy" },
+          { ...trade, number: 2, entry: 2, operation: "卖出", side: "sell" },
+        ],
+      },
+    },
+  } satisfies ChatResponse;
+}
+
+test("monthly habit evidence replays once and stays out of other months and provider answers", {
+  skip: !connectionString,
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const id = randomUUID();
+  t.after(async () => {
+    try {
+      await db.delete(conversations).where(eq(conversations.id, id));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  await createConversation(db, id);
+  const bare = { id: randomUUID(), question: "原则偏差 G1 的 E2", after: null };
+  const input = { ...bare, local: true as const, historyMonth: "2026-12" };
+  const reply = habitAnswer(input.historyMonth);
+  const first = await beginConversationReply(db, id, input);
+  const pending = first.turns?.at(-1);
+  assert.ok(first.attempt && pending);
+  await finishConversationReply(db, id, first.attempt, pending);
+  const retry = await beginConversationReply(db, id, input);
+  const turn = retry.turns?.at(-1);
+  assert.ok(retry.attempt && turn);
+  assert.deepEqual(turn, pending);
+  await assert.rejects(
+    finishConversationReply(db, id, first.attempt, pending, reply),
+    { status: 409 }
+  );
+  await assert.rejects(
+    finishConversationReply(
+      db,
+      id,
+      retry.attempt,
+      turn,
+      habitAnswer("2026-11")
+    ),
+    { status: 502 }
+  );
+  await assert.rejects(
+    finishConversationReply(db, id, retry.attempt, turn, {
+      ...reply,
+      review: {
+        ...reply.review,
+        evidence: { ...reply.review.evidence, selected: 1 },
+      },
+    }),
+    { status: 502 }
+  );
+  const saved = await finishConversationReply(
+    db,
+    id,
+    retry.attempt,
+    turn,
+    reply
+  );
+  assert.deepEqual(saved, {
+    ...turn,
+    answer: reply.text,
+    review: reply.review,
+    habits: reply.habits,
+  });
+  assert.deepEqual((await readConversation(db, id)).turns, [saved]);
+  assert.deepEqual((await beginConversationReply(db, id, input)).saved, saved);
+  await assert.rejects(
+    beginConversationReply(db, id, { ...input, historyMonth: "2026-11" }),
+    { status: 409 }
+  );
+  await assert.rejects(
+    beginConversationReply(db, id, { ...bare, holdingsOnly: true }),
+    { status: 409 }
+  );
+  const next = await beginConversationReply(db, id, {
+    id: randomUUID(),
+    question: "当前持仓",
+    after: input.id,
+    holdingsOnly: true,
+  });
+  const current = next.turns?.at(-1);
+  assert.ok(next.attempt && current);
+  for (const privateReply of [
+    reply,
+    { text: reply.text, review: reply.review },
+    { text: reply.text, habits: reply.habits },
+  ]) {
+    // biome-ignore lint/performance/noAwaitInLoops: each rejected write uses the same active attempt.
+    await assert.rejects(
+      finishConversationReply(db, id, next.attempt, current, privateReply),
+      { status: 502 }
+    );
+  }
+  await finishConversationReply(db, id, next.attempt, current, {
+    text: "仅当前持仓",
+  });
+  assert.deepEqual((await readConversation(db, id)).turns, [
+    saved,
+    { ...current, answer: "仅当前持仓" },
+  ]);
+});
+
 function positionAnswer(month: string) {
   const revision = randomUUID();
   const dates = { start: `${month}-01`, end: `${month}-04` };
