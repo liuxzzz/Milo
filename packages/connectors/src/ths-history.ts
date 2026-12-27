@@ -5,6 +5,7 @@ import {
 } from "@milo/contracts";
 import {
   type Account,
+  accountCurrency,
   amount,
   complete,
   directory,
@@ -54,13 +55,48 @@ export function monthEnd(month: string, now: Date) {
   return month === today.slice(0, 7) ? today : calendarEnd(month);
 }
 
+function statementReader(
+  account: Account,
+  range: { startDate: string; endDate: string }
+) {
+  // An echo can contradict a previous summary even when the directory
+  // omits its currency. It cannot supply a missing directory currency.
+  let { currency } = account;
+  function row(raw: unknown) {
+    const data = complete(raw);
+    // A merged directory account can echo its original fundId alongside
+    // custId. Only accept the alias established by that same directory.
+    const alias = account.fundIdAlias;
+    checkSource(
+      alias && optionalText(data.fundId) === alias
+        ? { ...data, fundId: undefined }
+        : data,
+      account
+    );
+    currency = accountCurrency(data, currency);
+    return data;
+  }
+  function summary(raw: unknown) {
+    const data = row(raw);
+    for (const key of ["startDate", "endDate"] as const) {
+      const value = optionalText(data[key]);
+      if (value && parseDay(value) !== range[key]) {
+        return invalid();
+      }
+    }
+    return data;
+  }
+  return { row, summary, range };
+}
+
+type StatementReader = ReturnType<typeof statementReader>;
 function profitSummary(
   raw: unknown,
-  startDate: string,
-  through: string,
+  reader: StatementReader,
   emptyFund: boolean
 ) {
-  const data = complete(raw);
+  const data = reader.summary(raw);
+  const { startDate, endDate: through } = reader.range;
   if (
     !(
       Array.isArray(data.netValueTrend) &&
@@ -69,10 +105,11 @@ function profitSummary(
   ) {
     return invalid();
   }
+  const trend = data.netValueTrend.map(reader.row);
   // An inactive fund can echo a single quote from a different month.
   // Never attach an undated total to the requested period in this case.
-  if (emptyFund && data.netValueTrend.length === 1) {
-    const date = parseDay(object(data.netValueTrend[0]).time);
+  if (emptyFund && trend.length === 1) {
+    const date = parseDay(trend[0]?.time);
     if (date < startDate || date > through) {
       return {
         daily: [],
@@ -84,10 +121,8 @@ function profitSummary(
   // Stocks can include the prior close as the opening reference point.
   // It is not a daily profit for the requested month.
   // It may precede a weekend or an exchange holiday.
-  const trend = data.netValueTrend;
   let openingNav: ThsHistoryAccount["openingNav"];
-  const daily = trend.flatMap((item: unknown, index: number) => {
-    const row = object(item);
+  const daily = trend.flatMap((row, index) => {
     const date = parseDay(row.time);
     if (index === 0 && date < startDate && trend.length > 1) {
       const netValue = amount(row.netValueIndex);
@@ -116,12 +151,16 @@ function profitSummary(
   };
 }
 
-function cashSummary(raw: unknown, kind: ThsHistoryAccount["kind"]) {
-  const result = complete(raw);
+function cashSummary(
+  raw: unknown,
+  kind: ThsHistoryAccount["kind"],
+  reader: StatementReader
+) {
+  const result = reader.summary(raw);
   if (result[kind] === null) {
     return null;
   }
-  const row = object(result[kind]);
+  const row = reader.summary(result[kind]);
   if (
     !["start_asset", "end_asset", "money_in", "money_out", "profit"].every(
       (key) => Object.hasOwn(row, key)
@@ -268,11 +307,15 @@ async function readAccount(
     ...accountArgs(account),
   };
   const transactions = await readTransactions(account, month, through, call);
-  const cash = cashSummary(await call("queryAssetChangeSummary", range), kind);
+  const reader = statementReader(account, range);
+  const cash = cashSummary(
+    await call("queryAssetChangeSummary", range),
+    kind,
+    reader
+  );
   const profit = profitSummary(
     await call("queryPnlSummary", range),
-    range.startDate,
-    through,
+    reader,
     kind === "fund" && !cash && !transactions.length
   );
   // The calendar endpoint expects the whole month. The shared schema still

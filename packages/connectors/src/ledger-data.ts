@@ -25,6 +25,7 @@ type Group = keyof typeof groupParameters;
 export interface Account {
   currency: string | null;
   externalId: string;
+  fundIdAlias?: string;
   group: Group;
   id: string;
   name: string;
@@ -92,6 +93,22 @@ export function amount(value: unknown) {
   return decimal.test(text) ? text.replaceAll(",", "") : invalid();
 }
 
+// Compare only explicit claims about the same account. A second directory
+// alias may omit the currency or spell the same code in a different case.
+export function accountCurrency(
+  row: Record<string, unknown>,
+  prior: string | null = null
+) {
+  const code = optionalText(row.currencyCode);
+  const currency = optionalText(row.currency) ?? code ?? prior;
+  for (const value of [code, prior]) {
+    if (value && value.toUpperCase() !== currency?.toUpperCase()) {
+      return invalid();
+    }
+  }
+  return currency;
+}
+
 export function directory(raw: unknown): Account[] {
   const data = complete(raw);
   const groups = (Object.keys(groupParameters) as Group[]).filter((group) =>
@@ -121,11 +138,9 @@ export function directory(raw: unknown): Account[] {
         group,
         id,
         externalId,
+        ...(prior && { fundIdAlias: prior.id }),
         name: optionalText(row.name) ?? prior?.name ?? invalid(),
-        currency:
-          optionalText(row.currency ?? row.currencyCode) ??
-          prior?.currency ??
-          null,
+        currency: accountCurrency(row, prior?.currency),
         sourceAsOf: optionalText(row.lastSyncTime) ?? prior?.sourceAsOf ?? null,
       });
     }
