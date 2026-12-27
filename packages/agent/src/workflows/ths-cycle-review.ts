@@ -7,6 +7,7 @@ import { timelinePageSize } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
 import { reviewThsCalendar } from "./ths-calendar-review.js";
 import { reviewThsComparison } from "./ths-comparison-review.js";
+import { retainCurveOrigin, reviewThsCurve } from "./ths-curve-review.js";
 import {
   type ClosingTarget,
   collectCycle,
@@ -300,9 +301,13 @@ export async function reviewThsHistory(
     return ordinary();
   }
   const turn = { data, prior, readRange, signal, today };
+  const curve = await reviewThsCurve({ ...turn, positionSnapshots }, q);
+  if (curve) {
+    return curve;
+  }
   const calendar = await reviewThsCalendar({ ...turn, positionSnapshots }, q);
   if (calendar) {
-    return calendar;
+    return await retainCurveOrigin({ ...turn, positionSnapshots }, calendar);
   }
   const trend = await reviewThsTrend({ ...turn, positionSnapshots }, q);
   if (trend) {
@@ -313,7 +318,10 @@ export async function reviewThsHistory(
     q
   );
   if (windowAnswer) {
-    return windowAnswer;
+    return await retainCurveOrigin(
+      { ...turn, positionSnapshots },
+      windowAnswer
+    );
   }
   const comparison = await reviewThsComparison(
     { ...turn, positionSnapshots },
@@ -345,7 +353,7 @@ export async function reviewThsHistory(
   }
   const period = await reviewThsPeriod(turn, q);
   if (period) {
-    return period;
+    return await retainCurveOrigin({ ...turn, positionSnapshots }, period);
   }
   const result = ordinary();
   return detailQuestion.test(q) && result.review !== prior

@@ -1,0 +1,475 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import {
+  type ChatResponse,
+  chatRequestSchema,
+  chatResponseSchema,
+  type StoredThsMonth,
+  type ThsHistoryAccount,
+  thsMonthSchema,
+} from "@milo/contracts";
+import { localReview } from "./local-review.js";
+
+const today = "2026-12-16";
+const start = "2026-10-01";
+const reference = "2026-09-30";
+const peak = "2026-10-27";
+const octoberClose = "2026-10-30";
+const trough = "2026-11-03";
+const novemberClose = "2026-11-30";
+const recovery = "2026-12-09";
+const query = "最近三个月的收益曲线";
+const maximum = "账户1最大回撤是多少";
+const attribution = "账户1 回撤期间的收益归因";
+const trades = "账户1 回撤期间的交易流水";
+const calendar = "账户1 谷底当天的盈亏日历";
+const daily = "账户1 2026-11-03 的收益归因";
+const fees = "L1 的费用";
+const back = "返回曲线";
+const hidden = /private-|同名模拟账户/u;
+const details =
+  /青山工业|000101|6\.25|2\.37|#\d+-\d+|(?:20|25|30)(?:\.0+)?\s*[%％]/u;
+const listed = /^- L[1-9]\d*\b/u;
+const never = () => assert.fail("curve accessed a non-ledger tool");
+
+type Observation = [date: string, index: string, profit: number];
+function book(
+  id: "A" | "B",
+  opening: [string, string],
+  ...rows: Observation[]
+): ThsHistoryAccount {
+  const externalId = `manual_id:private-${id}`;
+  const security = { symbol: "000101", name: "青山工业" };
+  const instrument = (profit: string) => ({
+    ...security,
+    market: "SZ",
+    type: "stock",
+    profit,
+  });
+  const total = String(rows.reduce((sum, [, , n]) => sum + n, 0));
+  const dailyRows = rows.map(([date, netValue, n]) => ({
+    date,
+    netValue,
+    profit: String(n),
+    asset: null,
+    netAsset: null,
+  }));
+  return {
+    externalId,
+    name: "同名模拟账户",
+    kind: "stock",
+    currency: "CNY",
+    sourceAsOf: null,
+    cash: null,
+    cleared: [],
+    profit: total,
+    openingNav: { date: opening[0], netValue: opening[1] },
+    daily: dailyRows,
+    attribution: {
+      total,
+      items: [instrument(total)],
+      days: dailyRows.map(({ date, profit }) => ({
+        date,
+        profit,
+        items: [instrument(profit)],
+      })),
+    },
+    transactions: rows.map(([date]) => ({
+      ...security,
+      date,
+      operation: "买入",
+      price: "10",
+      quantity: id === "A" ? "921" : "862",
+      amount: id === "A" ? "-9210" : "-8620",
+      fee: id === "A" && date === trough ? "6.25" : "2.37",
+      cost: null,
+      note: externalId,
+    })),
+  };
+}
+
+function month(
+  through: string,
+  ...accounts: ThsHistoryAccount[]
+): StoredThsMonth {
+  return {
+    ...thsMonthSchema.parse({ month: through.slice(0, 7), through, accounts }),
+    revision: randomUUID(),
+    importedAt: `${through}T09:00:00.000Z`,
+  };
+}
+
+// In November the source account order reverses and A is rebased. Its raw
+// NAV is 0.9 at the trough, equivalent to 90 on the initial scale.
+const october = month(
+  "2026-10-31",
+  book("A", [reference, "100"], [peak, "120", 20], [octoberClose, "108", -12]),
+  book("B", [reference, "100"], [peak, "90", -10], [octoberClose, "85", -5])
+);
+const november = month(
+  novemberClose,
+  book(
+    "B",
+    [octoberClose, "85"],
+    ["2026-11-02", "80", -5],
+    [trough, "82", 2],
+    ["2026-11-04", "87", 5],
+    [novemberClose, "94", 7]
+  ),
+  book(
+    "A",
+    [octoberClose, "1.08"],
+    ["2026-11-02", "1.02", -6],
+    [trough, "0.9", -12],
+    [novemberClose, "1.15", 25]
+  )
+);
+const december = month(
+  today,
+  book("A", [novemberClose, "115"], [recovery, "120", 5], [today, "130", 10]),
+  book("B", [novemberClose, "94"], [today, "99", 5])
+);
+const history = [october, november, december];
+const range = { start, end: today, versions: history.map((m) => m.revision) };
+const decline = {
+  start: "2026-10-28",
+  end: trough,
+  versions: [october.revision, november.revision],
+};
+
+async function ask(content: string, prior?: ChatResponse, months = history) {
+  const request = chatRequestSchema.parse({
+    local: true,
+    historyMonth: december.month,
+    review: prior?.review,
+    messages: [{ role: "user", content }],
+  });
+  const answer = chatResponseSchema.parse(
+    await localReview(
+      request,
+      {
+        history: async (key) => months.find((m) => m.month === key) ?? null,
+        historyRange: async (first, last) =>
+          months.filter((m) => m.month >= first && m.month <= last),
+        journal: never,
+        snapshots: never,
+        positionSnapshots: never,
+        plan: never,
+      },
+      new AbortController().signal,
+      today
+    )
+  );
+  assert.doesNotMatch(JSON.stringify(answer), hidden);
+  return answer;
+}
+
+function scope({ text, review }: ChatResponse) {
+  assert.ok(review?.kind === "ths", text);
+  assert.equal(review.month, december.month);
+  assert.equal(review.revision, december.revision);
+  return review;
+}
+
+function curves(answer: ChatResponse, accounts: number[]) {
+  const review = scope(answer);
+  assert.equal(review.view, "curve", answer.text);
+  assert.deepEqual(review.curve, { ...range, accounts });
+  assert.ok(answer.curves, answer.text);
+  assert.deepEqual(
+    answer.curves.map((row) => row.account),
+    accounts
+  );
+  return answer.curves;
+}
+
+function noData(answer: ChatResponse) {
+  assert.equal(answer.curves, undefined, answer.text);
+  assert.equal(answer.calendars, undefined, answer.text);
+  assert.equal(answer.charts, undefined, answer.text);
+  assert.doesNotMatch(answer.text, details);
+}
+
+test("a three-month NAV curve preserves account identity and the original range through a maximum drawdown follow-up", async () => {
+  const page = await ask(query);
+  const [a, b] = curves(page, [1, 2]);
+  assert.ok(a && b);
+  assert.equal(a.maxDrawdownPct, "25");
+  assert.deepEqual(a.drawdown, { peak, trough, recovery });
+  assert.deepEqual(
+    a.points.map((p) => p.returnPct),
+    ["0", "20", "8", "2", "-10", "15", "20", "30"]
+  );
+  assert.equal(a.points[0]?.date, reference);
+  assert.equal(a.points.find((p) => p.date === trough)?.netValue, "0.9");
+  assert.equal(b.maxDrawdownPct, "20");
+  assert.deepEqual(b.drawdown, {
+    peak: reference,
+    trough: "2026-11-02",
+    recovery: null,
+  });
+  assert.equal(b.points.at(-1)?.returnPct, "-1");
+  const focused = await ask(maximum, page);
+  assert.deepEqual(curves(focused, [1]), [a]);
+});
+
+test("drawdown drill-down includes the trough but excludes the peak and recovery, with a return from the original trade", async () => {
+  const page = await ask(query);
+  const report = await ask(attribution, page);
+  const list = await ask(trades, page);
+  const detail = await ask(fees, list);
+  for (const result of [report, list, detail]) {
+    const review = scope(result);
+    assert.equal(review.account, 1);
+    assert.deepEqual(review.period, decline);
+    assert.equal(review.curveOrigin?.account, 1);
+    assert.deepEqual(review.curveOrigin?.source.versions, range.versions);
+  }
+  assert.deepEqual(
+    report.charts?.map((chart) => chart.items.map((item) => item.amount)),
+    [["-30"]]
+  );
+  assert.deepEqual(scope(list).windowRows?.choices, [1, 2, 3]);
+  const lines = list.text.split("\n").filter((line) => listed.test(line));
+  assert.equal(lines.length, 3, list.text);
+  assert.deepEqual(
+    lines.map((line) =>
+      [trough, "2026-11-02", octoberClose].find((day) => line.includes(day))
+    ),
+    [trough, "2026-11-02", octoberClose],
+    list.text
+  );
+  for (const word of [trough, "6.25", "#2-2", "已隐藏"]) {
+    assert.ok(detail.text.includes(word), detail.text);
+  }
+  assert.ok(!detail.text.includes("2.37"), detail.text);
+  const restored = await ask(back, detail);
+  assert.deepEqual(curves(restored, [1]), page.curves?.slice(0, 1));
+});
+
+test("a peak at the pre-range observation starts attribution on the first included date", async () => {
+  const page = await ask(query);
+  const result = await ask("账户2 回撤期间的收益归因", page);
+  assert.equal(scope(result).account, 2);
+  assert.deepEqual(scope(result).period, {
+    ...decline,
+    start,
+    end: "2026-11-02",
+  });
+  assert.deepEqual(
+    result.charts?.map((c) => c.items.map((i) => i.amount)),
+    [["-20"]]
+  );
+});
+
+test("a trough opens its actual monthly calendar, and a point selects a single daily attribution", async () => {
+  const page = await ask(query);
+  const answer = await ask(calendar, page);
+  const review = scope(answer);
+  assert.equal(review.calendar?.month, november.month);
+  assert.equal(review.calendar?.revision, november.revision);
+  assert.deepEqual(review.calendar?.accounts, [1]);
+  const card = answer.calendars?.[0];
+  assert.ok(card && "selectedDate" in card, answer.text);
+  assert.equal(card.selectedDate, trough);
+  assert.equal(card.days.find((row) => row.date === trough)?.profit, "-12");
+  const point = await ask(daily, page);
+  assert.equal(scope(point).account, 1);
+  assert.deepEqual(scope(point).period, {
+    start: trough,
+    end: trough,
+    versions: [november.revision],
+  });
+  assert.deepEqual(
+    point.charts?.map((c) => c.items.map((i) => i.amount)),
+    [["-12"]]
+  );
+  assert.deepEqual(
+    curves(await ask(back, answer), [1]),
+    page.curves?.slice(0, 1)
+  );
+});
+
+test("a missing month blocks a partial curve, and an incompatible book never inherits another account's points", async () => {
+  const missing = await ask(query, undefined, [october, december]);
+  noData(missing);
+  assert.ok(
+    missing.text.includes("2026-11") && missing.text.includes("同步"),
+    missing.text
+  );
+  const [b, a] = november.accounts;
+  assert.ok(a && b);
+  const changed = month(novemberClose, { ...b, currency: "USD" }, a);
+  const months = [october, changed, december];
+  const answer = await ask(query, undefined, months);
+  assert.deepEqual(
+    answer.curves?.map((row) => row.account),
+    [1]
+  );
+  assert.ok(answer.text.includes("币种"), answer.text);
+  noData(await ask("账户2 回撤期间的交易流水", answer, months));
+  noData(await ask("账户2 2026-11-03 的收益归因", answer, months));
+});
+
+test("unknown accounts, non-visible days, security filters and unsupported metrics never broaden into analysis", async () => {
+  const page = await ask(query);
+  const invalid = [
+    "回撤期间的交易流水",
+    "账户99 谷底当天的盈亏日历",
+    "账户1和账户2 回撤期间的收益归因",
+    "账户1 2026-11-04 的收益归因",
+    "账户1 2026-11-31 的交易流水",
+    "账户1 回撤期间的青山工业交易流水",
+    "账户1 2026-11-03 的未知证券收益归因",
+    "账户1最大回撤和夏普比率是多少",
+  ];
+  const results = await Promise.all([
+    ...invalid.map((q) => ask(q, page)),
+    ask("最近三个月青山工业的收益曲线"),
+    ask("最近三个月的收益曲线和年化收益率"),
+  ]);
+  for (const answer of results) {
+    noData(answer);
+  }
+});
+
+test("a revision change to any curve month invalidates follow-ups and restoration, even outside the drilled-down day", async () => {
+  const page = await ask(query);
+  const detail = await ask(fees, await ask(trades, page));
+  const selected = await ask(daily, page);
+  const replies = await Promise.all(
+    history.flatMap((item) => {
+      const months = history.map((m) =>
+        m === item ? { ...m, revision: randomUUID() } : m
+      );
+      return [
+        ...[maximum, attribution, trades, calendar, daily].map((q) =>
+          ask(q, page, months)
+        ),
+        ask(back, detail, months),
+        ask(back, selected, months),
+      ];
+    })
+  );
+  for (const reply of replies) {
+    noData(reply);
+    assert.ok(reply.text.includes("已更新"), reply.text);
+    assert.equal(reply.review, undefined, reply.text);
+  }
+});
+
+test("the original curve survives a trough calendar, same-day attribution and fee lookup", async () => {
+  const page = await ask(query);
+  const cal = await ask(calendar, page);
+  const day = await ask("那天的收益归因", cal);
+  assert.equal(scope(day).period?.start, trough, day.text);
+  const list = await ask("那天的交易流水", day);
+  const detail = await ask("L1 的手续费和备注", list);
+  const direct = await ask("账户1 2026-11-03 的交易流水", cal);
+  for (const step of [day, list, detail, direct]) {
+    assert.equal(scope(step).curveOrigin?.account, 1, step.text);
+  }
+  const restored = await ask(back, detail);
+  assert.deepEqual(curves(restored, [1]), page.curves?.slice(0, 1));
+  const changed = [{ ...october, revision: randomUUID() }, november, december];
+  const stale = await ask("那天的收益归因", cal, changed);
+  noData(stale);
+  assert.ok(stale.text.includes("已更新"), stale.text);
+  assert.equal(stale.review, undefined);
+});
+
+test("drawdown conversation can move from timing to detractors to operations and back", async () => {
+  const page = await ask("账户1最近三个月我的最大回撤是多少？");
+  const timing = await ask("从哪天开始跌的？", page);
+  assert.deepEqual(curves(timing, [1]), page.curves);
+  assert.ok(timing.text.includes(octoberClose));
+  const losses = await ask("期间主要是哪几只股票造成的？", timing);
+  assert.equal(scope(losses).direction, "loss", losses.text);
+  assert.equal(scope(losses).instrument, "stock");
+  assert.deepEqual(scope(losses).period, decline);
+  const list = await ask("我当时做了哪些操作？", losses);
+  assert.deepEqual(scope(list).windowRows?.choices, [1, 2, 3], list.text);
+  assert.deepEqual(
+    scope(await ask("如果只看这段时间的交易呢？", list)).period,
+    decline
+  );
+  const calendarDay = await ask("回撤谷底那天的收益归因", page);
+  assert.equal(scope(calendarDay).period?.start, trough, calendarDay.text);
+  const short = await ask("上个月呢？", page);
+  assert.equal(scope(short).curve?.start, "2026-11-01", short.text);
+  assert.equal(scope(short).curve?.end, novemberClose);
+  const selected = await ask("所选月的收益曲线", page);
+  assert.equal(scope(selected).curve?.start, "2026-12-01");
+  assert.equal(scope(selected).curve?.end, today);
+  const full = await ask("最近两个完整月的收益曲线", page);
+  assert.equal(scope(full).curve?.start, start);
+  assert.equal(scope(full).curve?.end, novemberClose);
+});
+
+test("timing follow-ups preserve the view and only allow a recorded recovery day", async () => {
+  const page = await ask("账户1最近三个月的净值走势图");
+  const original = curves(page, [1]);
+  const timing = await Promise.all(
+    [
+      "多久才恢复？",
+      "最大回撤发生在哪几天？",
+      "什么时候跌到谷底？",
+      "收复前高用了几天？",
+    ].map((q) => ask(q, page))
+  );
+  for (const answer of timing) {
+    assert.deepEqual(curves(answer, [1]), original);
+    assert.ok(answer.text.includes(recovery));
+  }
+  const recovered = await ask("恢复日的收益归因", page);
+  assert.equal(scope(recovered).period?.start, recovery, recovered.text);
+  assert.equal(scope(recovered).period?.end, recovery);
+  const unrecovered = await ask("账户2最近三个月的净值曲线");
+  const unavailable = await ask("收复日的交易流水", unrecovered);
+  noData(unavailable);
+  assert.ok(unavailable.text.includes("尚未收复"), unavailable.text);
+});
+
+test("curve data is bound to the matching range and stays out of subsequent requests", async () => {
+  const answer = await ask(query);
+  const [a, b] = curves(answer, [1, 2]);
+  assert.ok(a && b && a.drawdown);
+  const [first, second] = a.points;
+  assert.ok(first && second);
+  for (const bad of [
+    { ...answer, review: undefined },
+    { ...answer, curves: [b, a] },
+    { ...answer, curves: [{ ...a, account: 3 }] },
+    { ...answer, curves: [{ ...a, start: "2026-10-02" }] },
+    { ...answer, curves: [{ ...a, points: [first, first] }] },
+    {
+      ...answer,
+      curves: [{ ...a, points: [first, { ...second, netValue: "0" }] }],
+    },
+    {
+      ...answer,
+      curves: [{ ...a, points: [{ ...first, returnPct: "Infinity" }, second] }],
+    },
+    {
+      ...answer,
+      curves: [{ ...a, drawdown: { ...a.drawdown, peak: trough } }],
+    },
+    { ...answer, curves: [{ ...a, maxDrawdownPct: "0" }] },
+    { ...answer, curves: [{ ...a, drawdown: null }] },
+    { ...answer, curves: [{ ...a, name: "private-key" }] },
+  ]) {
+    assert.equal(chatResponseSchema.safeParse(bad).success, false);
+  }
+  const request = {
+    messages: [{ role: "user", content: maximum }],
+    local: true,
+    historyMonth: december.month,
+    review: answer.review,
+  };
+  assert.ok(chatRequestSchema.safeParse(request).success);
+  assert.equal(
+    chatRequestSchema.safeParse({ ...request, curves: answer.curves }).success,
+    false
+  );
+});
