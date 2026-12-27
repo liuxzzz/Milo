@@ -32,6 +32,7 @@ import {
   timelineQuestion,
 } from "./ths-timeline.js";
 
+import { reviewThsTrend } from "./ths-trend-review.js";
 import { reviewWindowRows } from "./ths-window-review.js";
 
 export type { ReadThsRange } from "./ths-cycle-evidence.js";
@@ -298,6 +299,10 @@ export async function reviewThsHistory(
     return ordinary();
   }
   const turn = { data, prior, readRange, signal, today };
+  const trend = await reviewThsTrend({ ...turn, positionSnapshots }, q);
+  if (trend) {
+    return trend;
+  }
   const windowAnswer = await reviewWindowRows(
     { ...turn, positionSnapshots },
     q
