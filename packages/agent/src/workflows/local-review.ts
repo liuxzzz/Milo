@@ -27,6 +27,10 @@ interface ReviewTools {
   plan?:
     | ((question: string, signal: AbortSignal) => Promise<ReviewIntent>)
     | undefined;
+  positionSnapshots?: (
+    start: string,
+    end: string
+  ) => Promise<LedgerAccountList[]>;
   snapshots: () => Promise<LedgerAccountList[]>;
 }
 const changes = /变化|变了|变动|怎么变|有变|对比|相比|差别|加仓|减仓/u;
@@ -309,7 +313,8 @@ export async function localReview(
       prior?.kind === "ths" ? prior : undefined,
       today,
       tools.historyRange,
-      signal
+      signal,
+      tools.positionSnapshots
     );
   }
   if (unsupported.test(q)) {

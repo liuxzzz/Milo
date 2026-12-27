@@ -13,6 +13,11 @@ import {
 } from "./ths-cycle-evidence.js";
 import { closingText, cycleOffset, cycleResponse } from "./ths-cycle-text.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
+import { positionQuestion } from "./ths-position-chart.js";
+import {
+  type ReadPositionSnapshots,
+  reviewThsPositions,
+} from "./ths-position-review.js";
 import {
   closingSelection,
   monthSource,
@@ -276,10 +281,11 @@ export async function reviewThsHistory(
   prior: Scope | undefined,
   today: string,
   readRange: ReadThsRange | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
+  positionSnapshots?: ReadPositionSnapshots
 ): Promise<ChatResponse> {
   const q = timelineQuestion(
-    question,
+    positionQuestion(question, Boolean(prior?.windowRows)),
     Boolean(prior?.cycle || prior?.windowRows?.replay)
   );
   const ordinary = () => reviewThsMonth(data, q, prior, today);
@@ -306,6 +312,10 @@ export async function reviewThsHistory(
     (full.test(q) || latest.test(q) || closingTag.test(q))
   ) {
     return explicitCycle(turn, q);
+  }
+  const position = await reviewThsPositions({ ...turn, positionSnapshots }, q);
+  if (position) {
+    return position;
   }
   const period = await reviewThsPeriod(turn, q);
   if (period) {

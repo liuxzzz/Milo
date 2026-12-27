@@ -81,6 +81,12 @@ const main = async () => {
                     last
                   ),
                 journal: () => tradeRepository(database.db, "local").read(),
+                positionSnapshots: (start, end) =>
+                  createLedgerRepository(database.db).positionSnapshots(
+                    "local",
+                    start,
+                    end
+                  ),
                 snapshots: () =>
                   createLedgerRepository(database.db).recentSnapshots(
                     "local",

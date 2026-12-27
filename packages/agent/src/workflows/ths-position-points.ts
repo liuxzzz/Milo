@@ -1,0 +1,289 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  type LedgerAccountList,
+  type LedgerHolding,
+  ledgerAccountSchema,
+  type ThsHistoryAccount,
+} from "@milo/contracts";
+import { Decimal } from "@milo/domain";
+import { z } from "zod";
+import { rangeMonths } from "./ths-cycle-evidence.js";
+
+interface Selection {
+  books: ThsHistoryAccount[];
+  end: string;
+  snapshots: LedgerAccountList[];
+  start: string;
+  symbol: string;
+  through: string;
+}
+
+export interface TimedPoint {
+  asOf: string | null;
+  importedAt: string;
+  point: {
+    currency: string | null;
+    holding: LedgerHolding | null;
+    totalAsset?: string;
+  };
+}
+
+interface Points {
+  closing?: TimedPoint;
+  latest?: TimedPoint;
+  notes: string[];
+  opening?: TimedPoint;
+}
+
+const date = z.iso.date();
+const instant = z.iso.datetime({ offset: true });
+const compact = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u;
+const slash = /^(?<year>\d{4})\/(?<month>\d{2})\/(?<day>\d{2})/u;
+const compactZone = /(?<hour>[+-]\d{2})(?<minute>\d{2})$/u;
+const zone = /(?:Z|[+-]\d{2}:\d{2})$/u;
+const dayMs = 86_400_000;
+
+// The directory can supply a date or a local clock time. importedAt only
+// bounds what could have been observed, never supplies a missing source day.
+function sourceTime(raw: string | null, importedAt: string) {
+  if (!raw || raw.length > 40) {
+    return;
+  }
+  const template = "$<year>-$<month>-$<day>";
+  const stamp = raw
+    .replace(compact, template)
+    .replace(slash, template)
+    .replace(compactZone, "$<hour>:$<minute>");
+  const dateOnly = date.safeParse(stamp).success;
+  const local = dateOnly ? `${stamp}T00:00:00` : stamp.replace(" ", "T");
+  const iso = zone.test(local) ? local : `${local}+08:00`;
+  if (!instant.safeParse(iso).success) {
+    return;
+  }
+  const time = Date.parse(iso);
+  const imported = Date.parse(importedAt);
+  if (!(time <= imported)) {
+    return;
+  }
+  const day = new Date(time + 8 * 3_600_000).toISOString().slice(0, 10);
+  const close = Date.parse(`${day}T15:00:00+08:00`);
+  return { day, closed: (dateOnly ? imported : time) >= close };
+}
+
+// Calendar labels can be shortened, but market and type must agree.
+function addInstruments(
+  book: ThsHistoryAccount,
+  symbol: string,
+  instruments: Set<string>
+) {
+  const report = book.attribution;
+  if (!report) {
+    return;
+  }
+  for (const items of [report.items, ...report.days.map((d) => d.items)]) {
+    for (const row of items ?? []) {
+      if (row.symbol === symbol) {
+        instruments.add(JSON.stringify([row.market, row.type]));
+      }
+    }
+  }
+}
+
+// A security without transactions can be known only from snapshots. Bind
+// its name before interpreting a missing code as a zero holding.
+function snapshotName(
+  accounts: ReturnType<typeof readAccount>[],
+  symbol: string
+) {
+  for (const source of accounts) {
+    const rows = source?.account.holdings.filter((h) => h.symbol === symbol);
+    const name = rows?.[0]?.name;
+    if (name && rows?.length === 1) {
+      return name;
+    }
+  }
+}
+
+function security(
+  books: ThsHistoryAccount[],
+  symbol: string,
+  accounts: ReturnType<typeof readAccount>[]
+) {
+  const names = new Set<string>();
+  const others = new Set<string>();
+  const instruments = new Set<string>();
+  for (const book of books) {
+    for (const row of [...book.transactions, ...(book.cleared ?? [])]) {
+      if (row.name && row.symbol) {
+        (row.symbol === symbol ? names : others).add(row.name);
+      }
+    }
+    addInstruments(book, symbol, instruments);
+  }
+  const [name = snapshotName(accounts, symbol)] = names;
+  if (names.size > 1 || instruments.size > 1 || (name && others.has(name))) {
+    return;
+  }
+  return { symbol, name };
+}
+
+function readAccount(snapshot: LedgerAccountList, id: string) {
+  const { importedAt, source } = snapshot;
+  if (
+    !(source === "ths" && importedAt && instant.safeParse(importedAt).success)
+  ) {
+    return;
+  }
+  const accounts = snapshot.accounts.filter((a) => a.externalId === id);
+  const [account] = accounts;
+  if (!account?.holdingsImported || accounts.length !== 1) {
+    return;
+  }
+  return { account, importedAt };
+}
+
+function readSnapshot(
+  source: ReturnType<typeof readAccount>,
+  target: { name: string | undefined; symbol: string }
+) {
+  if (!source) {
+    return;
+  }
+  const { account, importedAt } = source;
+  const { holdings, totalAsset, currency, sourceAsOf } = account;
+  const matches = holdings.filter((h) => h.symbol === target.symbol);
+  const holding = matches[0] ?? null;
+  const name = target.name ?? holding?.name;
+  if (
+    matches.length > 1 ||
+    (target.name && holding?.name && target.name !== holding.name) ||
+    (name &&
+      holdings.some((h) => h.name === name && h.symbol !== target.symbol))
+  ) {
+    return;
+  }
+  const time = sourceTime(sourceAsOf, importedAt);
+  const value: TimedPoint = {
+    importedAt,
+    asOf: time ? sourceAsOf : null,
+    point: {
+      currency,
+      holding,
+      ...(totalAsset === undefined ? {} : { totalAsset }),
+    },
+  };
+  return { time, value };
+}
+
+function sameAsset(total: string | undefined, evidence: string[]) {
+  if (
+    !(
+      total &&
+      evidence.length &&
+      ledgerAccountSchema.shape.totalAsset.safeParse(total).success
+    )
+  ) {
+    return false;
+  }
+  const asset = new Decimal(total);
+  return evidence.every(
+    (raw) =>
+      ledgerAccountSchema.shape.totalAsset.safeParse(raw).success &&
+      asset.eq(raw)
+  );
+}
+
+function boundary(
+  snapshots: ReturnType<typeof readSnapshot>[],
+  book: ThsHistoryAccount,
+  day: string,
+  monthly: string | null | undefined
+) {
+  const assets = book.daily.flatMap((d) =>
+    d.date === day && d.asset !== null ? [d.asset] : []
+  );
+  if (monthly !== null && monthly !== undefined) {
+    assets.push(monthly);
+  }
+  let found: TimedPoint | undefined;
+  for (const snapshot of snapshots) {
+    if (!snapshot?.time?.closed || snapshot.time.day !== day) {
+      continue;
+    }
+    const { value } = snapshot;
+    const { currency, totalAsset } = value.point;
+    if (
+      (currency &&
+        book.currency &&
+        currency.toUpperCase() !== book.currency.toUpperCase()) ||
+      !sameAsset(totalAsset, assets)
+    ) {
+      continue;
+    }
+    if (found && !isDeepStrictEqual(found.point.holding, value.point.holding)) {
+      return;
+    }
+    found ??= value;
+  }
+  return found;
+}
+
+export function selectPositionPoints(input: Selection): Points {
+  const { books, snapshots, symbol, start, end, through } = input;
+  const [first] = books;
+  const last = books.at(-1);
+  if (
+    !(first && last && symbol.trim()) ||
+    first.externalId.startsWith("fund:") ||
+    !first.externalId.trim() ||
+    books.some((b) => b.kind !== "stock" || b.externalId !== first.externalId)
+  ) {
+    return { notes: ["未确认各月对应同一股票账户，未关联持仓。"] };
+  }
+  const accounts = snapshots.map((s) => readAccount(s, first.externalId));
+  const target = security(books, symbol, accounts);
+  if (!target) {
+    return { notes: ["证券名称、代码、市场或品种存在冲突，未关联持仓。"] };
+  }
+  const reads = accounts.map((source) => readSnapshot(source, target));
+  const result: Points = { notes: [] };
+  // The first slot is the current import, even if it is CSV or incomplete.
+  if (reads[0]) {
+    result.latest = reads[0].value;
+  }
+  if (
+    ![start, end, through].every((d) => date.safeParse(d).success) ||
+    start > end ||
+    end > through ||
+    end.slice(0, 7) !== through.slice(0, 7) ||
+    books.length !== rangeMonths(start.slice(0, 7), end.slice(0, 7)).length
+  ) {
+    result.notes.push("月报未覆盖所查区间，未关联历史持仓。");
+    return result;
+  }
+  const before = new Date(Date.parse(start) - dayMs).toISOString().slice(0, 10);
+  const opening = boundary(
+    reads,
+    first,
+    before,
+    start.endsWith("-01") ? first.cash?.startAsset : null
+  );
+  const closing = boundary(
+    reads,
+    last,
+    end,
+    end === through ? last.cash?.endAsset : null
+  );
+  if (opening) {
+    result.opening = opening;
+  }
+  if (closing) {
+    result.closing = closing;
+  }
+  if (!(opening && closing)) {
+    result.notes.push(
+      "仅采用时点和账户总资产均与日记录或月报边界吻合的持仓快照。"
+    );
+  }
+  return result;
+}
