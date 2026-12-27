@@ -68,6 +68,8 @@ Choose **全部提醒** for every report or **仅原则偏差** for deviations o
 
 Ask **交易时间线** for the selected month's transaction timeline, or **11月30日到12月4日的交易时间线** for a date range. Each page shows up to six entries, newest first, by posting date or fund confirmation date. A shared date does not establish the order of execution. Select a row for its fee and note, then choose **返回时间线** to return to the same page. Monthly references look like `#1-3` and date-range references like `L1`.
 
+For a CNY-denominated off-exchange fund, ask **最近一笔赎回的费用** or select a redemption and choose **试算赎回费**. Sync every month from a zero opening balance through the redemption. Enter the NAV per unit, valuation date and applicable fee schedule. Confirm that the fund uses FIFO, counts days between confirmations and rounds each lot’s fee to the nearest fen. Optionally enter the actual fee and net proceeds to compare them with the estimate. Ask **按批次明细** to check each lot. The inputs stay in the local conversation.
+
 Ask **最近一次清仓的交易时间线** to follow a closed stock position from its first purchase to the final sale. Milo labels opening trades, additions, reductions and exits when it can verify the running quantity. Select a step such as `T2` to check the original ledger entry. Only the latest timeline in the selected review month accepts follow-ups.
 
 Ask **盈亏日历** for the selected month or **11月的盈亏日历** for November. The calendar shows one locally synced month at a time. Weeks start on Monday. Use **下一页** or **上一页** to page through accounts, up to two per page. Ask **账户1哪天亏得最多** to find the largest daily loss in account 1. Milo counts only known daily amounts for each account, skips missing values and lists every date tied for the largest gain or loss.

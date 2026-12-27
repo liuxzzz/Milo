@@ -24,6 +24,7 @@ import {
   type ReadPositionSnapshots,
   reviewThsPositions,
 } from "./ths-position-review.js";
+import { monthlyRedemption, redemptionQuery } from "./ths-redemption-review.js";
 import {
   closingSelection,
   monthSource,
@@ -38,6 +39,7 @@ import {
 } from "./ths-timeline.js";
 import { describeTrade, tradeFollowUp } from "./ths-trade-detail.js";
 import { reviewThsTrend } from "./ths-trend-review.js";
+import type { Turn } from "./ths-window-context.js";
 import { requestedAction } from "./ths-window-query.js";
 import { reviewWindowRows } from "./ths-window-review.js";
 
@@ -62,15 +64,6 @@ const summary =
   /完整复盘|交易全程|整个持有期|建仓.*清仓|持有期|加仓|减仓|几次|几笔/u;
 const unknown =
   "请指定清仓所在月、一个账户和完整证券名称或代码。可先查「清仓记录」，再回复对应的 C 编号。";
-
-interface Turn {
-  data: StoredThsMonth;
-  positionSnapshots: ReadPositionSnapshots | undefined;
-  prior: Scope | undefined;
-  readRange: ReadThsRange | undefined;
-  signal: AbortSignal;
-  today: string;
-}
 
 function closingRows(data: StoredThsMonth, scope: Scope) {
   const result: ClosingTarget[] = [];
@@ -357,30 +350,64 @@ function resumeCycle(turn: Turn, q: string, scope: Scope) {
   return showCycle(turn, target, { resume: true, question: q, ...focus });
 }
 
+function continuesCycle(q: string) {
+  return (
+    requestedCycle(q) !== undefined ||
+    nextPage.test(q) ||
+    previousPage.test(q) ||
+    backToTimeline.test(q) ||
+    stepTag.test(q) ||
+    q.replace(follow, "") === "" ||
+    q === "完整复盘"
+  );
+}
+
 export async function reviewThsHistory(
   data: StoredThsMonth,
   question: string,
-  prior: Scope | undefined,
+  previous: Scope | undefined,
   today: string,
   readRange: ReadThsRange | undefined,
   signal: AbortSignal,
   positionSnapshots?: ReadPositionSnapshots
 ): Promise<ChatResponse> {
-  const q = timelineQuestion(
-    positionQuestion(
-      tradeFollowUp(question, prior),
-      Boolean(prior?.windowRows)
-    ),
-    Boolean(prior?.cycle || prior?.windowRows?.replay)
-  );
-  const ordinary = () => reviewThsMonth(data, q, prior, today);
   if (
-    prior &&
-    (prior.month !== data.month || prior.revision !== data.revision)
+    previous &&
+    (previous.month !== data.month || previous.revision !== data.revision)
   ) {
-    return ordinary();
+    return reviewThsMonth(data, question, previous, today);
   }
-  const turn = { data, prior, readRange, signal, today, positionSnapshots };
+  const redemption = redemptionQuery(question, previous);
+  // Receipt terms never carry over to another trade or a different view.
+  const prior = previous?.redemption
+    ? { ...previous, redemption: undefined }
+    : previous;
+  if (typeof redemption === "string") {
+    return { text: redemption, review: prior };
+  }
+  const q =
+    redemption?.question ??
+    timelineQuestion(
+      positionQuestion(
+        tradeFollowUp(question, prior),
+        Boolean(prior?.windowRows)
+      ),
+      Boolean(prior?.cycle || prior?.windowRows?.replay)
+    );
+  const turn = {
+    data,
+    prior,
+    readRange,
+    signal,
+    today,
+    positionSnapshots,
+    redemption,
+  };
+  return await routeHistory(turn, q);
+}
+
+async function routeHistory(turn: Turn, q: string): Promise<ChatResponse> {
+  const { prior, data, today } = turn;
   const cash = await reviewThsCash(turn, q);
   if (cash) {
     return await retainCurveOrigin(turn, cash);
@@ -405,16 +432,7 @@ export async function reviewThsHistory(
   if (comparison) {
     return comparison;
   }
-  if (
-    prior?.cycle &&
-    (requestedCycle(q) !== undefined ||
-      nextPage.test(q) ||
-      previousPage.test(q) ||
-      backToTimeline.test(q) ||
-      stepTag.test(q) ||
-      q.replace(follow, "") === "" ||
-      q === "完整复盘")
-  ) {
+  if (prior?.cycle && continuesCycle(q)) {
     return resumeCycle(turn, q, prior);
   }
   if (
@@ -431,7 +449,10 @@ export async function reviewThsHistory(
   if (period) {
     return await retainCurveOrigin(turn, period);
   }
-  const result = ordinary();
+  const result = await monthlyRedemption(
+    turn,
+    reviewThsMonth(data, q, prior, today)
+  );
   return detailQuestion.test(q) && result.review !== prior
     ? await fromSale(turn, result)
     : result;

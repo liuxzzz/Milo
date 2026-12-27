@@ -101,6 +101,7 @@ export {
 } from "./ths-habits.js";
 export { attributeThsPeriod } from "./ths-period.js";
 export { analyzeThsPosition, readThsPosition } from "./ths-position.js";
+export { analyzeThsRedemption } from "./ths-redemption.js";
 export { compareThsTrend } from "./ths-trend.js";
 export {
   formatSingleTrade,

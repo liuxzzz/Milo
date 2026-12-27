@@ -6,6 +6,7 @@ import { calendarScopeSchema } from "./review-calendars.js";
 import { habitScopeSchema } from "./review-habits.js";
 import { positionPageSize } from "./review-position-chart.js";
 import { reviewPeriodSchema, thsMonthKey } from "./ths-history.js";
+import { redemptionScopeSchema } from "./ths-redemption.js";
 
 export const tradeCsvHeader = [
   "流水号",
@@ -266,6 +267,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
         })
         .optional(),
       entry: z.int().positive().optional(),
+      redemption: redemptionScopeSchema.optional(),
       saleSnapshotAt: z.iso.datetime().optional(),
       choices: z
         .array(z.string().regex(/^#[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
@@ -338,6 +340,41 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       account: z.int().positive().optional(),
       symbol: z.string().min(1).max(256).optional(),
       offset: z.int().nonnegative().optional(),
+    })
+    .refine((s) => {
+      const r = s.redemption;
+      if (!r) {
+        return true;
+      }
+      if (s.cycle || s.saleSnapshotAt) {
+        return false;
+      }
+      const day = "date" in r ? r.date : r.history.end;
+      const page = s.windowRows;
+      if (page) {
+        const p = s.comparison;
+        const periods = p ? [p.earlier, p.later] : [s.period];
+        return (
+          page.kind === "trades" &&
+          !page.replay &&
+          !page.saleSnapshotAt &&
+          r.ref === `L${page.selected}` &&
+          periods.some(
+            (range) => range && range.start <= day && day <= range.end
+          )
+        );
+      }
+      return (
+        s.view === "trades" &&
+        !s.period &&
+        !s.comparison &&
+        r.account === s.account &&
+        r.entry === s.entry &&
+        r.ref === `#${s.account}-${s.entry}` &&
+        Boolean(s.choices?.includes(r.ref)) &&
+        day.startsWith(s.month) &&
+        ("date" in r || r.history.versions.at(-1) === s.revision)
+      );
     })
     .refine((s) =>
       s.view === "cash" && s.period

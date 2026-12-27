@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFundRedemption } from "./ths-redemption.js";
 import type { ReviewScope } from "./trades.js";
 
 export const timelinePageSize = 6;
@@ -298,6 +299,19 @@ export function belongsToTimeline(input: {
   draftId?: unknown;
 }) {
   const { timeline: t, review } = input;
+  const receipt = review?.kind === "ths" && review.redemption;
+  if (receipt) {
+    const row = t?.items.find((candidate) => candidate.ref === receipt.ref);
+    if (
+      t?.selected !== receipt.ref ||
+      row?.book !== "fund" ||
+      !isFundRedemption(row.operation) ||
+      row.date !== ("date" in receipt ? receipt.date : receipt.history.end) ||
+      row.account !== receipt.account
+    ) {
+      return false;
+    }
+  }
   if (!t) {
     return true;
   }

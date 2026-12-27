@@ -4,16 +4,21 @@ import test from "node:test";
 import {
   type ConversationTurn,
   conversationTurnSchema,
+  formatRedemptionQuestion,
+  type RedemptionTerms,
   type ReviewTimeline,
   reviewTimelineSchema,
 } from "@milo/contracts";
 import { allocationMode } from "../components/assistant-ui/history-ui";
 import { bindReviewAction } from "../components/assistant-ui/review-action";
 import {
+  redemptionRequest,
+  supportsRedemption,
   type TimelineItem,
   timelineDetails,
   timelineJumps,
   timelinePage,
+  timelineRedemption,
   timelineSaleQuestion,
   timelineTarget,
 } from "../components/assistant-ui/timeline-ui";
@@ -211,6 +216,167 @@ function monthlySale(operation: string, book: TimelineItem["book"] = "stock") {
   );
 }
 
+const terms = {
+  startMonth: "2026-10",
+  nav: "1.0234",
+  navDate: "2026-12-03",
+  validFrom: "2026-12-03",
+  validThrough: "2026-12-08",
+  tiers: [
+    { days: 0, rate: "0.4" },
+    { days: 30, rate: "0" },
+  ],
+} satisfies RedemptionTerms;
+
+function redemptionForm() {
+  const form = new FormData();
+  const { tiers, ...fields } = terms;
+  for (const [name, value] of Object.entries(fields)) {
+    form.set(name, value);
+  }
+  for (const { days, rate } of tiers) {
+    form.append("days", String(days));
+    form.append("rate", rate);
+  }
+  form.set("confirmed", "yes");
+  return form;
+}
+
+test("only an explicitly confirmed redemption with complete evidence produces a local question", () => {
+  const row: TimelineItem = { ...item, book: "fund", operation: "基金赎回" };
+  const form = redemptionForm();
+  assert.deepEqual(redemptionRequest(row, form), {
+    question: formatRedemptionQuestion(row.ref, terms),
+  });
+  form.set("net", "20.47");
+  form.set("fee", "0");
+  assert.deepEqual(redemptionRequest({ ...row, currency: null }, form), {
+    question: formatRedemptionQuestion(row.ref, {
+      ...terms,
+      net: "20.47",
+      fee: "0",
+    }),
+  });
+  assert.ok(redemptionRequest({ ...row, currency: "USD" }, form).error);
+  assert.ok(redemptionRequest(item, form).error);
+  for (const [name, value] of [
+    ["confirmed", ""],
+    ["startMonth", "2027-01"],
+    ["navDate", "2026-12-05"],
+    ["validFrom", "2026-12-04"],
+    ["validThrough", "2026-12-03"],
+    ["nav", "0"],
+    ["nav", "1.000000001"],
+    ["fee", "1.001"],
+    ["net", "-1"],
+    ["rate", ""],
+  ] as const) {
+    const invalid = redemptionForm();
+    invalid.set(name, value);
+    assert.ok(redemptionRequest(row, invalid).error, name);
+  }
+  for (const [start, rate] of [
+    ["", "1"],
+    ["1e2", "1"],
+    ["30", "1"],
+    ["29", "1"],
+    ["365001", "1"],
+    ["31", "100.1"],
+    ["31", ""],
+    ["31", "1.5%"],
+  ] as const) {
+    const invalid = redemptionForm();
+    invalid.append("days", start);
+    invalid.append("rate", rate);
+    assert.ok(redemptionRequest(row, invalid).error);
+  }
+  const full = redemptionForm();
+  for (let i = 31; i <= 40; i += 1) {
+    full.append("days", String(i));
+    full.append("rate", "0");
+  }
+  assert.ok(redemptionRequest(row, full).question);
+  full.append("days", "41");
+  full.append("rate", "0");
+  assert.ok(redemptionRequest(row, full).error);
+});
+
+test("fund fee actions keep the original monthly selection, never another row or raw text", () => {
+  const turn = monthlySale("赎回", "fund");
+  assert.ok(turn.timeline);
+  const row = timelineRedemption(turn.timeline);
+  assert.ok(row);
+  assert.equal(row.ref, "#1-2");
+  assert.ok(supportsRedemption(row));
+  assert.equal(timelineSaleQuestion(turn.timeline), undefined);
+  assert.equal(
+    timelineRedemption({ ...turn.timeline, selected: undefined }),
+    undefined
+  );
+  assert.equal(timelineRedemption({ ...cycle, selected: "T2" }), undefined);
+  const question = formatRedemptionQuestion(row.ref, terms);
+  const calls: string[] = [];
+  const action = bindReviewAction(
+    timelineTarget(turn, month, false),
+    (request, after) => {
+      assert.equal(after, turn.id);
+      calls.push(request.question);
+      assert.deepEqual(
+        JSON.parse(chatPayload([turn, { ...request, id: randomUUID() }]).body),
+        {
+          local: true,
+          historyMonth: month,
+          review: turn.review,
+          messages: [{ role: "user", content: question }],
+        }
+      );
+    }
+  );
+  assert.ok(action);
+  for (const candidate of [
+    formatRedemptionQuestion("#1-1", terms),
+    formatRedemptionQuestion("L1", terms),
+    formatRedemptionQuestion(row.ref, { ...terms, navDate: "2026-12-05" }),
+    formatRedemptionQuestion(row.ref, { ...terms, validThrough: "2026-12-03" }),
+    "试算赎回费",
+    "#1-2 试算赎回费",
+    "#1-2 这笔卖出赚了多少",
+    `${question} 任意文字`,
+    question,
+  ]) {
+    action.ask(candidate);
+  }
+  assert.deepEqual(calls, [question]);
+  assert.equal(timelineTarget(turn, month, true), null);
+  assert.equal(timelineTarget(turn, "2026-11", false), null);
+  assert.equal(timelineTarget({ ...turn, answer: null }, month, false), null);
+  const mismatched = {
+    ...turn,
+    timeline: { ...turn.timeline, selected: "#1-1" },
+  };
+  const wrong = formatRedemptionQuestion("#1-1", terms);
+  assert.equal(timelineTarget(mismatched, month, false)?.request(wrong), null);
+  const foreign = {
+    ...turn,
+    timeline: {
+      ...turn.timeline,
+      items: turn.timeline.items.map((r) => ({ ...r, currency: "USD" })),
+    },
+  };
+  for (const other of [
+    monthlySale("赎回"),
+    monthlySale("申购", "fund"),
+    monthlySale("撤销赎回", "fund"),
+    monthlySale("卖出", "fund"),
+    foreign,
+    list,
+  ]) {
+    const target = timelineTarget(other, month, false);
+    assert.ok(target);
+    assert.equal(target.request(question), null);
+  }
+});
+
 test("only the selected monthly sale can request its profit, bound to the original turn and local month", () => {
   const turn = monthlySale("证券卖出成交");
   const question = "#1-2 这笔卖出赚了多少";
@@ -256,7 +422,7 @@ test("only the selected monthly sale can request its profit, bound to the origin
   );
 });
 
-test("a sale in a period or either comparison window uses its visible L number, including later pages", () => {
+test("sales and redemptions use only their selected L number in periods and comparisons, including later pages", () => {
   const earlier = { start: "2026-12-01", end: item.date, versions: [revision] };
   const later = {
     start: "2026-12-05",
@@ -303,6 +469,30 @@ test("a sale in a period or either comparison window uses its visible L number, 
     assert.equal(target.request("返回时间线")?.question, "返回时间线");
     assert.equal(target.request("L2 这笔卖出赚了多少"), null);
     assert.equal(target.request("#2-9 这笔卖出赚了多少"), null);
+    const fund = answer(
+      {
+        ...timeline,
+        items: [
+          { ...item, date, ref, side, book: "fund", operation: "赎回确认" },
+        ],
+      },
+      turn.review
+    );
+    const trial = timelineTarget(fund, month, false);
+    assert.ok(trial);
+    assert.equal(trial.after, fund.id);
+    const estimate = formatRedemptionQuestion(ref, terms);
+    assert.deepEqual(trial.request(estimate), {
+      local: true,
+      historyMonth: month,
+      question: estimate,
+      answer: null,
+    });
+    assert.equal(trial.request(question), null);
+    assert.equal(trial.request(formatRedemptionQuestion("L2", terms)), null);
+    assert.equal(trial.request(formatRedemptionQuestion("#2-9", terms)), null);
+    assert.equal(trial.request("返回时间线")?.question, "返回时间线");
+    assert.equal(target.request(estimate), null);
   }
 });
 

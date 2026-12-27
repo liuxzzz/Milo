@@ -13,6 +13,7 @@ import {
   type ReadPositionSnapshots,
   reviewThsPositions,
 } from "./ths-position-review.js";
+import type { RedemptionQuery } from "./ths-redemption-review.js";
 import { readAccount, securityIn, symbolIssue } from "./ths-review.js";
 import { textField } from "./ths-trade-detail.js";
 import {
@@ -29,6 +30,7 @@ import type { WindowSource } from "./ths-window-rows.js";
 
 export interface Turn extends PeriodTurn {
   positionSnapshots: ReadPositionSnapshots | undefined;
+  redemption?: RedemptionQuery | undefined;
 }
 export interface WindowContext {
   directory: StoredThsMonth;

@@ -5,6 +5,7 @@ import { comparisonTag } from "./ths-comparison-selection.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
 import { reviewThsPositions } from "./ths-position-review.js";
+import { withRedemption } from "./ths-redemption-review.js";
 import { nextPage } from "./ths-review.js";
 import { backToTimeline, previousPage } from "./ths-timeline.js";
 import {
@@ -164,7 +165,12 @@ async function showItem(
     windowRows: { ...page, selected: index, replay, saleSnapshotAt },
   };
   if (isTrade(item) && !replay && !cycleTopic.test(q) && !stepTag.test(q)) {
-    return tradeDetail(rows, narrowed, item);
+    return await withRedemption(turn, tradeDetail(rows, narrowed, item), {
+      month: item.month,
+      account: item.sourceAccount,
+      entry: item.entry,
+      pinned: rows.windows.flatMap((w) => w.months),
+    });
   }
   return await windowCycle(turn, narrowed, rows, item, q);
 }

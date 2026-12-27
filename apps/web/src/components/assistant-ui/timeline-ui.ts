@@ -1,9 +1,18 @@
-import type { ConversationTurn, ReviewTimeline } from "@milo/contracts";
+import {
+  type ConversationTurn,
+  formatRedemptionQuestion,
+  isFundRedemption,
+  isRedemptionPeriodValid,
+  parseRedemptionQuestion,
+  type ReviewTimeline,
+  redemptionTermsSchema,
+} from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
 import { type ReviewAction, reviewTarget } from "./review-action";
 
 export type TimelineAction = ReviewAction<string>;
 export type TimelineItem = ReviewTimeline["items"][number];
+const wholeDays = /^\d+$/u;
 const sides = { earlier: "前期", later: "后期", period: "区间" };
 export const timelineTitles = {
   month: "月度交易时间线",
@@ -53,6 +62,97 @@ export function timelineSaleQuestion({
   }
 }
 
+function isRedemption(row: TimelineItem) {
+  return row.book === "fund" && isFundRedemption(row.operation);
+}
+
+export function timelineRedemption({ kind, selected, items }: ReviewTimeline) {
+  if (kind === "cycle" || !selected?.startsWith(kind === "month" ? "#" : "L")) {
+    return;
+  }
+  const row = items.find(({ ref }) => ref === selected);
+  if (row && isRedemption(row)) {
+    return row;
+  }
+}
+
+export function supportsRedemption(row: TimelineItem) {
+  return isRedemption(row) && (row.currency === null || row.currency === "CNY");
+}
+
+function selectedRedemption(
+  timeline: ReviewTimeline,
+  review: ConversationTurn["review"]
+) {
+  const row = timelineRedemption(timeline);
+  if (!(row && supportsRedemption(row)) || review?.kind !== "ths") {
+    return;
+  }
+  const rows = review.windowRows;
+  const ref = rows ? `L${rows.selected}` : `#${review.account}-${review.entry}`;
+  const trades = rows ? rows.kind === "trades" : review.view === "trades";
+  return trades && row.ref === ref ? row : undefined;
+}
+
+function readField(value: FormDataEntryValue | null) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function readTiers(form: FormData) {
+  const rates = form.getAll("rate");
+  const starts = form.getAll("days");
+  if (rates.length !== starts.length) {
+    return [];
+  }
+  return rates.map((value, index) => {
+    const days = readField(starts[index] ?? null);
+    return {
+      days: wholeDays.test(days) ? Number(days) : Number.NaN,
+      rate: readField(value),
+    };
+  });
+}
+
+function termsError(field: PropertyKey | undefined) {
+  if (field === "tiers") {
+    return "从 0 天起按整数天数递增，最多 365000 天。请填写 0 到 100 的费率，最多 6 位小数。";
+  }
+  if (field === "nav") {
+    return "实际单位净值应大于 0，整数最多 12 位，小数最多 8 位。";
+  }
+  if (field === "fee" || field === "net") {
+    return "实收费用和实到账金额应为非负数，整数最多 12 位，小数最多 2 位。";
+  }
+  return "请核对起始月份和日期，费率表的有效期须覆盖净值日和赎回确认日。";
+}
+
+export function redemptionRequest(row: TimelineItem, form: FormData) {
+  if (!supportsRedemption(row) || form.get("confirmed") !== "yes") {
+    return { error: "请确认这笔赎回符合试算条件。" };
+  }
+  const field = (name: string) => readField(form.get(name));
+  const parsed = redemptionTermsSchema.safeParse({
+    startMonth: field("startMonth"),
+    nav: field("nav"),
+    navDate: field("navDate"),
+    validFrom: field("validFrom"),
+    validThrough: field("validThrough"),
+    tiers: readTiers(form),
+    fee: field("fee") || undefined,
+    net: field("net") || undefined,
+  });
+  if (!parsed.success) {
+    return { error: termsError(parsed.error.issues[0]?.path[0]) };
+  }
+  if (!isRedemptionPeriodValid(parsed.data, row.date)) {
+    return {
+      error:
+        "起始月份和净值日不能晚于赎回确认日，费率表须同时覆盖净值日和确认日。",
+    };
+  }
+  return { question: formatRedemptionQuestion(row.ref, parsed.data) };
+}
+
 export function timelineTarget(
   latest: ConversationTurn | undefined,
   month: string | null,
@@ -81,9 +181,23 @@ export function timelineTarget(
   if (more) {
     options.add("下一页");
   }
-  return reviewTarget<string>(latest, month, blocked, "timeline", (value) =>
-    options.has(value) ? value : null
-  );
+  const redemption = selectedRedemption(timeline, latest.review);
+  return reviewTarget<string>(latest, month, blocked, "timeline", (value) => {
+    if (options.has(value)) {
+      return value;
+    }
+    if (!redemption) {
+      return null;
+    }
+    const request = parseRedemptionQuestion(value);
+    if (
+      request?.ref !== redemption.ref ||
+      !isRedemptionPeriodValid(request.terms, redemption.date)
+    ) {
+      return null;
+    }
+    return value;
+  });
 }
 
 export function timelineDetails(item: TimelineItem) {

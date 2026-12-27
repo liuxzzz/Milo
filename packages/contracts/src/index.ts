@@ -174,4 +174,5 @@ export {
   timelinePageSize,
 } from "./review-timeline.js";
 export * from "./ths-history.js";
+export * from "./ths-redemption.js";
 export * from "./trades.js";
