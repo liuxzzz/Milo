@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import type { LedgerAccountList, LedgerHolding } from "@milo/contracts";
+import {
+  type LedgerAccountList,
+  type LedgerHolding,
+  ledgerAccountSchema,
+} from "@milo/contracts";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { createDatabase } from "./index.js";
 import { ledgerAccounts, ledgerHistory, ledgerImports } from "./schema.js";
@@ -12,6 +16,7 @@ export interface ImportedLedgerAccount {
   holdings: LedgerHolding[];
   name: string;
   sourceAsOf: string | null;
+  totalAsset?: string | undefined;
 }
 
 export class LedgerSnapshotConflictError extends Error {}
@@ -71,6 +76,42 @@ function requireOwner(ownerId: string) {
   }
 }
 
+const isoDay = /^(?!0000)\d{4}-\d{2}-\d{2}$/u;
+function validDay(value: string) {
+  const date = new Date(value);
+  return (
+    isoDay.test(value) &&
+    Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}
+
+// Restrict history in PostgreSQL, before transferring the holdings JSON.
+// Local provider timestamps already refer to Shanghai. Only an explicit
+// offset needs conversion. A malformed legacy stamp must not fail the read.
+function positionBoundary(start: string, end: string) {
+  return sql`exists (
+    select 1 from jsonb_array_elements(${ledgerHistory.accounts}) as a(book)
+    cross join lateral (select btrim(book->>'sourceAsOf') as raw_stamp) as s
+    cross join lateral (
+      select case when raw_stamp ~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}'
+        then replace(left(raw_stamp, 10), '/', '-') || substr(raw_stamp, 11)
+        else raw_stamp end as stamp
+    ) as t
+    where (case
+      when stamp ~ '^[0-9]{8}$' and pg_input_is_valid(stamp, 'date')
+        then stamp::date
+      when stamp ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([ T]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$'
+        and pg_input_is_valid(stamp, 'timestamptz')
+        then case
+          when stamp ~ '(Z|[+-][0-9]{2}:?[0-9]{2})$'
+            then (stamp::timestamptz at time zone 'Asia/Shanghai')::date
+          else stamp::timestamp::date
+        end
+    end) in (${start}::date - 1, ${end}::date)
+  )`;
+}
+
 async function readAccounts(
   database: Pick<Database, "select">,
   ownerId: string
@@ -84,6 +125,7 @@ async function readAccounts(
         externalId: ledgerAccounts.externalId,
         name: ledgerAccounts.name,
         currency: ledgerAccounts.currency,
+        totalAsset: ledgerAccounts.totalAsset,
         holdings: ledgerAccounts.holdings,
         sourceAsOf: ledgerAccounts.sourceAsOf,
       },
@@ -93,17 +135,20 @@ async function readAccounts(
     .where(eq(ledgerImports.ownerId, ownerId))
     .orderBy(ledgerAccounts.externalId);
   return {
-    accounts: rows.flatMap(({ account }) =>
-      account
-        ? [
-            {
-              ...account,
-              holdingsImported: account.holdings !== null,
-              holdings: account.holdings ?? [],
-            },
-          ]
-        : []
-    ),
+    accounts: rows.flatMap(({ account }) => {
+      if (!account) {
+        return [];
+      }
+      const { totalAsset, ...rest } = account;
+      return [
+        {
+          ...rest,
+          ...(totalAsset === null ? {} : { totalAsset }),
+          holdingsImported: account.holdings !== null,
+          holdings: account.holdings ?? [],
+        },
+      ];
+    }),
     importedAt: rows[0]?.importedAt.toISOString() ?? null,
     ...(rows[0] ? { source: rows[0].source } : {}),
   };
@@ -114,6 +159,44 @@ export function createLedgerRepository(database: Database) {
     listAccounts(ownerId: string) {
       requireOwner(ownerId);
       return readAccounts(database, ownerId);
+    },
+    positionSnapshots(
+      ownerId: string,
+      start: string,
+      end: string
+    ): Promise<LedgerAccountList[]> {
+      requireOwner(ownerId);
+      if (!(validDay(start) && validDay(end)) || start > end) {
+        throw new RangeError("A valid position date range is required.");
+      }
+      return database.transaction(
+        async (tx) => {
+          const current = await readAccounts(tx, ownerId);
+          if (current.source !== "ths" || !current.importedAt) {
+            return [];
+          }
+          const history = await tx
+            .select()
+            .from(ledgerHistory)
+            .where(
+              and(
+                eq(ledgerHistory.ownerId, ownerId),
+                eq(ledgerHistory.source, "ths"),
+                positionBoundary(start, end)
+              )
+            )
+            .orderBy(desc(ledgerHistory.importedAt));
+          return [
+            current,
+            ...history.map(({ accounts, importedAt, source }) => ({
+              accounts,
+              importedAt: importedAt.toISOString(),
+              source,
+            })),
+          ];
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" }
+      );
     },
     recentSnapshots(
       ownerId: string,
@@ -160,7 +243,7 @@ export function createLedgerRepository(database: Database) {
       }
       const ids = new Set<string>();
       const records = accounts.map(
-        ({ externalId, name, currency, holdings, sourceAsOf }) => {
+        ({ externalId, name, currency, holdings, sourceAsOf, totalAsset }) => {
           if (!(externalId.trim() && name.trim()) || ids.has(externalId)) {
             throw new Error(
               "Ledger accounts require unique IDs and nonempty names."
@@ -171,12 +254,22 @@ export function createLedgerRepository(database: Database) {
               "A complete holdings list is required for every imported account."
             );
           }
+          if (
+            totalAsset !== undefined &&
+            (confirmation?.source === "csv" ||
+              externalId.startsWith("fund:") ||
+              !ledgerAccountSchema.shape.totalAsset.safeParse(totalAsset)
+                .success)
+          ) {
+            throw new Error("Invalid stock account total assets.");
+          }
           ids.add(externalId);
           return {
             ownerId,
             externalId,
             name,
             currency: currency ?? null,
+            totalAsset: totalAsset ?? null,
             holdings,
             sourceAsOf,
           };
@@ -230,6 +323,7 @@ export function createLedgerRepository(database: Database) {
                 set: {
                   name: sql`excluded.name`,
                   currency: sql`excluded.currency`,
+                  totalAsset: sql`excluded.total_asset`,
                   holdings: sql`excluded.holdings`,
                   sourceAsOf: sql`excluded.source_as_of`,
                 },

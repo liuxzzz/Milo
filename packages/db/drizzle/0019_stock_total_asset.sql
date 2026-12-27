@@ -1,0 +1,1 @@
+ALTER TABLE "milo"."ledger_accounts" ADD COLUMN "total_asset" text;

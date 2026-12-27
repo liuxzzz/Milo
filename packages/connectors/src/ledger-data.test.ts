@@ -142,6 +142,49 @@ test("an empty fund table without columns preserves the stock holdings and fund 
   assert.equal(result[0]?.holdings[0]?.symbol, "000001");
   assert.equal(result[1]?.externalId, "fund:F");
   assert.deepEqual(result[1]?.holdings, []);
+  assert.ok(result[1] && !Object.hasOwn(result[1], "totalAsset"));
+});
+
+test("only a reported stock account total can supply the position denominator", async () => {
+  const read = (totalAsset: unknown) =>
+    readLedgerSnapshot((name) =>
+      Promise.resolve(
+        name === "promptAccountSelection"
+          ? stockDirectory
+          : {
+              totalAsset,
+              totalMarketValue: "5000.00",
+              availableFunds: "100.00",
+              holdings: [
+                {
+                  stockCode: "000001",
+                  marketValue: "5000.00",
+                  totalAsset: "8000.00",
+                },
+              ],
+            }
+      )
+    );
+  assert.equal(
+    (await read("6,000.000000000000001"))[0]?.totalAsset,
+    "6000.000000000000001"
+  );
+  assert.equal((await read(0))[0]?.totalAsset, "0");
+  await Promise.all(
+    [undefined, null, "", "--"].map(async (value) => {
+      const [book] = await read(value);
+      assert.ok(book && !Object.hasOwn(book, "totalAsset"));
+    })
+  );
+  await Promise.all(
+    [
+      "12,34",
+      "1e99999",
+      "NaN",
+      "1".repeat(81),
+      Number.MAX_SAFE_INTEGER + 1,
+    ].map((value) => assert.rejects(read(value), incomplete))
+  );
 });
 
 test("missing source values remain unknown while zero value is distinct from absent quantity", async () => {
@@ -166,6 +209,7 @@ test("missing source values remain unknown while zero value is distinct from abs
     {
       symbol: "000001",
       marketValue: "0.00",
+      costPrice: "10",
       quantity: null,
       name: null,
       currency: null,

@@ -120,6 +120,7 @@ export const ledgerAccounts = miloSchema.table(
     externalId: text("external_id").notNull(),
     name: text("name").notNull(),
     currency: text("currency"),
+    totalAsset: text("total_asset"),
     sourceAsOf: text("source_as_of"),
     holdings: jsonb("holdings").$type<LedgerHolding[]>(),
   },

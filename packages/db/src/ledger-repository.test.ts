@@ -8,7 +8,7 @@ import {
   createLedgerRepository,
   LedgerSnapshotConflictError,
 } from "./index.js";
-import { ledgerAccounts, ledgerImports } from "./schema.js";
+import { ledgerAccounts, ledgerHistory, ledgerImports } from "./schema.js";
 
 import { migrateTestDatabase } from "./test-migrations.js";
 
@@ -26,6 +26,7 @@ test("account imports on PostgreSQL", {
   const otherOwner = randomUUID();
   const legacyOwner = randomUUID();
   const csvOwner = randomUUID();
+  const positionOwner = randomUUID();
   const first = new Date("2020-01-01T00:00:00Z");
   const second = new Date("2020-01-02T00:00:00Z");
   const third = new Date("2020-01-03T00:00:00Z");
@@ -54,6 +55,7 @@ test("account imports on PostgreSQL", {
             otherOwner,
             legacyOwner,
             csvOwner,
+            positionOwner,
           ])
         );
     } finally {
@@ -247,6 +249,104 @@ test("account imports on PostgreSQL", {
       ]);
       assert.throws(() => repo.recentSnapshots(csvOwner, 0), RangeError);
       assert.throws(() => repo.recentSnapshots(csvOwner, 101), RangeError);
+    }
+  );
+
+  await t.test(
+    "stock totals survive archival and position reads select Shanghai dates without a recent-import cap",
+    async () => {
+      const range = () =>
+        repo.positionSnapshots(positionOwner, "2020-02-01", "2020-02-29");
+      assert.deepEqual(await range(), []);
+      assert.throws(
+        () => repo.positionSnapshots(positionOwner, "2020-02-30", "2020-02-30"),
+        RangeError
+      );
+      assert.throws(
+        () => repo.positionSnapshots(positionOwner, "2020-02-03", "2020-02-01"),
+        RangeError
+      );
+      const stamp = (ms: number) =>
+        new Date(Date.parse("2020-03-01T00:00Z") + ms);
+      const book = { ...account, externalId: "fund_key:A" };
+      const original = {
+        ...book,
+        totalAsset: "1234.000000000000000001",
+        sourceAsOf: "2020-01-31 15:00:00",
+      };
+      const old = await repo.replaceAccounts(
+        positionOwner,
+        [original],
+        stamp(0)
+      );
+      assert.deepEqual(old.accounts, [{ ...original, holdingsImported: true }]);
+      const zero = await repo.replaceAccounts(
+        positionOwner,
+        [{ ...book, totalAsset: "0", sourceAsOf: "20200229" }],
+        stamp(1)
+      );
+      assert.equal(zero.accounts[0]?.totalAsset, "0");
+      await assert.rejects(
+        repo.replaceAccounts(
+          positionOwner,
+          [{ ...book, totalAsset: "invalid" }],
+          stamp(2)
+        )
+      );
+      const latest = await repo.replaceAccounts(
+        positionOwner,
+        [{ ...book, sourceAsOf: "2020-03-01" }],
+        stamp(200)
+      );
+      assert.deepEqual(latest.accounts, [
+        { ...book, sourceAsOf: "2020-03-01", holdingsImported: true },
+      ]);
+      assert.deepEqual(await repo.recentSnapshots(positionOwner, 3), [
+        latest,
+        zero,
+        old,
+      ]);
+      const archive = (ms: number, sourceAsOf: string | null) => ({
+        ownerId: positionOwner,
+        source: "ths" as const,
+        importedAt: stamp(ms),
+        accounts: [{ ...book, holdingsImported: true, sourceAsOf }],
+      });
+      await database.db
+        .insert(ledgerHistory)
+        .values([
+          archive(2, "2020-01-31"),
+          archive(3, "2020-02-28T16:00:00.000Z"),
+          archive(4, "2020-02-28T20:00:00-05:00"),
+          archive(5, "2020-02-29T16:00:00Z"),
+          archive(6, "2020-02-30 00:00:00"),
+          archive(7, null),
+          archive(8, "2020-02-29 25:00:00"),
+          { ...archive(9, "2020-02-29"), source: "csv" },
+          { ...archive(10, "2020-02-29"), ownerId: otherOwner },
+          archive(11, "2020/01/31"),
+          archive(12, "2020/02/29 15:00:00"),
+          archive(13, "2020/02-29 15:00:00"),
+          archive(14, "2020-01/31"),
+          archive(15, "2020/02/28T16:00:00Z"),
+          archive(16, "2020/02/30"),
+          archive(17, "2020/02/29 06:00:00/0800"),
+          ...Array.from({ length: 101 }, (_, index) =>
+            archive(index + 18, "2020-02-01")
+          ),
+        ]);
+      const selected = await range();
+      assert.deepEqual(
+        selected.map((row) => row.importedAt),
+        [200, 15, 12, 11, 4, 3, 2, 1, 0].map((ms) => stamp(ms).toISOString())
+      );
+      assert.deepEqual(selected.at(-1), old);
+      assert.deepEqual(selected.at(-2), zero);
+      await repo.replaceAccounts(positionOwner, [], stamp(201), {
+        source: "csv",
+        expectedImportedAt: latest.importedAt,
+      });
+      assert.deepEqual(await range(), []);
     }
   );
 

@@ -6,6 +6,8 @@ export const ledgerHoldingSchema = z.object({
   quantity: z.string().nullable(),
   marketValue: z.string().nullable(),
   costBasis: z.string().optional(),
+  // Quoted per-unit cost from the ledger. Never use it as a total cost.
+  costPrice: z.string().optional(),
   currency: z.string().nullable(),
 });
 
@@ -13,6 +15,12 @@ export const ledgerAccountSchema = z.object({
   externalId: z.string().min(1),
   name: z.string().min(1),
   currency: z.string().nullable(),
+  // Provider-reported stock account assets, distinct from securities market value.
+  totalAsset: z
+    .string()
+    .max(80)
+    .regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d{1,3})?$/iu)
+    .optional(),
   holdings: z.array(ledgerHoldingSchema),
   holdingsImported: z.boolean(),
   sourceAsOf: z.string().nullable(),

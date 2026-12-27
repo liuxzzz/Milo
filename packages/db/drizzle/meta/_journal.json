@@ -134,6 +134,13 @@
       "when": 1798360197518,
       "tag": "0018_ths_months",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798366797767,
+      "tag": "0019_stock_total_asset",
+      "breakpoints": true
     }
   ]
 }

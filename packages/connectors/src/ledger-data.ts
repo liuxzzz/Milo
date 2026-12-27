@@ -1,4 +1,8 @@
-import type { LedgerAccount, LedgerHolding } from "@milo/contracts";
+import {
+  type LedgerAccount,
+  type LedgerHolding,
+  ledgerAccountSchema,
+} from "@milo/contracts";
 
 export type LedgerReadTool =
   | "promptAccountSelection"
@@ -159,7 +163,9 @@ function fundRows(raw: unknown): Record<string, unknown>[] {
 
 function stockHolding(raw: unknown): LedgerHolding {
   const row = object(raw);
+  const costPrice = amount(row.costPrice);
   return {
+    ...(costPrice === null ? {} : { costPrice }),
     symbol: optionalText(row.stockCode) ?? invalid(),
     name: optionalText(row.stockName),
     quantity: amount(row.holdQuantity),
@@ -182,6 +188,7 @@ async function readAccount(book: Account, call: CallLedger) {
   const { group, id, externalId, name } = book;
   let holdings: LedgerHolding[];
   let info: Record<string, unknown>;
+  let totalAsset: string | null = null;
   if (group === "fund_id" || group === "cust_id") {
     const data = complete(
       await call("queryFundAccount", {
@@ -204,6 +211,13 @@ async function readAccount(book: Account, call: CallLedger) {
     if (!Array.isArray(info.holdings)) {
       return invalid();
     }
+    totalAsset = amount(info.totalAsset);
+    if (
+      totalAsset !== null &&
+      !ledgerAccountSchema.shape.totalAsset.safeParse(totalAsset).success
+    ) {
+      return invalid();
+    }
     holdings = info.holdings.map(stockHolding);
   }
   // The fund tool also returns zero-share rows. Keep open positions, including
@@ -211,6 +225,7 @@ async function readAccount(book: Account, call: CallLedger) {
   return {
     externalId,
     name,
+    ...(totalAsset === null ? {} : { totalAsset }),
     holdings: holdings.filter(
       (holding) =>
         holding.quantity === null || !zeroAmount.test(holding.quantity)
