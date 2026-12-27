@@ -246,3 +246,287 @@ test("holdings-only requests and persisted turns reject mixed modes and capabili
     );
   }
 });
+
+test("allocation sends only the new question and the latest completed allocation scope", () => {
+  const mode = { local: true, allocation: true } as const;
+  const scope = {
+    importedAt: "2026-12-27T00:00:00.000Z",
+    currency: "CNY",
+    account: 1,
+    offset: 0,
+    selected: 1,
+  };
+  const review = { kind: "allocation" as const, ...scope };
+  const privateTurn = conversationTurnSchema.parse({
+    ...question("本机的持仓分布", "账户1持有样例甲"),
+    ...mode,
+    review,
+    allocationChart: {
+      ...scope,
+      accountCount: 1,
+      currencies: ["CNY"],
+      count: 1,
+      total: "1357",
+      largestPercent: "100.00",
+      topThreePercent: "100.00",
+      items: [
+        {
+          rank: 1,
+          fund: false,
+          symbol: "LOCAL",
+          name: "样例甲",
+          quantity: "2",
+          marketValue: "1357",
+          weightPercent: "100.00",
+        },
+      ],
+    },
+  });
+  const csv = {
+    ...question("CSV 持仓", "来自 CSV"),
+    local: true as const,
+    review: { kind: "portfolio" as const, importedAt: scope.importedAt },
+  };
+  const monthly = {
+    ...question("查月报", "来自月报"),
+    local: true as const,
+    historyMonth: "2026-12",
+    review: {
+      kind: "ths" as const,
+      month: "2026-12",
+      revision: randomUUID(),
+      view: "trades" as const,
+    },
+  };
+  const other: ChatTurn[] = [
+    csv,
+    monthly,
+    { ...question("仅持仓", "持仓答复"), holdingsOnly: true },
+    question("研究", "研究答复"),
+  ];
+  const current = question("下一页");
+  const followup = { ...current, ...mode };
+  const payload = (prior: ChatTurn[], turn: ChatTurn) =>
+    chatRequestSchema.parse(JSON.parse(chatPayload([...prior, turn]).body));
+  const expected = {
+    ...mode,
+    messages: [{ role: "user", content: current.question }],
+  };
+  assert.deepEqual(payload(other, followup), expected);
+  const history: ChatTurn[] = [
+    {
+      ...question("旧分布", "旧回答"),
+      ...mode,
+      review: { ...review, currency: "USD" },
+    },
+    privateTurn,
+    ...other,
+    { ...question("已停止"), ...mode },
+  ];
+  assert.deepEqual(payload(history, followup), { ...expected, review });
+  // A completed, text-only response can clear a stale snapshot selection.
+  assert.deepEqual(
+    payload(
+      [...history, { ...question("更新", "请重新选择"), ...mode }],
+      followup
+    ),
+    expected
+  );
+  for (const flags of [
+    {},
+    { holdingsOnly: true as const },
+    { local: true as const },
+    { local: true as const, historyMonth: monthly.historyMonth },
+  ]) {
+    const next = { ...current, ...flags };
+    assert.deepEqual(payload(history, next), payload(other, next));
+    assert.deepEqual(
+      payload([...other, privateTurn], next),
+      payload(other, next)
+    );
+  }
+});
+
+test("a malformed allocation turn cannot fall through to a provider request", () => {
+  const turn = { ...question("分布私密问题"), allocation: true as const };
+  for (const flags of [
+    {},
+    { local: true as const, holdingsOnly: true as const },
+    { local: true as const, historyMonth: "2026-12" },
+  ]) {
+    assert.throws(() => chatPayload([{ ...turn, ...flags }]), {
+      message: "请在本机持仓分布模式中提问。",
+    });
+  }
+});
+
+test("a timeline detail returns to its own monthly page without forwarding trade data", () => {
+  const month = "2026-12";
+  const mode = { local: true, historyMonth: month } as const;
+  const review = {
+    kind: "ths" as const,
+    month,
+    revision: randomUUID(),
+    view: "trades" as const,
+    account: 1,
+    entry: 1,
+    timelineOrigin: { offset: 0, choices: ["#1-1"] },
+  };
+  const detail = conversationTurnSchema.parse({
+    ...question("查看 #1-1", "本机备注和买入金额"),
+    ...mode,
+    review,
+    timeline: {
+      kind: "month",
+      offset: 0,
+      count: 1,
+      selected: "#1-1",
+      items: [
+        {
+          ref: "#1-1",
+          date: "2026-12-02",
+          account: 1,
+          book: "stock",
+          currency: "CNY",
+          label: "私有证券 S1",
+          operation: "买入",
+          quantity: "1",
+          price: "1357.25",
+          amount: "-1357.25",
+          fee: "0",
+        },
+      ],
+    },
+  });
+  assertMonthlyIsolation(detail, "返回时间线");
+});
+
+test("position lists, details and comparisons keep chart data out of every follow-up", () => {
+  const month = "2026-12";
+  const revision = randomUUID();
+  const dates = { start: "2026-12-01", end: "2026-12-04" };
+  const period = { ...dates, versions: [revision] };
+  const stock = { symbol: "000011", account: 1 };
+  const scope = { kind: "ths", month, revision } as const;
+  const detail = conversationTurnSchema.parse({
+    ...question("查看仓位变化图", "本地数量和持仓数据"),
+    local: true,
+    historyMonth: month,
+    review: {
+      ...stock,
+      ...scope,
+      view: "positions",
+      period,
+      position: { snapshotAt: null, choices: [] },
+      offset: 0,
+    },
+    positionChart: {
+      kind: "detail",
+      snapshotAt: null,
+      offset: 0,
+      count: 1,
+      canReturn: false,
+      items: [
+        {
+          ...dates,
+          ...stock,
+          label: "私有股票",
+          data: {
+            trades: 1,
+            bought: "1357",
+            sold: "0",
+            net: "1357",
+            reconciled: false,
+            opening: null,
+            closing: null,
+            weightChange: null,
+            weightEffects: null,
+            valuation: null,
+            steps: [],
+          },
+        },
+      ],
+    },
+  });
+  const chart = detail.positionChart;
+  const item = chart?.items[0];
+  assert.ok(chart && item);
+  const list = conversationTurnSchema.parse({
+    ...detail,
+    review: {
+      ...scope,
+      view: "positions",
+      period,
+      position: { snapshotAt: null, choices: [1, 2] },
+      offset: 0,
+    },
+    positionChart: {
+      ...chart,
+      kind: "list",
+      count: 2,
+      items: [
+        { ...item, ref: "P1" },
+        { ...item, ref: "P2", label: "另一只股票", symbol: "000012" },
+      ],
+    },
+  });
+  const earlier = { start: "2026-11-01", end: "2026-11-04" };
+  const paired = conversationTurnSchema.parse({
+    ...detail,
+    review: {
+      ...scope,
+      ...stock,
+      view: "comparison",
+      comparison: {
+        earlier: { ...earlier, versions: [randomUUID()] },
+        later: period,
+        filter: "all",
+        choices: [],
+        snapshotAt: null,
+      },
+    },
+    positionChart: {
+      ...chart,
+      kind: "comparison",
+      count: 2,
+      items: [{ ...item, ...earlier }, item],
+    },
+  });
+  assertMonthlyIsolation(list, "P1");
+  assertMonthlyIsolation(detail, "单位市值变化");
+  assertMonthlyIsolation(paired, "这只股票的同期交易流水");
+});
+
+function assertMonthlyIsolation(detail: ChatTurn, followup: string) {
+  assert.ok(detail.local && detail.historyMonth && detail.review);
+  const mode = { local: true, historyMonth: detail.historyMonth } as const;
+  const current = { ...question(followup), ...mode };
+  const interrupted = { ...question("中断的操作"), ...mode };
+  const context = chatPayload([detail, interrupted, current]);
+  assert.deepEqual(chatRequestSchema.parse(JSON.parse(context.body)), {
+    ...mode,
+    review: detail.review,
+    messages: [{ role: "user", content: current.question }],
+  });
+  for (const flags of [
+    {},
+    { holdingsOnly: true as const },
+    { local: true as const },
+    { local: true as const, allocation: true as const },
+    { local: true as const, historyMonth: "2026-11" },
+  ]) {
+    const previous = { ...question("上次提问", "正常答复"), ...flags };
+    const next = { ...question("继续"), ...flags };
+    const isolated = chatPayload([previous, next]);
+    assert.deepEqual(chatPayload([previous, detail, next]), isolated);
+    assert.equal(
+      conversationTurnSchema.safeParse({
+        ...detail,
+        local: undefined,
+        historyMonth: undefined,
+        ...flags,
+      }).success,
+      false
+    );
+  }
+}

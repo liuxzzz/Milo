@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ChatResponse,
-  ConversationPage,
-  ConversationTurn,
-  FilingInboxEntry,
+import {
+  type ChatResponse,
+  type ConversationPage,
+  type ConversationTurn,
+  conversationMessageSchema,
+  conversationTurnSchema,
+  type FilingInboxEntry,
 } from "@milo/contracts";
 import { and, desc, eq, exists, inArray, lt, sql } from "drizzle-orm";
 import { readChatFiling } from "./filing-inbox.js";
@@ -149,14 +151,21 @@ function busy(row: Record) {
   return row.busyUntil && row.busyUntil.getTime() > Date.now();
 }
 
-type ChatMode = Pick<ConversationTurn, "local" | "holdingsOnly">;
+type ChatMode = Pick<
+  ConversationTurn,
+  "local" | "holdingsOnly" | "historyMonth" | "allocation"
+>;
 
 function turnContext(turns: ConversationTurn[], mode: ChatMode) {
   if (mode.holdingsOnly) {
     return { holdingsOnly: mode.holdingsOnly };
   }
   if (mode.local) {
-    return { local: mode.local };
+    return {
+      local: mode.local,
+      ...(mode.allocation ? { allocation: mode.allocation } : {}),
+      ...(mode.historyMonth ? { historyMonth: mode.historyMonth } : {}),
+    };
   }
   return {
     filing: turns.filter((t) => t.announcement).at(-1)?.filing,
@@ -175,7 +184,7 @@ export function beginConversationReply(
     after: string | null;
   }
 ) {
-  if (input.holdingsOnly && input.local) {
+  if (!conversationMessageSchema.safeParse(input).success) {
     return Promise.reject(new ConversationError(400, "请指定一种对话模式。"));
   }
   return db.transaction(async (tx) => {
@@ -189,6 +198,8 @@ export function beginConversationReply(
       (previous.conversationId !== id ||
         previous.turn.question !== input.question ||
         previous.turn.local !== input.local ||
+        previous.turn.allocation !== input.allocation ||
+        previous.turn.historyMonth !== input.historyMonth ||
         previous.turn.holdingsOnly !== input.holdingsOnly)
     ) {
       throw new ConversationError(409, "这条消息已用于其他提问。");
@@ -232,6 +243,29 @@ export function beginConversationReply(
   });
 }
 
+function answeredTurn(turn: ConversationTurn, reply: ChatResponse) {
+  const { text, ...details } = reply;
+  // Check local answers before stripping provider metadata. Otherwise a
+  // mismatched private answer could enter the provider transcript as text.
+  const localAnswer =
+    reply.positionChart ||
+    reply.timeline ||
+    reply.calendars ||
+    reply.curves ||
+    reply.allocationChart ||
+    reply.review?.kind === "ths" ||
+    reply.review?.kind === "allocation";
+  const completed = conversationTurnSchema.safeParse({
+    ...turn,
+    ...(turn.holdingsOnly && !localAnswer ? {} : details),
+    answer: text,
+  });
+  if (!completed.success) {
+    throw new ConversationError(502, "回复与当前对话模式不符，请重试。");
+  }
+  return completed.data;
+}
+
 export function finishConversationReply(
   db: Database,
   id: string,
@@ -244,28 +278,18 @@ export function finishConversationReply(
     if (row.activeAttempt !== attempt) {
       throw new ConversationError(409, "本次回复已由新的重试接管。");
     }
+    const completed = answer ? answeredTurn(turn, answer) : turn;
     if (answer) {
       await tx
         .update(messages)
-        .set({
-          turn: {
-            ...turn,
-            answer: answer.text,
-            ...(turn.holdingsOnly
-              ? {}
-              : {
-                  draftId: answer.draftId,
-                  charts: answer.charts,
-                  review: answer.review,
-                }),
-          },
-        })
+        .set({ turn: completed })
         .where(and(eq(messages.id, turn.id), eq(messages.conversationId, id)));
     }
     await tx
       .update(conversations)
       .set({ activeAttempt: null, busyUntil: null, updatedAt: new Date() })
       .where(eq(conversations.id, id));
+    return completed;
   });
 }
 

@@ -12,11 +12,20 @@ export function chatPayload(historyTurns: ChatTurn[]) {
   if (!last) {
     throw new Error("请先输入问题。");
   }
-  // A single conversation can hold three independent transcripts. Old research
-  // turns have neither flag. Only complete turns of the current mode may cross.
+  if (
+    last.allocation &&
+    (!last.local || last.historyMonth || last.holdingsOnly)
+  ) {
+    throw new Error("请在本机持仓分布模式中提问。");
+  }
+  // Both CSV review and allocation run locally without a selected month.
+  // They must never inherit one another's review scope.
   const turns = historyTurns.filter(
     (turn) =>
-      turn.local === last.local && turn.holdingsOnly === last.holdingsOnly
+      turn.local === last.local &&
+      turn.allocation === last.allocation &&
+      turn.historyMonth === last.historyMonth &&
+      turn.holdingsOnly === last.holdingsOnly
   );
   if (last.local) {
     const previous = turns
@@ -26,6 +35,8 @@ export function chatPayload(historyTurns: ChatTurn[]) {
     return {
       body: JSON.stringify({
         local: true,
+        allocation: last.allocation,
+        historyMonth: last.historyMonth,
         review: previous?.review,
         messages: [{ role: "user", content: last.question }],
       }),

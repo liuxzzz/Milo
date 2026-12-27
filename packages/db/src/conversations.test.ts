@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import type { ChatResponse } from "@milo/contracts";
 import { eq, inArray } from "drizzle-orm";
 import {
   beginConversationReply,
@@ -157,14 +158,444 @@ test("holdings replies preserve their mode and cannot inherit or confirm researc
     beginConversationReply(db, id, { ...input, local: true }),
     ConversationError
   );
+  const monthly = {
+    id: randomUUID(),
+    question: "月度流水",
+    after: input.id,
+    local: true as const,
+    historyMonth: "2026-11",
+  };
+  const claim = await beginConversationReply(db, id, monthly);
+  const pendingMonth = claim.turns?.at(-1);
+  assert.ok(claim.attempt && pendingMonth);
+  assert.equal(pendingMonth.historyMonth, monthly.historyMonth);
+  await finishConversationReply(db, id, claim.attempt, pendingMonth, {
+    text: "本月记录",
+    review: {
+      kind: "ths",
+      month: monthly.historyMonth,
+      view: "trades",
+      revision: randomUUID(),
+    },
+  });
+  const completed = (await beginConversationReply(db, id, monthly)).saved;
+  assert.equal(completed?.review?.kind, "ths");
+  await assert.rejects(
+    beginConversationReply(db, id, { ...monthly, historyMonth: "2026-12" }),
+    ConversationError
+  );
   const research = await beginConversationReply(db, id, {
     id: randomUUID(),
     question: "确认研究草稿",
-    after: input.id,
+    after: monthly.id,
   });
   assert.ok(research.attempt);
   assert.equal(research.turns.at(-1)?.confirmingDraftId, draftId);
   assert.deepEqual(research.turns.at(-1)?.filing, filing);
+});
+
+const allocationScope = {
+  importedAt: "2026-12-27T00:00:00.000Z",
+  currency: "CNY",
+  offset: 0,
+};
+const allocationReply = {
+  text: "本机持仓分布",
+  review: { ...allocationScope, kind: "allocation" },
+  allocationChart: {
+    ...allocationScope,
+    accountCount: 1,
+    currencies: ["CNY"],
+    count: 1,
+    total: "5",
+    largestPercent: "100.00",
+    topThreePercent: "100.00",
+    items: [
+      {
+        rank: 1,
+        fund: false,
+        symbol: "A",
+        name: null,
+        quantity: "1",
+        marketValue: "5",
+        weightPercent: "100.00",
+      },
+    ],
+  },
+} satisfies ChatResponse;
+
+test("local allocation retries persist one chart and reject reused IDs or cross-mode replies", {
+  skip: !connectionString,
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const id = randomUUID();
+  t.after(async () => {
+    try {
+      await db.delete(conversations).where(eq(conversations.id, id));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  const draftId = randomUUID();
+  const research = {
+    id: randomUUID(),
+    question: "研究计划",
+    answer: "草稿",
+    draftId,
+  };
+  await createConversation(db, id, [research]);
+  const bare = { id: randomUUID(), question: "持仓分布", after: research.id };
+  const local = { ...bare, local: true as const };
+  const input = { ...local, allocation: true as const };
+  await assert.rejects(
+    beginConversationReply(db, id, { ...bare, allocation: true }),
+    { status: 400 }
+  );
+  await assert.rejects(
+    beginConversationReply(db, id, { ...input, historyMonth: "2026-12" }),
+    { status: 400 }
+  );
+  await assert.rejects(
+    beginConversationReply(db, id, { ...input, holdingsOnly: true }),
+    { status: 400 }
+  );
+  const start = await beginConversationReply(db, id, input);
+  const pending = start.turns?.at(-1);
+  assert.ok(start.attempt && pending);
+  assert.deepEqual(pending, {
+    id: input.id,
+    question: input.question,
+    answer: null,
+    allocation: true,
+    local: true,
+  });
+  await assert.rejects(
+    finishConversationReply(db, id, start.attempt, pending, {
+      text: "CSV 回答",
+      review: { kind: "portfolio", importedAt: allocationScope.importedAt },
+    }),
+    { status: 502 }
+  );
+  await finishConversationReply(db, id, start.attempt, pending);
+  await assert.rejects(beginConversationReply(db, id, local), { status: 409 });
+  const retry = await beginConversationReply(db, id, input);
+  const retried = retry.turns?.at(-1);
+  assert.ok(retry.attempt && retried);
+  assert.deepEqual(retried, pending);
+  const saved = await finishConversationReply(
+    db,
+    id,
+    retry.attempt,
+    retried,
+    allocationReply
+  );
+  assert.deepEqual(saved, {
+    ...pending,
+    answer: allocationReply.text,
+    review: allocationReply.review,
+    allocationChart: allocationReply.allocationChart,
+  });
+  assert.deepEqual((await beginConversationReply(db, id, input)).saved, saved);
+  await assert.rejects(beginConversationReply(db, id, local), { status: 409 });
+  const follow = {
+    ...input,
+    id: randomUUID(),
+    question: "下一页",
+    after: input.id,
+  };
+  const next = await beginConversationReply(db, id, follow);
+  const nextTurn = next.turns?.at(-1);
+  assert.ok(next.attempt && nextTurn);
+  const response = await finishConversationReply(
+    db,
+    id,
+    next.attempt,
+    nextTurn,
+    {
+      text: "没有下一页",
+      review: allocationReply.review,
+    }
+  );
+  assert.ok(!Object.hasOwn(response, "allocationChart"));
+  assert.deepEqual((await readConversation(db, id)).turns, [
+    research,
+    saved,
+    response,
+  ]);
+  const csv = await beginConversationReply(db, id, {
+    ...local,
+    id: randomUUID(),
+    after: nextTurn.id,
+  });
+  const csvTurn = csv.turns?.at(-1);
+  assert.ok(csv.attempt && csvTurn);
+  await assert.rejects(
+    finishConversationReply(db, id, csv.attempt, csvTurn, allocationReply),
+    { status: 502 }
+  );
+  await finishConversationReply(db, id, csv.attempt, csvTurn);
+  const resume = await beginConversationReply(db, id, {
+    id: randomUUID(),
+    question: "确认保存",
+    after: csvTurn.id,
+  });
+  assert.equal(resume.turns?.at(-1)?.confirmingDraftId, draftId);
+});
+
+test("a retried monthly timeline and its selected detail reopen with their original data", {
+  skip: !connectionString,
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const id = randomUUID();
+  t.after(async () => {
+    try {
+      await db.delete(conversations).where(eq(conversations.id, id));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  await createConversation(db, id);
+  const input = {
+    id: randomUUID(),
+    question: "交易时间线",
+    after: null,
+    local: true as const,
+    historyMonth: "2026-12",
+  };
+  const scope = {
+    kind: "ths" as const,
+    month: input.historyMonth,
+    revision: randomUUID(),
+    view: "trades" as const,
+  };
+  const page = { offset: 0, choices: ["#1-1"] };
+  const reply = {
+    text: "本月一笔买入",
+    review: { ...scope, ...page },
+    timeline: {
+      kind: "month",
+      offset: 0,
+      count: 1,
+      items: [
+        {
+          ref: "#1-1",
+          date: "2026-12-02",
+          account: 1,
+          book: "stock",
+          currency: "CNY",
+          label: "示例 S1",
+          operation: "买入",
+          quantity: "1",
+          price: "20",
+          amount: "-20",
+          fee: "0",
+        },
+      ],
+    },
+  } satisfies ChatResponse;
+  const first = await beginConversationReply(db, id, input);
+  const pending = first.turns?.at(-1);
+  assert.ok(first.attempt && pending);
+  await finishConversationReply(db, id, first.attempt, pending);
+  const retry = await beginConversationReply(db, id, input);
+  const retried = retry.turns?.at(-1);
+  assert.ok(retry.attempt && retried);
+  assert.deepEqual(retried, pending);
+  await assert.rejects(
+    finishConversationReply(db, id, first.attempt, pending, reply),
+    { status: 409 }
+  );
+  const saved = await finishConversationReply(
+    db,
+    id,
+    retry.attempt,
+    retried,
+    reply
+  );
+  assert.deepEqual(saved, {
+    ...pending,
+    answer: reply.text,
+    review: reply.review,
+    timeline: reply.timeline,
+  });
+  assert.deepEqual((await beginConversationReply(db, id, input)).saved, saved);
+  await assert.rejects(
+    beginConversationReply(db, id, { ...input, historyMonth: "2026-11" }),
+    { status: 409 }
+  );
+  const detail = {
+    ...input,
+    id: randomUUID(),
+    question: "查看 #1-1",
+    after: input.id,
+  };
+  const next = await beginConversationReply(db, id, detail);
+  const selected = next.turns?.at(-1);
+  assert.ok(next.attempt && selected);
+  const answer = await finishConversationReply(db, id, next.attempt, selected, {
+    text: "这笔的手续费为 0",
+    review: { ...scope, account: 1, entry: 1, timelineOrigin: page },
+    timeline: { ...reply.timeline, selected: "#1-1" },
+  });
+  assert.equal(answer.timeline?.selected, "#1-1");
+  assert.deepEqual((await readConversation(db, id)).turns, [saved, answer]);
+  assert.deepEqual(
+    (await beginConversationReply(db, id, detail)).saved,
+    answer
+  );
+  const holdings = await beginConversationReply(db, id, {
+    id: randomUUID(),
+    question: "当前持仓",
+    after: detail.id,
+    holdingsOnly: true,
+  });
+  const cloud = holdings.turns?.at(-1);
+  assert.ok(holdings.attempt && cloud);
+  await assert.rejects(
+    finishConversationReply(db, id, holdings.attempt, cloud, reply),
+    { status: 502 }
+  );
+  await finishConversationReply(db, id, holdings.attempt, cloud);
+  assert.equal((await readConversation(db, id)).turns.at(-1)?.answer, null);
+});
+
+function positionAnswer(month: string) {
+  const revision = randomUUID();
+  const dates = { start: `${month}-01`, end: `${month}-04` };
+  const stock = { symbol: "000011", account: 1 };
+  return {
+    text: "本机仓位变化，净买入 100 股",
+    review: {
+      ...stock,
+      kind: "ths",
+      month,
+      revision,
+      view: "positions",
+      period: { ...dates, versions: [revision] },
+      position: { snapshotAt: null, choices: [] },
+      offset: 0,
+    },
+    positionChart: {
+      kind: "detail",
+      snapshotAt: null,
+      offset: 0,
+      count: 1,
+      canReturn: false,
+      items: [
+        {
+          ...dates,
+          ...stock,
+          label: "演示",
+          data: {
+            trades: 1,
+            bought: "100",
+            sold: "0",
+            net: "100",
+            reconciled: false,
+            opening: null,
+            closing: null,
+            weightChange: null,
+            weightEffects: null,
+            valuation: null,
+            steps: [],
+          },
+        },
+      ],
+    },
+  } satisfies ChatResponse;
+}
+
+test("position charts survive a retry and cannot be saved as a provider answer", {
+  skip: !connectionString,
+}, async (t) => {
+  assert.ok(connectionString);
+  const database = createDatabase({ connectionString });
+  const { db } = database;
+  const id = randomUUID();
+  t.after(async () => {
+    try {
+      await db.delete(conversations).where(eq(conversations.id, id));
+    } finally {
+      await database.close();
+    }
+  });
+  await migrateTestDatabase(database);
+  await createConversation(db, id);
+  const input = {
+    id: randomUUID(),
+    question: "仓位变化图",
+    after: null,
+    local: true as const,
+    historyMonth: "2026-12",
+  };
+  const first = await beginConversationReply(db, id, input);
+  const pending = first.turns?.at(-1);
+  assert.ok(first.attempt && pending);
+  await finishConversationReply(db, id, first.attempt, pending);
+  const retry = await beginConversationReply(db, id, input);
+  const retried = retry.turns?.at(-1);
+  assert.ok(retry.attempt && retried);
+  assert.deepEqual(retried, pending);
+  const reply = positionAnswer(input.historyMonth);
+  await assert.rejects(
+    finishConversationReply(
+      db,
+      id,
+      retry.attempt,
+      retried,
+      positionAnswer("2026-11")
+    ),
+    { status: 502 }
+  );
+  const saved = await finishConversationReply(
+    db,
+    id,
+    retry.attempt,
+    retried,
+    reply
+  );
+  assert.deepEqual(saved, {
+    ...pending,
+    answer: reply.text,
+    review: reply.review,
+    positionChart: reply.positionChart,
+  });
+  assert.deepEqual((await readConversation(db, id)).turns, [saved]);
+  assert.deepEqual((await beginConversationReply(db, id, input)).saved, saved);
+  const cloudInput = {
+    id: input.id,
+    question: input.question,
+    after: input.after,
+    holdingsOnly: true as const,
+  };
+  await assert.rejects(beginConversationReply(db, id, cloudInput), {
+    status: 409,
+  });
+  const cloud = await beginConversationReply(db, id, {
+    ...cloudInput,
+    id: randomUUID(),
+    question: "当前仓位是多少？",
+    after: input.id,
+  });
+  const holding = cloud.turns?.at(-1);
+  assert.ok(cloud.attempt && holding);
+  await assert.rejects(
+    finishConversationReply(db, id, cloud.attempt, holding, reply),
+    { status: 502 }
+  );
+  await finishConversationReply(db, id, cloud.attempt, holding, {
+    text: "当前持仓",
+  });
+  assert.deepEqual((await readConversation(db, id)).turns, [
+    saved,
+    { ...holding, answer: "当前持仓" },
+  ]);
 });
 
 test("a newer finding in another conversation cannot take precedence over the originating mandate", {

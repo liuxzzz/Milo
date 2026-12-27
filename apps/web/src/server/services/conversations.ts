@@ -97,22 +97,22 @@ export async function answerInConversation(id: string, request: Request) {
   if (!turn) {
     throw new Error("Missing pending turn");
   }
-  const context = chatPayload(turns);
   try {
+    const context = chatPayload(turns);
     const reply = await generateChat(
       chatRequestSchema.parse(JSON.parse(context.body)),
       turn.id,
       request.signal
     );
-    await finishConversationReply(db, id, attempt, turn, reply);
+    const completed = await finishConversationReply(
+      db,
+      id,
+      attempt,
+      turn,
+      reply
+    );
     return {
-      turn: {
-        ...turn,
-        answer: reply.text,
-        draftId: reply.draftId,
-        charts: reply.charts,
-        review: reply.review,
-      },
+      turn: completed,
       shortened: context.shortened,
     };
   } catch (error) {

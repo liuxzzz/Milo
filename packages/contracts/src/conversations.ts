@@ -1,5 +1,21 @@
 import { z } from "zod";
+import {
+  allocationChartSchema,
+  allocationMode,
+  belongsToAllocation,
+} from "./allocation.js";
 import { chatFilingSchema, chatResponseSchema } from "./chat.js";
+import {
+  belongsToCalendar,
+  reviewCalendarsSchema,
+} from "./review-calendars.js";
+import { belongsToCurve, reviewCurvesSchema } from "./review-curves.js";
+import {
+  belongsToPositionChart,
+  reviewPositionChartSchema,
+} from "./review-position-chart.js";
+import { belongsToTimeline, reviewTimelineSchema } from "./review-timeline.js";
+import { thsMonthKey } from "./ths-history.js";
 import { reviewChartsSchema, reviewScopeSchema } from "./trades.js";
 
 export const conversationTurnSchema = z
@@ -8,14 +24,64 @@ export const conversationTurnSchema = z
     question: z.string().max(4000),
     holdingsOnly: z.literal(true).optional(),
     local: z.literal(true).optional(),
+    historyMonth: thsMonthKey.optional(),
+    allocation: z.literal(true).optional(),
     review: reviewScopeSchema.optional(),
     charts: reviewChartsSchema.optional(),
+    calendars: reviewCalendarsSchema.optional(),
+    curves: reviewCurvesSchema.optional(),
+    timeline: reviewTimelineSchema.optional(),
+    positionChart: reviewPositionChartSchema.optional(),
+    allocationChart: allocationChartSchema.optional(),
     answer: chatResponseSchema.shape.text.nullable(),
     filing: chatFilingSchema.optional(),
     announcement: z.literal(true).optional(),
     draftId: z.uuid().optional(),
     confirmingDraftId: z.uuid().optional(),
   })
+  .refine(
+    (t) =>
+      !t.allocation ||
+      (!(
+        t.filing ||
+        t.announcement ||
+        t.confirmingDraftId ||
+        t.draftId ||
+        t.calendars ||
+        t.curves ||
+        t.charts
+      ) &&
+        (!(t.allocationChart || t.review) || Boolean(t.answer)))
+  )
+  .refine(
+    (t) =>
+      !(t.timeline || t.positionChart) ||
+      Boolean(
+        t.local &&
+          t.historyMonth &&
+          t.answer &&
+          !t.filing &&
+          !t.announcement &&
+          !t.confirmingDraftId
+      )
+  )
+  .refine(belongsToPositionChart)
+  .refine(belongsToTimeline)
+  .refine(belongsToAllocation)
+  .refine(belongsToCurve)
+  .refine(belongsToCalendar)
+  .refine((t) => !(t.calendars || t.curves) || Boolean(t.local && t.answer))
+  .refine(allocationMode)
+  .refine(
+    ({ allocation, review }) =>
+      !review || Boolean(allocation) === (review.kind === "allocation")
+  )
+  .refine(({ historyMonth, local, review }) =>
+    historyMonth
+      ? local &&
+        (!review || (review.kind === "ths" && review.month === historyMonth))
+      : review?.kind !== "ths"
+  )
   .refine(
     (t) =>
       !(
@@ -26,7 +92,9 @@ export const conversationTurnSchema = z
           t.confirmingDraftId ||
           t.draftId ||
           t.review ||
-          t.charts)
+          t.charts ||
+          t.calendars ||
+          t.curves)
       )
   )
   .refine((t) =>
@@ -52,8 +120,14 @@ export const conversationMessageSchema = z
     after: z.uuid().nullable(),
     holdingsOnly: z.literal(true).optional(),
     local: z.literal(true).optional(),
+    historyMonth: thsMonthKey.optional(),
+    allocation: z.literal(true).optional(),
   })
-  .refine(({ holdingsOnly, local }) => !(holdingsOnly && local));
+  .refine(allocationMode)
+  .refine(
+    ({ holdingsOnly, local, historyMonth }) =>
+      !(holdingsOnly && local) && (!historyMonth || local)
+  );
 export const conversationSummarySchema = z.object({
   id: z.uuid(),
   title: z.string(),

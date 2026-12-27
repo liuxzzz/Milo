@@ -1,5 +1,9 @@
 import { z } from "zod";
+import { allocationScopeSchema } from "./allocation.js";
 import { csvMaxBytes, LedgerCsvError, parseCsvRows } from "./ledger-csv.js";
+import { calendarScopeSchema } from "./review-calendars.js";
+import { positionPageSize } from "./review-position-chart.js";
+import { thsMonthKey } from "./ths-history.js";
 
 export const tradeCsvHeader = [
   "流水号",
@@ -132,8 +136,325 @@ export function parseTradeCsv(csv: string): TradeEntry[] {
   });
 }
 
+// Monthly revisions are ordered from the start month through the end month.
+const reviewPeriodSchema = z
+  .strictObject({
+    start: z.iso.date(),
+    end: z.iso.date(),
+    versions: z.array(z.uuid()).min(1).max(1200),
+  })
+  .refine(({ start, end, versions }) => {
+    const serial = (date: string) =>
+      Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+    return start <= end && serial(end) - serial(start) + 1 === versions.length;
+  });
+
+const curveScopeSchema = z
+  .strictObject({
+    start: z.iso.date(),
+    end: z.iso.date(),
+    versions: z.array(z.uuid()).min(1).max(1200),
+    accounts: z
+      .array(z.int().positive())
+      .min(1)
+      .max(2)
+      .refine((a) => a.every((id, i) => id > (a[i - 1] ?? 0))),
+  })
+  .refine(
+    ({ start, end, versions }) =>
+      reviewPeriodSchema.safeParse({ start, end, versions }).success
+  );
+
+function orderedPeriods(periods: { start: string; end: string }[]) {
+  return periods.every((period, i) => {
+    const previous = periods[i - 1];
+    return !previous || previous.end < period.start;
+  });
+}
+
+const trendSchema = z.strictObject({
+  matchAll: z.literal(true).optional(),
+  periods: z
+    .array(reviewPeriodSchema)
+    .min(3)
+    .max(12)
+    .refine(orderedPeriods)
+    .refine(
+      (items) => items.reduce((n, item) => n + item.versions.length, 0) <= 1200
+    ),
+  filters: z
+    .array(
+      z.enum([
+        "dragging",
+        "positive",
+        "improving",
+        "declining",
+        "shrinkingLoss",
+        "growingLoss",
+        "shrinkingGain",
+        "growingGain",
+      ])
+    )
+    .max(8)
+    .refine((items) => new Set(items).size === items.length),
+  choices: z.array(z.int().positive()).max(6),
+  market: z.string().min(1).max(256).optional(),
+});
+
+const positionFilter = z.enum(["加仓", "减仓", "期末持有"]);
+const positionOrigin = z
+  .strictObject({
+    account: z.int().positive().optional(),
+    symbol: z.string().min(1).max(256).optional(),
+    filter: positionFilter.optional(),
+    offset: z.int().nonnegative().multipleOf(positionPageSize),
+    selected: z.int().positive(),
+    choices: z.array(z.int().positive()).min(1).max(positionPageSize),
+  })
+  .refine(
+    ({ offset, choices, selected }) =>
+      choices.includes(selected) &&
+      choices.every((choice, i) => choice === offset + i + 1)
+  );
+
+// Ordinals refer to a page in the pinned period(s), never to the month
+// selected in the composer. No trade amounts, notes or book IDs travel here.
+const windowRowsSchema = z
+  .strictObject({
+    kind: z.enum(["trades", "cleared"]),
+    side: z.enum(["earlier", "later"]).optional(),
+    operation: z.enum(["买入", "卖出", "申购", "赎回", "买卖"]).optional(),
+    date: z.iso.date().optional(),
+    offset: z.int().nonnegative(),
+    choices: z.array(z.int().positive()).max(6),
+    selected: z.int().positive().optional(),
+    replay: z
+      .strictObject({
+        offset: z.int().nonnegative(),
+        step: z.int().positive().optional(),
+        versions: z.array(z.uuid()).min(1).max(1200),
+      })
+      .optional(),
+  })
+  .refine(
+    ({ choices, selected, replay, kind, operation }) =>
+      (!selected || choices.includes(selected)) &&
+      (!replay || selected !== undefined) &&
+      (kind === "trades" || !operation)
+  );
+
 // This context is stored on the local turn. Re-read the source at every step.
 export const reviewScopeSchema = z.discriminatedUnion("kind", [
+  allocationScopeSchema,
+  z
+    .strictObject({
+      kind: z.literal("ths"),
+      month: thsMonthKey,
+      revision: z.uuid(),
+      view: z.enum([
+        "summary",
+        "trades",
+        "cash",
+        "cleared",
+        "calendar",
+        "contribution",
+        "positions",
+        "comparison",
+        "trend",
+        "curve",
+      ]),
+      position: z
+        .strictObject({
+          snapshotAt: z.iso.datetime().nullable(),
+          choices: z.array(z.int().positive()).max(positionPageSize),
+          filter: positionFilter.optional(),
+          origin: positionOrigin.optional(),
+        })
+        .optional(),
+      entry: z.int().positive().optional(),
+      choices: z
+        .array(z.string().regex(/^#[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
+        .max(6)
+        .optional(),
+      clearChoices: z
+        .array(z.string().regex(/^C[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
+        .max(6)
+        .optional(),
+      // A monthly detail may return to the exact page and filters it came from.
+      timelineOrigin: z
+        .strictObject({
+          offset: z.int().nonnegative().multipleOf(6),
+          account: z.int().positive().optional(),
+          asset: z.enum(["stock", "fund"]).optional(),
+          symbol: z.string().min(1).max(256).optional(),
+          choices: z
+            .array(z.string().regex(/^#[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
+            .min(1)
+            .max(6),
+        })
+        .optional(),
+      // A cycle is tied to one closing row and every contributing local revision.
+      cycle: z
+        .strictObject({
+          index: z.int().positive(),
+          versions: z.array(z.uuid()).min(1).max(1200),
+          step: z.int().positive().optional(),
+        })
+        .optional(),
+      period: reviewPeriodSchema.optional(),
+      trend: trendSchema.optional(),
+      curve: curveScopeSchema.optional(),
+      // A drill-down carries the source range and ordinal, never the curve itself.
+      curveOrigin: z
+        .strictObject({ source: curveScopeSchema, account: z.int().positive() })
+        .refine(({ source, account }) => source.accounts.includes(account))
+        .optional(),
+      calendar: calendarScopeSchema.optional(),
+      windowRows: windowRowsSchema.optional(),
+      comparison: z
+        .strictObject({
+          earlier: reviewPeriodSchema,
+          later: reviewPeriodSchema,
+          filter: z.enum([
+            "all",
+            "gainToLoss",
+            "lossToGain",
+            "improved",
+            "declined",
+            "gain",
+            "loss",
+          ]),
+          choices: z.array(z.int().positive()).max(6),
+          market: z.string().min(1).max(256).optional(),
+          snapshotAt: z.iso.datetime().nullable().optional(),
+        })
+        .refine(
+          ({ earlier, later }) =>
+            earlier.end < later.start &&
+            earlier.versions.length + later.versions.length <= 1200
+        )
+        .optional(),
+      direction: z.enum(["gain", "loss"]).optional(),
+      // An equity account may report a fund. Never infer the row's type from it.
+      instrument: z.enum(["stock", "fund"]).optional(),
+      asset: z.enum(["stock", "fund"]).optional(),
+      account: z.int().positive().optional(),
+      symbol: z.string().min(1).max(256).optional(),
+      offset: z.int().nonnegative().optional(),
+    })
+    .refine(
+      (s) =>
+        !s.timelineOrigin ||
+        (s.view === "trades" &&
+          Boolean(
+            s.account &&
+              s.entry &&
+              s.timelineOrigin.choices.includes(`#${s.account}-${s.entry}`)
+          ) &&
+          !(s.period || s.cycle || s.comparison || s.windowRows))
+    )
+    .refine(
+      ({
+        view,
+        curve,
+        curveOrigin,
+        account,
+        period,
+        position,
+        comparison,
+        trend,
+        calendar,
+        cycle,
+        windowRows,
+        symbol,
+        entry,
+        choices,
+        clearChoices,
+        instrument,
+        direction,
+      }) =>
+        curve
+          ? view === "curve" &&
+            !(
+              curveOrigin ||
+              period ||
+              position ||
+              comparison ||
+              trend ||
+              calendar ||
+              cycle ||
+              windowRows ||
+              symbol ||
+              entry ||
+              choices ||
+              clearChoices ||
+              instrument ||
+              direction
+            ) &&
+            (!account ||
+              (curve.accounts.length === 1 && curve.accounts[0] === account))
+          : view !== "curve" &&
+            (!curveOrigin || Boolean((period || calendar) && account))
+    )
+    .refine(
+      ({
+        calendar,
+        view,
+        month,
+        revision,
+        account,
+        symbol,
+        period,
+        position,
+        comparison,
+        trend,
+        windowRows,
+        cycle,
+        choices,
+        clearChoices,
+        entry,
+        instrument,
+        direction,
+      }) =>
+        !calendar ||
+        (view === "calendar" &&
+          !(
+            symbol ||
+            period ||
+            position ||
+            comparison ||
+            trend ||
+            windowRows ||
+            cycle ||
+            choices ||
+            clearChoices ||
+            entry ||
+            instrument ||
+            direction
+          ) &&
+          (month !== calendar.month || revision === calendar.revision) &&
+          (!account ||
+            (calendar.accounts.length === 1 &&
+              calendar.accounts[0] === account)))
+    )
+    .refine(
+      ({ trend, view, comparison, period, position, windowRows, cycle }) =>
+        trend
+          ? view === "trend" &&
+            !(comparison || period || position || windowRows || cycle)
+          : view !== "trend"
+    )
+    .refine(
+      ({ windowRows, period, comparison, view }) =>
+        !windowRows ||
+        (comparison
+          ? view === "comparison" && !period
+          : Boolean(
+              period &&
+                !windowRows.side &&
+                (view === "contribution" || view === "positions")
+            ))
+    ),
   z.strictObject({
     kind: z.literal("journal"),
     revision: z.uuid(),
@@ -153,26 +474,71 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
 ]);
 export type ReviewScope = z.infer<typeof reviewScopeSchema>;
 
+const chartAmount = z
+  .string()
+  .max(120)
+  .regex(/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/iu);
+const chartPeriod = z
+  .strictObject({ start: z.iso.date(), end: z.iso.date() })
+  .refine((p) => p.start <= p.end);
+
 // Stored with the answer so a historical chart never re-reads a new ledger.
 export const reviewChartsSchema = z
   .array(
-    z.strictObject({
-      title: z.enum(["持仓占比", "期间盈亏贡献", "已实现与净分红", "持仓浮盈"]),
-      currency: z.string().min(1).max(32),
-      count: z.int().positive(),
-      items: z
-        .array(
-          z.object({
-            label: z.string().min(1).max(240),
-            amount: z
-              .string()
-              .max(120)
-              .regex(/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/iu),
-          })
-        )
-        .min(1)
-        .max(6),
-    })
+    z
+      .strictObject({
+        title: z.enum([
+          "持仓占比",
+          "期间盈亏贡献",
+          "已实现与净分红",
+          "持仓浮盈",
+          "两期盈亏贡献",
+          "多期盈亏贡献",
+        ]),
+        currency: z.string().min(1).max(32),
+        count: z.int().positive(),
+        periods: z.tuple([chartPeriod, chartPeriod]).optional(),
+        trendPeriods: z
+          .array(chartPeriod)
+          .min(3)
+          .max(12)
+          .refine(orderedPeriods)
+          .optional(),
+        items: z
+          .array(
+            z.object({
+              label: z.string().min(1).max(240),
+              amount: chartAmount,
+              previous: chartAmount.optional(),
+              series: z.array(chartAmount).min(3).max(12).optional(),
+            })
+          )
+          .min(1)
+          .max(6),
+      })
+      .refine(({ title, trendPeriods, items }) => {
+        if (title !== "多期盈亏贡献") {
+          return !trendPeriods && items.every((item) => !item.series);
+        }
+        return Boolean(
+          trendPeriods &&
+            items.every(
+              ({ series, amount: latest }) =>
+                series &&
+                series.length === trendPeriods.length &&
+                series.at(-1) === latest
+            )
+        );
+      })
+      .refine(({ title, periods, items }) =>
+        title === "两期盈亏贡献"
+          ? Boolean(
+              periods &&
+                periods[0].end < periods[1].start &&
+                items.every((item) => item.previous !== undefined)
+            )
+          : !periods && items.every((item) => item.previous === undefined)
+      )
   )
   .max(4);
 export type ReviewCharts = z.infer<typeof reviewChartsSchema>;

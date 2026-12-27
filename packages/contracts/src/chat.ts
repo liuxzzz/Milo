@@ -1,5 +1,21 @@
 import { z } from "zod";
+import {
+  allocationChartSchema,
+  allocationMode,
+  belongsToAllocation,
+} from "./allocation.js";
 import { filingIdentifierSchema, mandateIdSchema } from "./mandates.js";
+import {
+  belongsToCalendar,
+  reviewCalendarsSchema,
+} from "./review-calendars.js";
+import { belongsToCurve, reviewCurvesSchema } from "./review-curves.js";
+import {
+  belongsToPositionChart,
+  reviewPositionChartSchema,
+} from "./review-position-chart.js";
+import { belongsToTimeline, reviewTimelineSchema } from "./review-timeline.js";
+import { thsMonthKey } from "./ths-history.js";
 import { reviewChartsSchema, reviewScopeSchema } from "./trades.js";
 
 export const chatFilingSchema = z.strictObject({
@@ -21,6 +37,8 @@ export const chatRequestSchema = z
     filing: chatFilingSchema.optional(),
     holdingsOnly: z.literal(true).optional(),
     local: z.literal(true).optional(),
+    historyMonth: thsMonthKey.optional(),
+    allocation: z.literal(true).optional(),
     review: reviewScopeSchema.optional(),
     turnsSinceFiling: z.int().min(0).max(23).optional(),
     draftId: z.uuid().optional(),
@@ -30,6 +48,17 @@ export const chatRequestSchema = z
       .max(24)
       .refine((messages) => messages.at(-1)?.role === "user"),
   })
+  .refine(allocationMode)
+  .refine(
+    ({ allocation, review }) =>
+      !review || Boolean(allocation) === (review.kind === "allocation")
+  )
+  .refine(({ historyMonth, local, review }) =>
+    historyMonth
+      ? local &&
+        (!review || (review.kind === "ths" && review.month === historyMonth))
+      : review?.kind !== "ths"
+  )
   .refine(({ local, holdingsOnly, review, filing, draftId }) => {
     if (holdingsOnly) {
       return !(local || review || filing || draftId);
@@ -42,11 +71,22 @@ export const chatRequestSchema = z
       (Boolean(filing) &&
         turnsSinceFiling < messages.filter((m) => m.role === "user").length)
   );
-export const chatResponseSchema = z.strictObject({
-  charts: reviewChartsSchema.optional(),
-  review: reviewScopeSchema.optional(),
-  draftId: z.uuid().optional(),
-  text: z.string().trim().min(1).max(16_000),
-});
+export const chatResponseSchema = z
+  .strictObject({
+    charts: reviewChartsSchema.optional(),
+    calendars: reviewCalendarsSchema.optional(),
+    curves: reviewCurvesSchema.optional(),
+    timeline: reviewTimelineSchema.optional(),
+    positionChart: reviewPositionChartSchema.optional(),
+    allocationChart: allocationChartSchema.optional(),
+    review: reviewScopeSchema.optional(),
+    draftId: z.uuid().optional(),
+    text: z.string().trim().min(1).max(16_000),
+  })
+  .refine(belongsToPositionChart)
+  .refine(belongsToTimeline)
+  .refine(belongsToAllocation)
+  .refine(belongsToCurve)
+  .refine(belongsToCalendar);
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 export type ChatResponse = z.infer<typeof chatResponseSchema>;
