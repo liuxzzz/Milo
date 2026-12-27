@@ -524,6 +524,133 @@ test("position chart labels and P references direct users back to local review",
     "仓位变化图"
   ));
 
+test("personal memory stays local even when a request mentions trading or filings", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "我的记忆",
+      "你记得我什么？",
+      "我的研究标准",
+      "请记住我只在财报披露后买入",
+      "我的投资期限是 15 年",
+      "我有哪些投资原则",
+      "单只持仓占比不超过20%",
+      "纠正第２条原则",
+      "Ｍ１ 改成先看公告",
+      "Forget my investment preferences",
+      "清除投资期限",
+    ],
+    "个人记忆"
+  ));
+
+test("personal trade limits stay in memory management across holdings turns", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "每天交易不超过3笔",
+      "每月交易不超过10笔",
+      "同一证券同日不双向交易",
+      "记住避免频繁交易",
+    ],
+    "个人记忆"
+  ));
+
+test("trading habits and principle deviations stay local across holdings turns", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "操作习惯",
+      "我的交易习惯如何",
+      "交易频率",
+      "我最近是不是频繁交易",
+      "反复交易",
+      "同日双向",
+      "哪些操作偏离了我的投资原则",
+      "原则偏差",
+      "我的操作符合投资原则吗",
+      "G1",
+      "Ｅ２ 费用",
+    ],
+    "已同步的月份"
+  ));
+
+test("filings and F references stay out of current and later holdings prompts", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "持仓财报",
+      "H1 的财报",
+      "查看 Ｈ２ 的财 报",
+      "F1",
+      "查看 f2 当时的问题",
+      "Ｆ３ 的原文",
+      "F 12 的持仓变化",
+      "返回持仓财报",
+      "这家公司的最新披露",
+      "样例甲的三季报",
+      "上次公告的原文呢？",
+    ],
+    "查看持仓分布"
+  ));
+
+test("private mandates, decisions and investment theses stay out of provider history", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "这家公司的投资理由",
+      "我的持有理由是现金流稳定",
+      "我的投资逻辑呢？",
+      "H1 的跟踪委托",
+      "这家公司的跟踪问题是什么？",
+      "我当时的投资判断",
+      "这次的复查问题",
+      "Show my SEC filings",
+      "What is my investment thesis for this holding?",
+      "Check my latest disclosures",
+      "Show me its annual report",
+    ],
+    "持仓财报"
+  ));
+
+test("company tracking actions never reach the provider or its later history", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "刷新财报",
+      "这家公司的跟踪情况",
+      "中芯国际的研究问题",
+      "H1 的委托",
+      "H2 的跟踪记录",
+      "帮我跟踪这家公司",
+      "目前有哪些公司待判断？",
+    ],
+    "查看持仓分布"
+  ));
+
+test("filing questions point to the local allocation view without a month or model", async () => {
+  const answer = await answerFromSnapshot(
+    ask("H1 的财报"),
+    new AbortController().signal,
+    undefined,
+    { ...snapshot, accounts: [] }
+  );
+  assert.ok(
+    answer.text.includes("「本机复盘」→「查看持仓分布」，再问「持仓财报」")
+  );
+  assert.ok(!answer.text.includes("选择月份"));
+});
+
+test("a habit reference needs a local month even without a snapshot or model", async () => {
+  const answer = await answerFromSnapshot(
+    ask("G2 的交易频率"),
+    new AbortController().signal,
+    undefined,
+    { ...snapshot, importedAt: null, accounts: [] }
+  );
+  assert.ok(answer.text.includes("已同步的月份"));
+  assert.ok(answer.text.includes("操作习惯"));
+});
+
 test("an empty current snapshot still directs historical position questions to local review", async () => {
   const answer = await answerFromSnapshot(
     ask("仓位变化图"),
@@ -580,6 +707,13 @@ test("current holdings, instrument comparisons and market value weights remain a
     "仓位占比是怎么算的？",
     "What are my current position weights?",
     "对比 P1A 和 XP1 的持仓数量",
+    "F1A、XF1 和 ETF1 的持仓市值",
+    "H1 的市值占比",
+    "跟踪沪深300的基金占比多少？",
+    "我持有的 SEC 和 F 各有多少股？",
+    "我持有的 M1A 和 XM1 各占多少？",
+    "比较 G1A、AG1、XE2 和 E2F 的持仓占比",
+    "哪些单只持仓占比不超过20%？",
   ];
   await Promise.all(
     questions.map(async (q) => {
@@ -644,3 +778,16 @@ test("CSV, absent snapshots and unavailable transaction history never reach a mo
   );
   assert.equal(calls, 1);
 });
+
+test("periodic review commands and previous answers cannot reach the holdings model", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "每周帮我复盘上周的交易",
+      "定期复盘",
+      "取消每月复盘",
+      "订阅交易周报",
+      "weekly portfolio digest",
+    ],
+    "定期复盘"
+  ));

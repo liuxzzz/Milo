@@ -1,6 +1,5 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ToolsInput } from "@mastra/core/agent";
 import {
   createAgentRuntime,
   createDeepSeekChat,
@@ -19,16 +18,14 @@ import {
   readInvestmentProfile,
   tradeRepository,
 } from "@milo/db";
-import { replyToMandateCommand } from "./chat-mandate-reply.js";
-import { handleChatPreferenceCommand } from "./chat-preference-command.js";
-import { handleResearchNote } from "./chat-research-note.js";
-import { createChatTools } from "./chat-tools.js";
+import { isPeriodicRequest, isTradeHabitRequest } from "@milo/domain";
 import { parseServiceConfig } from "./config.js";
 import { replyToHoldings } from "./holdings-reply.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
 import { createModelSettings } from "./model-settings.js";
 import { startPeriodicWorker } from "./periodic-worker.js";
+import { habitHint, periodicHint, replyToResearch } from "./research-reply.js";
 
 // Only the isolated, synthetic evaluation enables a trace of executed tool names.
 function toolTrace(requestId?: string) {
@@ -72,6 +69,9 @@ const main = async () => {
     models,
     chat: models
       ? (request, signal, requestId) => {
+          if (isPeriodicRequest(request.messages.at(-1)?.content ?? "")) {
+            return Promise.resolve({ text: periodicHint });
+          }
           if (request.local) {
             return localReview(
               request,
@@ -108,9 +108,14 @@ const main = async () => {
               signal
             );
           }
-          return models.use(async (conversation) => {
+          return models.use((conversation) => {
             if (!conversation) {
-              return { text: "请在模型设置中填写 DeepSeek API Key。" };
+              if (isTradeHabitRequest(request.messages.at(-1)?.content ?? "")) {
+                return Promise.resolve({ text: habitHint });
+              }
+              return Promise.resolve({
+                text: "请在模型设置中填写 DeepSeek API Key。",
+              });
             }
             if (request.holdingsOnly) {
               return replyToHoldings(
@@ -120,53 +125,14 @@ const main = async () => {
                 database.db
               );
             }
-            const { messages } = request;
-            const last = messages.at(-1);
-            if (last?.role !== "user") {
-              throw new Error("Missing user message");
-            }
-            const turn = {
-              userText: last.content,
-              recentUserTexts: messages
-                .slice(0, -1)
-                .filter((m) => m.role === "user")
-                .map((m) => m.content),
-              ...(requestId ? { requestId } : {}),
-            };
-            const tools = createChatTools(
-              database.db,
-              runtime.review,
-              !!config.filingReview.userAgent,
-              signal,
-              turn,
-              request.filing
-            );
-            const reportTools = toolTrace(requestId);
-            const answer = (selectedTools: ToolsInput = tools) =>
-              conversation.reply(messages, selectedTools, signal, reportTools);
-            const research = await handleResearchNote(
-              database.db,
-              request,
-              turn,
-              signal,
-              (draftTools) =>
-                conversation.extractResearchNote(
-                  last.content,
-                  draftTools,
-                  signal,
-                  reportTools
-                )
-            );
-            if (research) {
-              return research;
-            }
-            return replyToMandateCommand(
-              turn,
-              tools,
-              async () =>
-                (await handleChatPreferenceCommand(turn, tools, answer)) ??
-                answer()
-            );
+            return replyToResearch(request, signal, {
+              conversation,
+              database: database.db,
+              review: runtime.review,
+              secConfigured: !!config.filingReview.userAgent,
+              requestId,
+              reportTools: toolTrace(requestId),
+            });
           });
         }
       : undefined,

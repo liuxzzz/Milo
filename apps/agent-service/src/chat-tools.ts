@@ -27,7 +27,11 @@ import {
   saveChatProfileField,
 } from "@milo/db";
 import {
+  filingSelectionText,
+  isPeriodicRequest,
+  isPersonalMemoryRequest,
   issuerName,
+  isTradeHabitRequest,
   pendingReviews,
   unsupportedSmicMetrics,
 } from "@milo/domain";
@@ -96,6 +100,18 @@ function evidence(filing: StoredFilingEvidence, maxLength = 5000) {
   };
 }
 
+function questionForModel(question: string | null | undefined) {
+  if (question && isPeriodicRequest(question)) {
+    return "原问题涉及定期复盘，请在本机查看。";
+  }
+  if (question && isTradeHabitRequest(question)) {
+    return "原问题涉及操作习惯，请在本机查看。";
+  }
+  return question && isPersonalMemoryRequest(question)
+    ? "原问题涉及个人记忆，请在本机查看。"
+    : question;
+}
+
 function mandateSummary(mandate: Mandate) {
   return {
     mandateId: mandate.id,
@@ -103,7 +119,7 @@ function mandateSummary(mandate: Mandate) {
       reviewWhen: `${watchLabels[mandate.watchMetric]}同比下降`,
     }),
     company: issuerName(mandate),
-    question: mandate.question,
+    question: questionForModel(mandate.question),
     cadence: mandate.cadence,
     status: mandate.status,
     checkedAt: mandate.checkedAt,
@@ -125,12 +141,15 @@ function resolveDisclosureQuestion(
   }
   // The workflow runs locally. Public feeds receive only issuer or report identifiers.
   // Keep a named metric and its period together. Resolve missing context with the tool argument.
+  // A tool rewrite must not put back a metric the owner explicitly excluded,
+  // including when the issuer was identified from a previous turn.
   const direct =
-    named &&
-    (key.source === "sec"
-      ? matchSecMetrics(ownerQuestion).length
-      : matchSmicMetrics(ownerQuestion).length ||
-        unsupportedSmicMetrics(ownerQuestion).length);
+    filingSelectionText(ownerQuestion) !== ownerQuestion ||
+    (named &&
+      (key.source === "sec"
+        ? matchSecMetrics(ownerQuestion).length
+        : matchSmicMetrics(ownerQuestion).length ||
+          unsupportedSmicMetrics(ownerQuestion).length));
   const researchQuestion = direct ? ownerQuestion : question;
   if (researchQuestion.length > 2000) {
     return {
@@ -195,7 +214,7 @@ export function createChatTools(
             return row
               ? {
                   company: issuerName(row),
-                  question: row.filing.questionAtReview,
+                  question: questionForModel(row.filing.questionAtReview),
                   filing: evidence(row.filing),
                   thesisAtReview: row.filing.thesisAtReview,
                   followUp: row.filing.followUpSummary,
@@ -325,7 +344,7 @@ export function createChatTools(
               .map(({ mandate, filing }) => ({
                 company: issuerName(mandate),
                 mandateId: mandate.id,
-                question: filing.questionAtReview,
+                question: questionForModel(filing.questionAtReview),
                 rationale: filing.thesisAtReview?.rationale,
                 followUp: filing.followUpSummary,
                 filing: evidence(filing, 1600),
@@ -481,9 +500,10 @@ export function createChatTools(
           if (!match || matches.length !== 1) {
             return {
               status: match ? "choose_mandate" : "not_found",
-              mandates: matches
-                .slice(0, 5)
-                .map(({ id, question }) => ({ mandateId: id, question })),
+              mandates: matches.slice(0, 5).map(({ id, question }) => ({
+                mandateId: id,
+                question: questionForModel(question),
+              })),
             };
           }
           const page = await listFilingDecisions(

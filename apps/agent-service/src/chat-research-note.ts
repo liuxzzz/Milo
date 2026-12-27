@@ -58,7 +58,7 @@ const names = {
   insufficient: "证据不足",
 } as const;
 
-function requestsResearchEdit(text: string) {
+export function requestsResearchEdit(text: string) {
   return (
     edit.test(text) &&
     noteTopic.test(text) &&

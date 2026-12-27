@@ -14,6 +14,59 @@ import {
 } from "./chat-intent.js";
 import { createChatTools } from "./chat-tools.js";
 
+test("model tools hide private questions in mandate lists and historical filing copies", async (t) => {
+  const database = createDatabase({
+    connectionString: "postgresql://127.0.0.1:1/unused",
+  });
+  t.after(() => database.close());
+  const issuer = { source: "smic", issuerId: "688981" };
+  const secret = "每周跟踪中芯国际，按我的投资原则，单只持仓不超过17%";
+  const habit = "中芯国际 G17 的操作习惯";
+  const ordinary = "每周跟踪中芯国际毛利率";
+  const filing = {
+    decisions: [],
+    evidence: { summary: "公开数据" },
+    mandate: issuer,
+    questionAtReview: habit,
+  };
+  const id = randomUUID();
+  const mandate = {
+    ...issuer,
+    createdAt: new Date(),
+    decisions: [],
+    status: "active",
+  };
+  t.mock.method(database.db.query.mandates, "findMany", async () => [
+    { ...mandate, id, question: secret, findings: [filing] },
+    { ...mandate, id: randomUUID(), question: ordinary, findings: [] },
+  ]);
+  t.mock.method(database.db.query.mandateFindings, "findMany", async () => [
+    filing,
+  ]);
+  const tools = createChatTools(
+    database.db,
+    () => assert.fail("unexpected lookup"),
+    false,
+    new AbortController().signal,
+    { userText: "列出我的委托" },
+    { mandateId: id, accession: "smic-2026q3-0123456789abcdef" }
+  );
+  const results = await Promise.all([
+    tools.read_mandates.execute?.({ offset: 0 }, {}),
+    tools.read_decisions.execute?.({ issuer: "中芯国际" }, {}),
+    tools.read_review_queue.execute?.({ offset: 0 }, {}),
+    tools.read_displayed_filing?.execute?.({}, {}),
+  ]);
+  for (const [index, result] of results.entries()) {
+    const body = JSON.stringify(result);
+    assert.ok(body.includes("请在本机查看"), body);
+    assert.ok(!body.includes("17%"));
+    assert.ok(!body.includes("G17"));
+    assert.ok(body.includes(index < 2 ? ordinary : "公开数据"));
+  }
+  assert.equal(filing.questionAtReview, habit);
+});
+
 test("snapshot reads retain missing data and currencies without exporting an account ID or name", () => {
   const importedAt = "2026-11-30T10:00:00Z";
   const account = {
@@ -268,6 +321,8 @@ test("a model rewrite cannot change the issuer or reporting period of an explici
   await inspect(annual, "中芯国际", "最新单季经营现金流");
   await inspect("那台积电呢？", "TSM", "最近一期营业收入同比");
   await inspect("对比中芯国际与英伟达的毛利率", "NVDA", "英伟达最新一期毛利率");
+  await inspect("不要核对毛利率", "中芯国际", "最近一期毛利率");
+  await inspect("台积电不再关注库存，只看经营现金流", "TSM", "库存同比");
   const gap = await inspect("它的年度数据呢？", "中芯国际", "最新单季营收");
   assert.equal(
     z.object({ status: z.string() }).parse(gap).status,
@@ -278,6 +333,8 @@ test("a model rewrite cannot change the issuer or reporting period of an explici
     { issuer: "688981", question: annual },
     { issuer: "0001046179", question: "最近一期营业收入同比" },
     { issuer: "0001045810", question: "英伟达最新一期毛利率" },
+    { issuer: "688981", question: "不要核对毛利率" },
+    { issuer: "0001046179", question: "台积电不再关注库存，只看经营现金流" },
   ]);
 });
 

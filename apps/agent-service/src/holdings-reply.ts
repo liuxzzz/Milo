@@ -6,9 +6,16 @@ import type {
   LedgerAccountList,
 } from "@milo/contracts";
 import { createLedgerRepository } from "@milo/db";
-import { analyzePortfolio, Decimal } from "@milo/domain";
+import {
+  analyzePortfolio,
+  Decimal,
+  isPeriodicRequest,
+  isPersonalMemoryRequest,
+  isTradeHabitRequest,
+} from "@milo/domain";
 import { z } from "zod";
 import { chatHoldings } from "./chat-holdings.js";
+import { habitHint, memoryHint, periodicHint } from "./research-reply.js";
 
 type Conversation = Pick<
   ReturnType<typeof createDeepSeekChat>,
@@ -22,6 +29,13 @@ const selectionSchema = z.strictObject({
   instrument: z.string().trim().min(1).max(100).optional(),
 });
 type Selection = z.infer<typeof selectionSchema>;
+const filingReference = /(?<!\w)F\s*\d+(?!\w)/iu;
+const filingReview =
+  /财报|财务(?:报告|报表)|业绩(?:报告|快报|预告)|披露|公告|季报|年报|中报|(?:年度|半年度|季度|定期)报告/u;
+const mandateReview =
+  /委托|研究问题|待判断|(?:跟踪|追踪|复查)的?(?:问题|进度|状态|情况|结果|记录|频率|这家公司|该公司)|(?:投资|持仓|持有|买入)的?(?:理由|逻辑|判断|依据|假设|决策)|(?:当时|之前|当前|我的|本次|上次|个人)的?(?:判断|理由)/u;
+const filingEnglish =
+  /\b(?:filings?|disclosures?|mandates?|(?:earnings|financial|quarterly|annual)[\s-]+(?:reports?|statements?|results?|releases?)|investment[\s-]+(?:thes(?:is|es)|rationales?|reasons?)|10-[kq]|20-f|6-k)\b/iu;
 const needsTransactions =
   /流水|历史交易|交易记录|交易明细|交易列表|交割单|逐笔|每笔|买入|卖出|买卖|申购|赎回|成交|持仓成本|成本价|盈亏|收益率|赚了|亏了|分红金额|已实现收益|profit|loss|cost basis|trade history/iu;
 const tradeTimeline =
@@ -137,9 +151,28 @@ function needsHistory(question: string, compact: string) {
 }
 
 function localReviewHint(content: string): string | undefined {
+  if (isPeriodicRequest(content)) {
+    return periodicHint;
+  }
+  if (isPersonalMemoryRequest(content)) {
+    return memoryHint;
+  }
+  if (isTradeHabitRequest(content)) {
+    return habitHint;
+  }
   // Full-width references and digits also occur in Chinese input methods.
   const question = content.normalize("NFKC");
   const compact = question.replaceAll(/\s+/gu, "");
+  // Filing references belong to the allocation view, even when the question
+  // also mentions trades or changes in position size.
+  if (
+    filingReference.test(question) ||
+    filingReview.test(compact) ||
+    mandateReview.test(compact) ||
+    filingEnglish.test(question)
+  ) {
+    return "请点「本机复盘」→「查看持仓分布」，再问「持仓财报」。Milo 会在本机查找已收录的披露和跟踪记录。";
+  }
   if (asksAboutPositionChange(question, compact)) {
     return "请点「本机复盘」选择月份，再问「仓位变化图」。核对仓位变化需要区间内的交易流水和期初、期末的持仓快照。";
   }
