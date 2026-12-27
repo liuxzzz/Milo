@@ -5,6 +5,7 @@ import type {
 } from "@milo/contracts";
 import { timelinePageSize } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
+import { reviewThsCalendar } from "./ths-calendar-review.js";
 import { reviewThsComparison } from "./ths-comparison-review.js";
 import {
   type ClosingTarget,
@@ -299,6 +300,10 @@ export async function reviewThsHistory(
     return ordinary();
   }
   const turn = { data, prior, readRange, signal, today };
+  const calendar = await reviewThsCalendar({ ...turn, positionSnapshots }, q);
+  if (calendar) {
+    return calendar;
+  }
   const trend = await reviewThsTrend({ ...turn, positionSnapshots }, q);
   if (trend) {
     return trend;
