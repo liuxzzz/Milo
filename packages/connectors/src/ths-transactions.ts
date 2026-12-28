@@ -11,7 +11,7 @@ import {
 import type { CallHistory } from "./ths-history.js";
 
 type Transactions = ThsHistoryAccount["transactions"];
-const pageSize = 100;
+export const stockPageSize = 100;
 const maxRecords = 10_000;
 
 function transaction(
@@ -70,7 +70,11 @@ function pageNumber(value: unknown) {
     : invalid();
 }
 
-function stockPage(response: Record<string, unknown>, page: number) {
+function stockPage(
+  response: Record<string, unknown>,
+  page: number,
+  pageSize: number
+) {
   const { list } = response;
   if (!Array.isArray(list)) {
     return invalid();
@@ -92,7 +96,7 @@ function stockPage(response: Record<string, unknown>, page: number) {
     current !== page ||
     count !== pageSize ||
     pages < page ||
-    pages > maxRecords / pageSize ||
+    pages > (pageSize === stockPageSize ? maxRecords / stockPageSize : 2) ||
     list.length > pageSize ||
     (page < pages && list.length !== pageSize) ||
     (page > 1 && !list.length)
@@ -106,8 +110,12 @@ export async function readTransactions(
   source: LedgerSource,
   month: string,
   through: string,
-  call: CallHistory
+  call: CallHistory,
+  pageSize = stockPageSize
 ): Promise<Transactions> {
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > stockPageSize) {
+    return invalid("pagination");
+  }
   const { group, id } = source.account;
   const read = (row: unknown) => transaction(row, source, month, through);
   if (group === "fund_id" || group === "cust_id") {
@@ -149,7 +157,7 @@ export async function readTransactions(
     });
     const response = source.stockPage(raw);
     checkRange(response, range);
-    const { pages: total, rows } = stockPage(response, page);
+    const { pages: total, rows } = stockPage(response, page, pageSize);
     if (page > 1 && total !== pages) {
       return invalid("pagination");
     }

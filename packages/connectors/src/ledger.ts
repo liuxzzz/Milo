@@ -10,6 +10,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { readLedgerSnapshot } from "./ledger-data.js";
 import { invalid, LedgerSourceError } from "./ledger-source.js";
+import { readTransactionCoverage } from "./ths-coverage.js";
 import { readThsMonth } from "./ths-history.js";
 
 export { monthEnd } from "./ths-history.js";
@@ -182,5 +183,17 @@ export function fetchThsMonth(
 ) {
   return withLedger(accessToken, request, (session) =>
     readThsMonth(month, now, invoke(session))
+  );
+}
+
+export function fetchTransactionCoverage(
+  accessToken: string,
+  month: string,
+  now: Date,
+  replay: boolean,
+  request = fetch
+) {
+  return withLedger(accessToken, request, (session) =>
+    readTransactionCoverage(month, now, invoke(session), replay)
   );
 }

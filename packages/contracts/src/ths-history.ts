@@ -49,6 +49,7 @@ const transaction = z.strictObject({
   cost: number,
   note: z.string().max(4096).nullable(),
 });
+export const thsTransactionsSchema = z.array(transaction).max(10_000);
 const cleared = z.strictObject({
   ...security,
   openDate: z.iso.date(),
@@ -109,7 +110,7 @@ const account = z.strictObject({
   sourceAsOf: text.nullable(),
   currency: text.nullable(),
   kind: z.enum(["stock", "fund"]),
-  transactions: z.array(transaction).max(10_000),
+  transactions: thsTransactionsSchema,
   cleared: z.array(cleared).max(10_000).nullable(),
   profit: number,
   profitUnavailable: z.literal("outside-period").optional(),
