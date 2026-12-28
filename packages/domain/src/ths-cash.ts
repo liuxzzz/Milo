@@ -2,6 +2,7 @@ import type { ThsHistoryAccount } from "@milo/contracts";
 import type { Decimal } from "decimal.js";
 import { z } from "zod";
 import { Money, money, same } from "./ths-attribution.js";
+import { thsReportCurrencyIssue } from "./ths-currency.js";
 import { thsCurrencyCode } from "./ths-cycle.js";
 import { monthProfitIssue, periodProfitIssues } from "./ths-profit-check.js";
 
@@ -127,8 +128,8 @@ function check(
       return "所选月份的账户或账户类型不一致。";
     }
     const code = thsCurrencyCode(book.currency);
-    if ((!code && book.currency?.trim()) || code !== currency) {
-      return "账户币种无法识别、部分缺失或不一致，无法合计。";
+    if (!code && book.currency?.trim()) {
+      return "账户币种无法识别，无法合计。";
     }
     if (book.profitUnavailable) {
       return "净值日期超出所属月份，无法核实资产变动。";
@@ -136,6 +137,10 @@ function check(
     if (!validDates(book, monthKey(serial(start) + index), through)) {
       return "月报日期无效、超出所属月份或存在重复的逐日记录。";
     }
+  }
+  const issue = thsReportCurrencyIssue(books);
+  if (issue) {
+    return `${issue}，无法合计。请分月查询。`;
   }
   return { currency };
 }

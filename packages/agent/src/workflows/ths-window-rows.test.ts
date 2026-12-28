@@ -380,3 +380,20 @@ test("report missing accounts and currency changes without exposing names, IDs o
     assert.doesNotMatch(String(problem), hidden);
   }
 });
+
+test("a conflict in statement labels warns without suppressing raw rows or supplying directory currency", () => {
+  const previous = month(first, {
+    ...book(a, [trade(first)]),
+    currency: null,
+    statementCurrency: "USD",
+  });
+  const current = month(last, {
+    ...book(a, [trade(last)]),
+    currency: null,
+    statementCurrency: "CNY",
+  });
+  const result = rows(current, [{ ...span, months: [previous, current] }]);
+  assert.equal(result.trades.length, 2);
+  assert.ok(result.warnings.join("").includes("不可合并"));
+  assert.ok(result.warnings.join("").includes("币种未知"));
+});

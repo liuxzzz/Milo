@@ -1,5 +1,9 @@
 import type { StoredThsMonth, ThsHistoryAccount } from "@milo/contracts";
-import { thsTradeSide } from "@milo/domain";
+import {
+  thsCurrencyCode,
+  thsReportCurrencyIssue,
+  thsTradeSide,
+} from "@milo/domain";
 import { z } from "zod";
 import { itemMatches } from "./ths-contribution.js";
 import { type Closing, endDay, rangeMonths } from "./ths-cycle-evidence.js";
@@ -59,7 +63,6 @@ interface State {
 }
 
 const date = z.iso.date();
-const units = new Set(Intl.supportedValuesOf("currency"));
 const transfer =
   /银证|银行.*转|转银行|转账|划转|转入|转出|入金|出金|存入|取出|存款|取款|结息|资金调拨/u;
 const fundFill =
@@ -304,22 +307,6 @@ function requestedMonths(windows: WindowSource[], warnings: Set<string>) {
   return sources;
 }
 
-function recordCurrency(
-  book: ThsHistoryAccount,
-  seen: Set<string>,
-  warnings: Set<string>
-) {
-  const currency = book.currency?.trim().toUpperCase();
-  if (!(currency && units.has(currency))) {
-    warnings.add("部分账户币种未知，金额按原记录列示。");
-    return;
-  }
-  seen.add(currency);
-  if (seen.size > 1) {
-    warnings.add("同一账户的月报币种不一致，金额不可合并。");
-  }
-}
-
 function bySource(
   a: WindowTrade | WindowClosing,
   b: WindowTrade | WindowClosing
@@ -387,7 +374,7 @@ export function windowRows(
   }
   for (const [id, index] of accounts) {
     const kind = directory.accounts[index - 1]?.kind;
-    const currencies = new Set<string>();
+    const books: ThsHistoryAccount[] = [];
     for (const { month, window, ordinals } of sources) {
       const sourceAccount = ordinals.get(id);
       const book = sourceAccount
@@ -397,7 +384,7 @@ export function windowRows(
         state.warnings.add(missingAccount);
         continue;
       }
-      recordCurrency(book, currencies, state.warnings);
+      books.push(book);
       collect(
         state,
         {
@@ -409,6 +396,13 @@ export function windowRows(
         },
         window
       );
+    }
+    if (books.some((book) => !thsCurrencyCode(book.currency))) {
+      state.warnings.add("部分账户币种未知，金额按原记录列示。");
+    }
+    const issue = thsReportCurrencyIssue(books);
+    if (issue) {
+      state.warnings.add(`${issue}，金额不可合并。`);
     }
   }
   const { trades, closings, warnings, identities, names, kinds } = state;

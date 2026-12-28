@@ -347,3 +347,25 @@ test("compare unrounded daily sums at cents and preserve sub-cent disagreement",
     assert.equal(incomplete.report?.total?.toString(), "2.004");
   }
 });
+
+test("statement evidence can rule out combining unknown units without assigning a currency", () => {
+  const a = { ...book([first], null), statementCurrency: "USD" };
+  const b = book([last], null);
+  for (const other of [
+    b,
+    { ...b, statementCurrency: "CNY" },
+    { ...b, statementCurrency: "private" },
+    { ...b, currency: "USD" },
+  ]) {
+    const result = period(a, other);
+    assert.equal(result.report, null);
+    assert.ok(result.note.includes("币种"));
+  }
+  const same = period(a, { ...b, statementCurrency: " usd " });
+  assert.ok(same.report?.reconciled);
+  assert.ok(same.note.includes("币种未知"));
+  assert.equal(
+    period({ ...a, currency: "CNY" }, { ...b, currency: "CNY" }).report,
+    null
+  );
+});

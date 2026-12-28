@@ -289,3 +289,26 @@ test("round only for presentation and never include out-of-range rows in the com
   assert.equal(result.lines[0]?.name, "同名");
   assert.ok(!result.lines.some((row) => row.symbol === "outside"));
 });
+
+test("individually reconciled windows cannot establish a change across conflicting statement currencies", () => {
+  const prior = {
+    ...book(first, "-10", [stock("-10")]),
+    currency: null,
+    statementCurrency: "USD",
+  };
+  const later = {
+    ...book(last, "-5", [stock("-5")]),
+    currency: null,
+    statementCurrency: "CNY",
+  };
+  const result = compare(
+    { start: first, end: first, books: [prior] },
+    { start: last, end: last, books: [later] }
+  );
+  assert.ok(
+    result.earlier.report?.reconciled && result.later.report?.reconciled
+  );
+  assert.equal(result.delta, null);
+  assert.deepEqual(result.lines, []);
+  assert.ok(result.note.includes("币种"));
+});

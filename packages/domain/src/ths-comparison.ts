@@ -1,5 +1,6 @@
 import type { ThsHistoryAccount } from "@milo/contracts";
 import type { Decimal } from "decimal.js";
+import { directoryUnit, thsReportCurrencyIssue } from "./ths-currency.js";
 import { attributeThsPeriod } from "./ths-period.js";
 
 export interface Window {
@@ -38,14 +39,8 @@ interface Comparison {
   note: string;
 }
 
-const unknown = /^(?:-+|未知|币种未知|null|N\/A|unknown)$/iu;
 const currencyCodes = new Set(Intl.supportedValuesOf("currency"));
 const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
-
-function denomination(book: ThsHistoryAccount) {
-  const code = book.currency?.trim().toUpperCase();
-  return code && !unknown.test(code) ? code : null;
-}
 
 export function comparableWindows(windows: Window[]) {
   const first = windows[0]?.books[0];
@@ -62,12 +57,13 @@ export function comparableWindows(windows: Window[]) {
   ) {
     return `${range}的账户或账户类型不一致，无法比较。`;
   }
-  const currency = denomination(first);
-  if (books.some((book) => denomination(book) !== currency)) {
-    return `${range}的币种不一致或部分缺失，无法比较。`;
-  }
+  const currency = directoryUnit(first);
   if (currency && !currencyCodes.has(currency)) {
     return "账本币种无法识别，无法比较。";
+  }
+  const issue = thsReportCurrencyIssue(books);
+  if (issue) {
+    return `${issue}，无法比较。请分月查询。`;
   }
   return { currency };
 }

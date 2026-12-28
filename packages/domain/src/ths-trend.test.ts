@@ -274,3 +274,24 @@ test("accept 3 to 12 disjoint inclusive periods in chronological order only", ()
     assert.ok(rejected.note);
   }
 });
+
+test("an intervening statement in another currency prevents an improving trend", () => {
+  const windows = [first, middle, last].map((date, index) => {
+    const profit = String(index + 1);
+    const row = book(date, profit, stock("A", profit));
+    return {
+      start: date,
+      end: date,
+      books: [
+        {
+          ...row,
+          currency: null,
+          statementCurrency: index === 1 ? "USD" : "CNY",
+        },
+      ],
+    };
+  });
+  const result = trend(...windows);
+  assert.deepEqual(result.lines, []);
+  assert.ok(result.note.includes("币种"));
+});

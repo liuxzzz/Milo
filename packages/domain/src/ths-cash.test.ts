@@ -392,3 +392,29 @@ test("one missing or conflicting monthly profit blocks the entire ranking, even 
   );
   assert.deepEqual(pair.extremes, { blocked: ["2025-12", "2026-01"] });
 });
+
+test("conflicting statement units block both monthly cash and partial daily totals", () => {
+  const a = {
+    ...book,
+    currency: null,
+    statementCurrency: "USD",
+    daily: [day(end, "20", "1120")],
+  };
+  const b = {
+    ...january,
+    currency: null,
+    statementCurrency: "CNY",
+    daily: [day(last, "-20", "1020")],
+  };
+  for (const from of [start, end]) {
+    const result = analyze([a, b], from, last);
+    assert.equal(result.kind, "unavailable");
+    assert.equal(result.profit, null);
+    assert.equal(result.dayProfit, null);
+    assert.equal(result.change, null);
+    assert.ok(result.notes.join("").includes("币种"));
+    const same = analyze([a, { ...b, statementCurrency: "usd" }], from, last);
+    assert.equal(same.currency, null);
+    assert.equal(same.kind, from === start ? "monthly" : "daily");
+  }
+});

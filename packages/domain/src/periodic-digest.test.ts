@@ -372,3 +372,30 @@ test("invalid coverage, source versions and duplicate identities fail with no di
     { message: "无法核实当前投资原则的版本。" }
   );
 });
+
+test("a mixed-currency week withholds profit and contributors only for the affected account", () => {
+  const { accounts, habits } = read({
+    ...input,
+    months: [
+      month(start, firstFund, {
+        ...firstStock,
+        currency: null,
+        statementCurrency: "USD",
+      }),
+      month(
+        next.through,
+        { ...nextStock, currency: null, statementCurrency: "CNY" },
+        nextFund
+      ),
+    ],
+  });
+  const [stock, fund] = accounts;
+  assert.ok(stock && fund);
+  assert.equal(stock.profit, null);
+  assert.equal(stock.gain, null);
+  assert.equal(stock.loss, null);
+  assert.equal(stock.reconciled, false);
+  assert.ok(stock.note.includes("币种"));
+  assert.equal(fund.profit, "-1.00");
+  assert.deepEqual(habits, read(input).habits);
+});

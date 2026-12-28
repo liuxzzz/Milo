@@ -300,3 +300,16 @@ test("reject a different account, type or denomination across any month, includi
   assert.deepEqual(unknown.points, normalized.points);
   assert.ok(unknown.note.includes("币种未知"));
 });
+
+test("a shared NAV reference cannot bridge different statement currencies", () => {
+  const a = { ...book([nov, "100"]), currency: null, statementCurrency: "USD" };
+  const b = {
+    ...linked(nov, "100", [dec, "85"]),
+    currency: null,
+    statementCurrency: "CNY",
+  };
+  assert.ok(refused([a, b], nov, dec).includes("币种"));
+  const same = curve([a, { ...b, statementCurrency: "usd" }], nov, dec);
+  assert.equal(same.maxDrawdownPct, "15");
+  assert.ok(same.note.includes("币种未知"));
+});

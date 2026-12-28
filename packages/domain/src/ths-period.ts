@@ -8,6 +8,7 @@ import {
   money,
   same,
 } from "./ths-attribution.js";
+import { directoryUnit, thsReportCurrencyIssue } from "./ths-currency.js";
 import { periodProfitIssues } from "./ths-profit-check.js";
 
 type Report = NonNullable<ReturnType<typeof attributeThsAccount>>;
@@ -23,7 +24,6 @@ interface Period {
 }
 
 const day = z.iso.date();
-const unknownUnit = /^(?:-+|未知|币种未知|null|N\/A|unknown)$/iu;
 const legacy = "旧版月报缺少逐日品种明细，请重新同步所选月份。";
 const noRows = "所选区间没有可用的盈亏日历记录，不按零计算。";
 const wrongMonth = "账本日期重复或超出所属月份，请重新同步后核对。";
@@ -33,11 +33,6 @@ const dateLimit = 3;
 
 function month(date: string) {
   return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
-}
-
-function unit(account: ThsHistoryAccount) {
-  const raw = account.currency?.trim();
-  return raw && !unknownUnit.test(raw) ? raw.toUpperCase() : null;
 }
 
 function checkBooks(
@@ -63,8 +58,9 @@ function checkBooks(
   ) {
     return "所选月份的账户或账户类型不一致，无法合并。";
   }
-  if (new Set(books.map(unit)).size > 1) {
-    return "所选月份的币种存在冲突或部分缺失，无法合并。";
+  const issue = thsReportCurrencyIssue(books);
+  if (issue) {
+    return `${issue}，无法合并。请分月查询。`;
   }
   if (books.some((b) => b.profitUnavailable)) {
     return "净值日期超出所属月份，无法核实整个区间的盈亏。";
@@ -234,7 +230,7 @@ export function attributeThsPeriod(
   const calendar = new Map<string, Day>();
   const daily = new Map<string, ThsHistoryAccount["daily"][number]>();
   const notes = new Set<string>();
-  if (!books.some(unit)) {
+  if (!books.some(directoryUnit)) {
     notes.add("币种未知，仅按同一账户的账本原值汇总。");
   }
   let emptyMonth = false;
