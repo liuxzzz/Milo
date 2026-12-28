@@ -24,7 +24,11 @@ export function ledgerImportMessage(
   target: Target,
   reason: LedgerImportReason
 ) {
-  return `本次未更新${target}。${guidance[reason]}`;
+  const hint =
+    target === "持仓" && reason === "period_mismatch"
+      ? "同花顺的账户和持仓记录日期不同，或一份在收盘前更新，另一份在收盘后更新。请等账本更新完成后再同步。"
+      : guidance[reason];
+  return `本次未更新${target}。${hint}`;
 }
 
 // A gateway error alone cannot tell us whether the server finished the write.

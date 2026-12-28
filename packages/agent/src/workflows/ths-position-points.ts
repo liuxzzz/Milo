@@ -3,6 +3,7 @@ import {
   type LedgerAccountList,
   type LedgerHolding,
   ledgerAccountSchema,
+  parseLedgerTime,
   type ThsHistoryAccount,
 } from "@milo/contracts";
 import { Decimal } from "@milo/domain";
@@ -38,36 +39,16 @@ interface Points {
 
 const date = z.iso.date();
 const instant = z.iso.datetime({ offset: true });
-const compact = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u;
-const slash = /^(?<year>\d{4})\/(?<month>\d{2})\/(?<day>\d{2})/u;
-const compactZone = /(?<hour>[+-]\d{2})(?<minute>\d{2})$/u;
-const zone = /(?:Z|[+-]\d{2}:\d{2})$/u;
 const dayMs = 86_400_000;
 
-// The directory can supply a date or a local clock time. importedAt only
-// bounds what could have been observed, never supplies a missing source day.
+// An import bounds what could have been observed. It never supplies a source day.
 function sourceTime(raw: string | null, importedAt: string) {
-  if (!raw || raw.length > 40) {
-    return;
-  }
-  const template = "$<year>-$<month>-$<day>";
-  const stamp = raw
-    .replace(compact, template)
-    .replace(slash, template)
-    .replace(compactZone, "$<hour>:$<minute>");
-  const dateOnly = date.safeParse(stamp).success;
-  const local = dateOnly ? `${stamp}T00:00:00` : stamp.replace(" ", "T");
-  const iso = zone.test(local) ? local : `${local}+08:00`;
-  if (!instant.safeParse(iso).success) {
-    return;
-  }
-  const time = Date.parse(iso);
+  const stamp = parseLedgerTime(raw);
   const imported = Date.parse(importedAt);
-  if (!(time <= imported)) {
+  if (!(stamp && stamp.time <= imported)) {
     return;
   }
-  const day = new Date(time + 8 * 3_600_000).toISOString().slice(0, 10);
-  const close = Date.parse(`${day}T15:00:00+08:00`);
+  const { day, time, dateOnly, close } = stamp;
   return { day, closed: (dateOnly ? imported : time) >= close };
 }
 

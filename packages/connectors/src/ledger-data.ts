@@ -2,6 +2,7 @@ import {
   type LedgerAccount,
   type LedgerHolding,
   ledgerAccountSchema,
+  parseLedgerTime,
 } from "@milo/contracts";
 import {
   type Account,
@@ -104,11 +105,44 @@ function fundHolding(row: Record<string, unknown>): LedgerHolding {
   };
 }
 
+function stockAsOf(
+  directoryTime: string | null,
+  info: Record<string, unknown>
+) {
+  if (!directoryTime) {
+    return optionalText(info.lastSyncTime ?? info.transDate);
+  }
+  const positionTime = optionalText(info.lastSyncTime);
+  if (!positionTime) {
+    return directoryTime;
+  }
+  const book = parseLedgerTime(directoryTime);
+  const position = parseLedgerTime(positionTime);
+  if (!(book && position)) {
+    // Neither side can vouch for an unreadable timestamp on the other.
+    return null;
+  }
+  if (book.day !== position.day) {
+    return invalid("period_mismatch");
+  }
+  if (book.dateOnly || position.dateOnly) {
+    return position.dateOnly ? directoryTime : positionTime;
+  }
+  const bookClosed = book.time >= book.close;
+  const positionClosed = position.time >= position.close;
+  if (bookClosed !== positionClosed) {
+    return invalid("period_mismatch");
+  }
+  // Both timestamps must precede the import for a verified closing balance.
+  return book.time >= position.time ? directoryTime : positionTime;
+}
+
 async function readAccount(book: Account, call: CallLedger) {
   const { group, id, externalId, name } = book;
   const source = ledgerSource(book);
   let holdings: LedgerHolding[];
   let info: Record<string, unknown>;
+  let sourceAsOf: string | null;
   let totalAsset: string | null = null;
   if (group === "fund_id" || group === "cust_id") {
     const data = source.row(
@@ -122,6 +156,8 @@ async function readAccount(book: Account, call: CallLedger) {
       fundHolding(source.holding(raw))
     );
     info = source.row(data.account ?? {});
+    sourceAsOf =
+      book.sourceAsOf ?? optionalText(info.lastSyncTime ?? info.transDate);
   } else {
     info = source.row(
       await call("queryStockPosition", {
@@ -134,6 +170,7 @@ async function readAccount(book: Account, call: CallLedger) {
     if (!Array.isArray(info.holdings)) {
       return invalid();
     }
+    sourceAsOf = stockAsOf(book.sourceAsOf, info);
     totalAsset = amount(info.totalAsset);
     if (
       totalAsset !== null &&
@@ -154,8 +191,7 @@ async function readAccount(book: Account, call: CallLedger) {
         holding.quantity === null || !zeroAmount.test(holding.quantity)
     ),
     currency: accountCurrency(info, book.currency),
-    sourceAsOf:
-      book.sourceAsOf ?? optionalText(info.lastSyncTime ?? info.transDate),
+    sourceAsOf,
   };
 }
 

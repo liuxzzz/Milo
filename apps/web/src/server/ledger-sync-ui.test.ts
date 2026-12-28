@@ -120,6 +120,23 @@ async function submit(
   return result;
 }
 
+test("a holdings clock conflict explains the closing boundary without changing monthly date guidance", async () => {
+  const [holdings, monthly] = await Promise.all([
+    submit("持仓", response(502, failure, "period_mismatch")),
+    submit("月报", response(502, failure, "period_mismatch")),
+  ]);
+  assert.ok(holdings.kind === "rejected");
+  for (const phrase of ["本次未更新持仓", "日期", "收盘前", "收盘后"]) {
+    assert.ok(holdings.message.includes(phrase), holdings.message);
+  }
+  assert.ok(!holdings.message.includes("复盘月份"));
+  assert.deepEqual(monthly, {
+    kind: "rejected",
+    message:
+      "本次未更新月报。同花顺返回的日期与查询范围不符。请核对复盘月份和账本日期。",
+  });
+});
+
 test("a confirmed rejection, an expired grant and a version conflict require different actions", async () => {
   const [rejected, expired, conflict] = await Promise.all([
     submit("持仓", response(502, failure, "account_mismatch")),

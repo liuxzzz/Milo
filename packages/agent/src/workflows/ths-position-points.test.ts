@@ -170,6 +170,7 @@ test("Shanghai close rejects intraday clocks, early imports and impossible sourc
   for (const sourceAsOf of [
     end,
     "20261218",
+    `${end} 15:00`,
     `${end} 15:00:00`,
     `${end}T07:00:00Z`,
     `${end}T15:01:00+08:00`,
@@ -179,6 +180,7 @@ test("Shanghai close rejects intraday clocks, early imports and impossible sourc
   }
   for (const sourceAsOf of [
     `${end} 14:59:59`,
+    `${end}T06:59Z`,
     `${end}T06:59:59Z`,
     "2026-12-17T17:00:00Z",
   ]) {

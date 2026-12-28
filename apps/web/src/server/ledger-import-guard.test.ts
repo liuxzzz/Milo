@@ -222,6 +222,22 @@ for (const [reason, patch] of [
     ));
 }
 
+test("a closing directory time cannot turn intraday holdings into a closing snapshot", (t) =>
+  rejected(
+    t,
+    "import",
+    [
+      {
+        fund_key: [
+          { ...books.fund_key[0], lastSyncTime: "2026-01-30 15:30:00" },
+        ],
+      },
+      { fundKey, lastSyncTime: "2026-01-30 14:30:00", holdings: [holding] },
+    ],
+    [directory, { name: "queryStockPosition", arguments: account }],
+    "period_mismatch"
+  ));
+
 test("a zero-share fund with market value aborts the entire stock and fund import", (t) =>
   rejected(
     t,
