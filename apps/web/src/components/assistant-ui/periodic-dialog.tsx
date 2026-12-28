@@ -286,6 +286,7 @@ function InboxList({
   return (
     <>
       <section aria-label="复盘计划" className="divide-y rounded-lg border p-1">
+        <PlanSummary cadence="daily" onEdit={edit} plans={plans} />
         <PlanSummary cadence="weekly" onEdit={edit} plans={plans} />
         <PlanSummary cadence="monthly" onEdit={edit} plans={plans} />
       </section>

@@ -126,7 +126,10 @@ export const periodicPlans = miloSchema.table(
   },
   (row) => [
     primaryKey({ columns: [row.ownerId, row.cadence] }),
-    check("periodic_cadence", sql`${row.cadence} in ('weekly', 'monthly')`),
+    check(
+      "periodic_cadence",
+      sql`${row.cadence} in ('daily', 'weekly', 'monthly')`
+    ),
     check("periodic_due", sql`${row.enabled} = (${row.nextDueAt} is not null)`),
     check(
       "periodic_alert_mode",

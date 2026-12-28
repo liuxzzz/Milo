@@ -372,7 +372,7 @@ function ReviewLinks({
           <Bell aria-hidden className="text-success" />
           定期复盘
           <span className="text-muted-foreground w-full text-xs font-normal">
-            周报与月报提醒
+            日报、周报、月报
           </span>
         </Button>
       </div>

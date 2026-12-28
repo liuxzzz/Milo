@@ -6,10 +6,10 @@ import {
 import { sameFiling } from "./chat-filing";
 
 const maxQuestionLength = 4000;
-// Inbox actions explicitly request all accounts and an exact interval.
+// Inbox actions explicitly request all accounts and an exact day or interval.
 // Never reuse a narrower security filter or a superseded month revision.
 const freshPeriod =
-  /^全部账户，\d{4}-\d{2}-\d{2}到\d{4}-\d{2}-\d{2}的(?:交易频率|原则偏差|收益归因)$/u;
+  /^全部账户，\d{4}-\d{2}-\d{2}(?:到\d{4}-\d{2}-\d{2})?的(?:交易频率|原则偏差|收益归因)$/u;
 function priorReview(last: ChatTurn, turns: ChatTurn[]) {
   if (last.historyMonth && freshPeriod.test(last.question)) {
     return;

@@ -15,7 +15,7 @@ import {
   planDraft,
   planDue,
   planLabels,
-  times,
+  schedules,
 } from "./periodic-ui";
 
 export function PlanSummary({
@@ -99,9 +99,8 @@ export function PlanEditor({
       <div>
         <h3 className="font-medium">{planLabels[cadence]}</h3>
         <p className="text-muted-foreground mt-1 text-[13px] leading-5">
-          北京时间{times[cadence]}，复盘
-          {cadence === "weekly" ? "上周一到上周日" : "上个自然月"}
-          。首次开启或恢复时先查最近已到期的一期，主机重启后补查停机期间到期的报告。
+          北京时间{schedules[cadence]}
+          首次开启或恢复时先查最近已到期的一期，主机重启后补查停机期间到期的报告。
         </p>
       </div>
       <fieldset>

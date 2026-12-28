@@ -32,9 +32,19 @@ const weekly = {
   alertMode: "deviations",
   expectedRevision: null,
 } as const;
+const daily = { ...weekly, cadence: "daily" } as const;
 const never = () => assert.fail("Unexpected periodic calculation");
 type Builder = Parameters<ReturnType<typeof periodicRepository>["tick"]>[3];
 
+function previousDay(when: string) {
+  const due = Date.parse(when);
+  const date = new Date(due - 86_400_000).toISOString().slice(0, 10);
+  return {
+    start: date,
+    end: date,
+    nextDueAt: new Date(due + 86_400_000).toISOString(),
+  };
+}
 function week(when: string) {
   const day = (days: number) =>
     new Date(Date.parse(when) + days * 86_400_000).toISOString();
@@ -152,6 +162,7 @@ test("cadences are opt-in and independent; competing saves and workers serialize
     before: null,
     unread: 0,
   });
+  assert.equal(await repo.tick("daily", now, never, never), false);
   assert.equal(await repo.tick("weekly", now, never, never), false);
   const settings = await Promise.all([
     repo.save(weekly, firstDue),
@@ -169,6 +180,7 @@ test("cadences are opt-in and independent; competing saves and workers serialize
     "2027-01-01T01:00:00.000Z"
   );
   assert.ok(monthly);
+  assert.ok(await repo.save(daily, firstDue));
   await sync("2026-12-31");
   await sync("2027-01-03");
   await db.transaction(async (tx) => {
@@ -179,14 +191,17 @@ test("cadences are opt-in and independent; competing saves and workers serialize
       .for("update");
     assert.equal(await repo.tick("weekly", now, never, never), false);
     assert.equal(await repo.tick("monthly", now, previousMonth, digest), true);
+    assert.equal(await repo.tick("daily", now, previousDay, digest), true);
   });
   const results = await Promise.all(
     Array.from({ length: 6 }, () => repo.tick("weekly", now, week, digest))
   );
   assert.equal(results.filter(Boolean).length, 1);
   const inbox = periodicInboxSchema.parse(await repo.inbox());
-  assert.equal(inbox.items.length, 2);
+  assert.equal(inbox.plans.length, 3);
+  assert.equal(inbox.items.length, 3);
   assert.equal(inbox.unread, 1);
+  assert.equal(inbox.items.find((e) => e.cadence === "daily")?.alert, false);
   assert.equal(inbox.items.find((e) => e.cadence === "weekly")?.alert, false);
   assert.equal(inbox.items.find((e) => e.cadence === "monthly")?.alert, true);
   const changed = await repo.save(
@@ -212,8 +227,106 @@ test("cadences are opt-in and independent; competing saves and workers serialize
         .from(periodicPlans)
         .where(eq(periodicPlans.ownerId, ownerId))
     ).length,
-    2
+    3
   );
+});
+
+test("daily catch-up keeps one notice per date and repairs covered days in order across a year boundary", {
+  skip,
+}, async (t) => {
+  const { db, ownerId, repo, sync } = await fixture(t);
+  const first = "2027-01-01T01:00:00.000Z";
+  const now = new Date(firstDue);
+  assert.ok(await repo.save(daily, first));
+  assert.equal(
+    await repo.tick("daily", new Date(Date.parse(first) - 1), never, never),
+    false
+  );
+  const days = ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"];
+  for (const day of days) {
+    const window = (when: string) => {
+      const range = previousDay(when);
+      assert.equal(range.start, day);
+      return range;
+    };
+    // biome-ignore lint/performance/noAwaitInLoops: each tick must use the cursor committed by the previous tick.
+    assert.equal(await repo.tick("daily", now, window, never), true);
+  }
+  assert.equal(await repo.tick("daily", now, never, never), false);
+  const notices = periodicInboxSchema.parse(await repo.inbox());
+  assert.equal(notices.plans[0]?.nextDueAt, "2027-01-05T01:00:00.000Z");
+  assert.equal(notices.unread, days.length);
+  assert.equal(notices.items.length, days.length);
+  for (const item of notices.items) {
+    assert.equal(item.start, item.end);
+    assert.deepEqual(item.body, {
+      kind: "missing",
+      months: [item.start.slice(0, 7)],
+    });
+  }
+  const jan1 = notices.items.find((item) => item.start === "2027-01-01");
+  assert.ok(jan1);
+  await repo.read(ref(jan1), now);
+  await db.insert(investmentProfiles).values({
+    ownerId,
+    revision: randomUUID(),
+    profile: { criteria: "每日交易不超过1笔", horizon: "private-horizon" },
+  });
+  const delivered: string[] = [];
+  const build: Builder = (input) => {
+    delivered.push(input.start);
+    assert.equal(input.start, input.end);
+    assert.equal(input.months.length, 1);
+    assert.equal(input.months[0]?.month, input.start.slice(0, 7));
+    return {
+      ...digest(input),
+      habits: input.start === jan1.start ? deviations(input.start) : null,
+    };
+  };
+  const repair = () => repo.tick("daily", now, never, build);
+  const jan = await sync("2027-01-02");
+  assert.equal(await repair(), true);
+  assert.equal(await repair(), true);
+  assert.equal(await repair(), false);
+  assert.deepEqual(delivered, ["2027-01-01", "2027-01-02"]);
+  assert.equal(await repo.read(ref(jan1), now), null);
+  assert.equal(await repo.unread(), 3);
+  const dec = await sync("2026-12-31");
+  const latest = await sync("2027-01-03", jan.revision);
+  assert.equal(await repair(), true);
+  const workers = await Promise.all([repair(), repair(), repair()]);
+  assert.equal(workers.filter(Boolean).length, 1);
+  assert.deepEqual(delivered, [
+    "2027-01-01",
+    "2027-01-02",
+    "2026-12-31",
+    "2027-01-03",
+  ]);
+  const filled = periodicInboxSchema.parse(await repo.inbox());
+  assert.deepEqual(filled.plans, notices.plans);
+  assert.equal(filled.unread, 1);
+  assert.deepEqual(
+    filled.items.map((e) => e.id),
+    notices.items.map((e) => e.id)
+  );
+  const revisions = new Map([
+    ["2026-12-31", dec.revision],
+    ["2027-01-01", jan.revision],
+    ["2027-01-02", jan.revision],
+    ["2027-01-03", latest.revision],
+  ]);
+  for (const item of filled.items) {
+    const old = notices.items.find((e) => e.id === item.id);
+    assert.equal(item.start, old?.start);
+    assert.notEqual(item.revision, old?.revision);
+    assert.ok(item.body.kind === "ready");
+    assert.equal(
+      item.body.report.sources[0]?.revision,
+      revisions.get(item.start)
+    );
+    assert.equal(item.alert, item.id === jan1.id);
+  }
+  assert.equal(await repair(), false);
 });
 
 test("due windows take priority and repair skips older gaps until both books cover their dates", {

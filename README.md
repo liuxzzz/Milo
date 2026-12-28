@@ -25,7 +25,7 @@ The setup script creates a local `.env` from `.env.example` and generates a rand
 
 If you have neither a Tonghuashun snapshot nor a saved month, select **单独同步月报** and choose a month. If prompted, connect Tonghuashun on the host computer. When you return, reopen **单独同步月报**, check the month and select **同步并开始复盘**. This imports the monthly report without importing positions or replacing a CSV.
 
-For a first holdings import, select **连接同花顺** on the host and then **同步持仓** when you return. From a monthly report, open **持仓设置** to find these controls. If you have CSV holdings, only **替换并同步** authorizes replacing them. Authorization and imports require network access. You can save investment principles and set up weekly or monthly reviews before connecting a ledger. Use **设置 DeepSeek** later if you want to enable holdings chat. Your current review stays local.
+For a first holdings import, select **连接同花顺** on the host and then **同步持仓** when you return. From a monthly report, open **持仓设置** to find these controls. If you have CSV holdings, only **替换并同步** authorizes replacing them. Authorization and imports require network access. You can save investment principles and set up daily, weekly, or monthly reviews before connecting a ledger. Use **设置 DeepSeek** later if you want to enable holdings chat. Your current review stays local.
 
 **Holdings chat with DeepSeek**
 
@@ -66,7 +66,7 @@ Choose **查看资产变动** or ask **10月到11月净转入多少，实际赚�
 
 Save trading rules separately in **个人记忆**. Examples include **每日交易不超过3笔** and **每月交易不超过10笔**. These caps apply across all accounts and are skipped when you filter to one account. **同一证券同日不双向交易** checks for buys and sells of the same security in one account on the same day. A report compares past trades with the rules saved when it was generated. A deviation does not establish which rules applied at the time of the trade.
 
-Open **定期复盘** from the bell on the home screen or under **本机复盘**. Weekly and monthly reviews are off by default. Confirm each plan separately. At 09:00 Beijing time, Monday’s review covers the previous week and the review on the first of each month covers the previous calendar month.
+Open **定期复盘** from the bell on the home screen or under **本机复盘**. Daily, weekly, and monthly reviews are off by default. Confirm each plan separately. At 09:00 Beijing time, a daily review covers the previous calendar day, including weekends and holidays. Missing profit figures stay unknown. The weekly review runs on Monday for the previous week. The monthly review runs on the first day of the month for the previous calendar month.
 
 Choose **全部提醒** for every report or **仅原则偏差** for deviations only. Alerts appear only in Milo. Both settings flag missing ledger months. Open **待补同步** and select **打开月报同步** to sync them manually. Follow-ups from a report use the same dates and the latest local records and principles.
 

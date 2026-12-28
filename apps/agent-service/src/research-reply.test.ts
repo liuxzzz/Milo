@@ -114,6 +114,10 @@ test("research retains ordinary exchanges and tools without private memory histo
   const answer = await send([
     assistant("裁剪后留在开头的私人回答"),
     ...prior,
+    user("开启每日复盘"),
+    assistant("私人日报内容"),
+    user("给我发日报"),
+    assistant("私人日报数据"),
     user("每周一帮我复盘"),
     assistant("私人复盘内容"),
     user("记住我的投资期限为37年"),
@@ -149,6 +153,8 @@ test("research retains ordinary exchanges and tools without private memory histo
 
 test("only existing, locally recognized mandate and research commands keep their command paths", async (t) => {
   const { send, requests } = session(t);
+  const daily = user("每日跟踪英伟达的财报");
+  assert.ok((await send([daily], randomUUID())).text.includes("尚未配置 SEC"));
   const command = user("每周跟踪英伟达，按我的投资原则");
   assert.ok((await send([command])).text.includes("缺少操作编号"));
   assert.ok(
@@ -178,6 +184,11 @@ test("periodic reviews cannot become issuer mandates or remote requests", async 
   const { send, requests } = session(t);
   for (const answer of await Promise.all(
     [
+      "开启每日复盘",
+      "订阅交易日报",
+      "每天提醒我复盘交易",
+      "开启每日复盘并帮我跟踪中芯国际",
+      "每天跟踪中芯国际的毛利率，并把日报打开",
       "每周复盘",
       "每月提醒我复盘交易",
       "订阅周报",

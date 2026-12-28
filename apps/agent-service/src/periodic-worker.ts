@@ -1,12 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { PeriodicCadence } from "@milo/contracts";
+import { type PeriodicCadence, periodicCadenceSchema } from "@milo/contracts";
 import type { periodicRepository } from "@milo/db";
 import { buildPeriodicDigest, reviewWindow } from "@milo/domain";
 
 type Repository = Pick<ReturnType<typeof periodicRepository>, "tick">;
 
 // Each period uses one atomic transaction with a synchronous local calculation.
-// An unavailable source or failure on one cadence cannot starve the other.
+// An unavailable source or failure on one cadence cannot starve the others.
 export async function checkPeriodicReviews(
   repository: Repository,
   now: Date,
@@ -32,7 +32,7 @@ export async function checkPeriodicReviews(
       return false;
     }
   };
-  const results = await Promise.all([check("weekly"), check("monthly")]);
+  const results = await Promise.all(periodicCadenceSchema.options.map(check));
   return results.some(Boolean);
 }
 

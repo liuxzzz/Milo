@@ -118,6 +118,16 @@ function data(result: ChatResponse) {
   assert.ok(result.habits, result.text);
   return result.habits;
 }
+test("daily recap questions show one date and preserve both bounds for drill-down", async () => {
+  const reports = await Promise.all(
+    ["交易频率", "原则偏差"].map((topic) => ask(`全部账户，${day}的${topic}`))
+  );
+  for (const report of reports) {
+    assert.ok(report.text.startsWith(`**${day} · 全部账户 · 共 8 笔**`));
+    assert.equal(data(report).start, day);
+    assert.equal(data(report).end, day);
+  }
+});
 test("monthly frequency counts confirmed rows, not cash events or presumed trading intent", async () => {
   const report = await ask("我最近是不是频繁交易？");
   const rows = data(report);

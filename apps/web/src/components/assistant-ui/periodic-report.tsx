@@ -23,8 +23,13 @@ export function EditionTitle({ item }: { item: PeriodicEdition }) {
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span className="font-medium">{planLabels[item.cadence]}</span>
       <span className="text-muted-foreground font-mono text-xs">
-        <time dateTime={item.start}>{item.start}</time> 至{" "}
-        <time dateTime={item.end}>{item.end}</time>
+        <time dateTime={item.start}>{item.start}</time>
+        {item.start !== item.end && (
+          <>
+            {" "}
+            至 <time dateTime={item.end}>{item.end}</time>
+          </>
+        )}
       </span>
     </span>
   );
@@ -299,7 +304,8 @@ export function PeriodicReport({
             <section className="border-t pt-3">
               <h4 className="font-medium">在本机复盘中继续查</h4>
               <p className="text-muted-foreground my-2 text-[13px] leading-5">
-                按这个区间的最新本机记录和原则重新提问，结果可能与本期报告不同。
+                按{item.cadence === "daily" ? "当天" : "这个区间"}
+                的最新本机记录和原则重新提问，结果可能与本期报告不同。
               </p>
               <div className="flex flex-wrap gap-2">
                 {reviewTopics.map((topic) => (

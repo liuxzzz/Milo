@@ -399,3 +399,62 @@ test("a mixed-currency week withholds profit and contributors only for the affec
   assert.equal(fund.profit, "-1.00");
   assert.deepEqual(habits, read(input).habits);
 });
+
+test("a daily edition selects one day from a longer ledger and keeps unreported days unknown", () => {
+  const report = read({
+    ...input,
+    start: december,
+    end: december,
+    months: [next],
+  });
+  const edition = {
+    id: randomUUID(),
+    revision: randomUUID(),
+    cadence: "daily",
+    start: december,
+    end: december,
+    createdAt: importedAt,
+    updatedAt: importedAt,
+    readAt: null,
+    alert: true,
+    body: { kind: "ready", report },
+  };
+  periodicEditionSchema.parse(edition);
+  assert.deepEqual(
+    report.accounts.map((a) => [a.days, a.profit]),
+    [
+      [1, "1.00"],
+      [1, "1.00"],
+    ]
+  );
+  assert.equal(report.habits?.buys, 2);
+  assert.equal(report.habits?.sells, 1);
+  assert.equal(report.habits?.activeDays, 1);
+  assert.ok(
+    report.habits?.examples.some(
+      (e) => e.kind === "day" && e.date === december && e.count === 3
+    )
+  );
+  assert.ok(
+    !periodicEditionSchema.safeParse({ ...edition, start: "2026-12-01" })
+      .success
+  );
+  for (const change of [
+    { accounts: report.accounts.map((a) => ({ ...a, days: 2 })) },
+    { habits: { ...report.habits, activeDays: 2 } },
+    { sources: report.sources.map((s) => ({ ...s, through: "2026-12-01" })) },
+  ]) {
+    assert.ok(
+      !periodicEditionSchema.safeParse({
+        ...edition,
+        body: { kind: "ready", report: { ...report, ...change } },
+      }).success
+    );
+  }
+  const absent = read({ ...input, start: end, end, months: [next] });
+  assert.ok(
+    absent.accounts.every((a) => !a.days && a.profit === null && !a.reconciled)
+  );
+  assert.equal(absent.habits?.activeDays, 0);
+  assert.equal(absent.habits?.deviations, 0);
+});

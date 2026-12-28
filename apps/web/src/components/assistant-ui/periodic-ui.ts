@@ -7,8 +7,17 @@ import type {
 } from "@milo/contracts";
 import { loadPeriodicInbox } from "./periodic-api";
 
-export const planLabels = { weekly: "每周复盘", monthly: "每月复盘" };
-export const times = { weekly: "每周一 09:00", monthly: "每月 1 日 09:00" };
+export const planLabels = {
+  daily: "每日复盘",
+  weekly: "每周复盘",
+  monthly: "每月复盘",
+};
+export const schedules = {
+  daily:
+    "每天 09:00 复盘前一个自然日，周末照常生成。缺少盈亏记录时不按零计算。",
+  weekly: "每周一 09:00 复盘上周一到上周日。",
+  monthly: "每月 1 日 09:00 复盘上个自然月。",
+};
 export const alertLabels = { all: "全部提醒", deviations: "仅原则偏差" };
 const beijing = new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium",
@@ -102,9 +111,16 @@ export function planDraft(
 // A general inbox query, a question and a multi-plan request are all read-only.
 // Only a single explicit request may prepare a draft, never submit it.
 const commandPattern =
-  /^(?:请(?:帮我)?|帮我)?(?<action>开启|打开|启用|恢复|设置|订阅|关闭|停用|暂停|取消)?(?:我的)?(?<cadence>每周|每月|周度|月度)复盘(?:提醒)?(?:[,，]?(?<mode>全部提醒|仅原则偏差|只提醒原则偏差|仅提醒原则偏差|只有原则偏差才提醒))?[。!！]?$/u;
+  /^(?:请(?:帮我)?|帮我)?(?<action>开启|打开|启用|恢复|设置|订阅|关闭|停用|暂停|取消)?(?:我的)?(?<label>(?:每日|每天|日度|每周|每月|周度|月度)复盘|日报)(?:提醒)?(?:[,，]?(?<mode>全部提醒|仅原则偏差|只提醒原则偏差|仅提醒原则偏差|只有原则偏差才提醒))?[。!！]?$/u;
 const stop = /^(?:关闭|停用|暂停|取消)$/u;
 const spaces = /[ \t　]+/gu;
+
+function commandCadence(label: string): PeriodicCadence {
+  if (label.includes("周")) {
+    return "weekly";
+  }
+  return label.includes("月") ? "monthly" : "daily";
+}
 
 export function commandDraft(
   command: string,
@@ -113,18 +129,15 @@ export function commandDraft(
   const groups = commandPattern.exec(
     command.trim().replace(spaces, "")
   )?.groups;
-  if (!groups) {
+  if (!groups?.label) {
     return null;
   }
-  const { cadence, action, mode } = groups;
+  const { label, action, mode } = groups;
   const enabled = !stop.test(action ?? "");
   if (!enabled && mode) {
     return null;
   }
-  const result = planDraft(
-    cadence?.includes("周") ? "weekly" : "monthly",
-    plans
-  );
+  const result = planDraft(commandCadence(label), plans);
   if (mode) {
     result.alertMode = mode === "全部提醒" ? "all" : "deviations";
   }
@@ -181,8 +194,10 @@ export function followUp(item: PeriodicEdition, topic: string) {
   ) {
     return null;
   }
+  const period =
+    item.start === item.end ? item.start : `${item.start}到${item.end}`;
   return {
     month: item.end.slice(0, 7),
-    question: `${item.start}到${item.end}的${topic}`,
+    question: `${period}的${topic}`,
   };
 }

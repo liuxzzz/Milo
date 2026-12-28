@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import {
+  type ConversationTurn,
   type PeriodicEdition,
   type PeriodicInbox,
   type PeriodicPlan,
   periodicEditionSchema,
 } from "@milo/contracts";
+import { isPeriodicRequest } from "@milo/domain";
+import { welcomeReport } from "../components/assistant-ui/history-ui";
 import {
   loadPeriodicInbox,
   loadPeriodicUnread,
@@ -24,10 +27,13 @@ import {
   planChanged,
   planDraft,
   planDue,
+  planLabels,
   reviewTopics,
+  schedules,
   updatePlan,
   watchPeriodicInbox,
 } from "../components/assistant-ui/periodic-ui";
+import { chatPayload } from "../lib/chat-context";
 
 const base = "/api/periodic-reviews";
 const secret = "sensitive-local-text";
@@ -49,6 +55,11 @@ const monthly: PeriodicPlan = {
   nextDueAt: null,
 };
 const plans = [weekly, monthly];
+const daily: PeriodicPlan = {
+  ...weekly,
+  cadence: "daily",
+  revision: randomUUID(),
+};
 const missing: PeriodicEdition = {
   id: randomUUID(),
   revision: randomUUID(),
@@ -227,9 +238,12 @@ test("hidden and stopped inbox watchers cancel in-flight reads and ignore late r
 
 test("each cadence begins disabled and only an explicit single-plan request prefills a confirmation", () => {
   for (const [command, cadence] of [
+    ["每日复盘", "daily"],
     ["每周复盘", "weekly"],
     ["每月复盘", "monthly"],
   ] as const) {
+    assert.ok(isPeriodicRequest(command));
+    assert.equal(planLabels[cadence], command);
     const initial = planDraft(cadence, []);
     assert.deepEqual(initial, {
       cadence,
@@ -269,10 +283,92 @@ test("each cadence begins disabled and only an explicit single-plan request pref
     "每周复盘\n每月复盘",
     "关闭每周复盘并开启每月复盘",
     "取消每周复盘，仅原则偏差",
+    "日报收件箱",
+    "12月6日的日报",
+    "要开启每日复盘吗？",
+    "不要开启每日复盘",
+    "关闭每日复盘，仅原则偏差",
+    "开启每日复盘和每月复盘",
+    "开启每日复盘\n取消每周复盘",
   ]) {
     assert.equal(commandDraft(command, plans), null);
   }
   assert.ok(periodicTime(now).includes("09:00"));
+});
+
+test("daily commands prepare one local confirmation and never change a weekly or monthly plan", async (t) => {
+  const { send, calls, signal } = fixture(t);
+  for (const text of [
+    "开启每日复盘，仅原则偏差",
+    "请开启日度复盘，只提醒原则偏差",
+    "订阅日报，仅提醒原则偏差",
+    "请帮我日报提醒，仅原则偏差",
+  ]) {
+    assert.ok(isPeriodicRequest(text), text);
+    const draft = commandDraft(text, plans);
+    assert.deepEqual(draft, {
+      cadence: "daily",
+      expectedRevision: null,
+      enabled: true,
+      alertMode: "deviations",
+    });
+    assert.ok(planChanged(draft, plans));
+    assert.equal(planChanged(draft, [...plans, daily]), false);
+  }
+  assert.ok(
+    schedules.daily.includes("09:00") &&
+      schedules.daily.includes("前一个自然日")
+  );
+  assert.ok(
+    schedules.daily.includes("周末") && schedules.daily.includes("不按零计算")
+  );
+  assert.equal(calls.length, 0);
+  const start = commandDraft("开启每日复盘，仅原则偏差", plans);
+  assert.ok(start);
+  send(daily);
+  const saved = updatePlan(inbox, await savePeriodicPlan(start, signal));
+  assert.deepEqual(saved.plans, [weekly, monthly, daily]);
+  assert.equal(calls.length, 1);
+  send(saved);
+  assert.deepEqual(await loadPeriodicInbox(null, signal), saved);
+  const text = "关闭每天复盘";
+  assert.ok(isPeriodicRequest(text));
+  const stop = commandDraft(text, saved.plans);
+  assert.deepEqual(stop, {
+    cadence: "daily",
+    expectedRevision: daily.revision,
+    enabled: false,
+    alertMode: "deviations",
+  });
+  assert.ok(planChanged(stop, saved.plans));
+  assert.equal(calls.length, 2);
+  const disabled = {
+    ...daily,
+    enabled: false,
+    revision: randomUUID(),
+    nextDueAt: null,
+  };
+  send(disabled);
+  const next = updatePlan(saved, await savePeriodicPlan(stop, signal));
+  assert.deepEqual(next, { ...inbox, plans: [weekly, monthly, disabled] });
+  assert.deepEqual(
+    calls.map(({ init }) => init.method),
+    ["PUT", "GET", "PUT"]
+  );
+});
+
+test("one-off dates, trading rules and company tracking stay outside the reminder dialog", () => {
+  for (const question of [
+    "请复盘昨天的交易",
+    "12月6日报告发布了吗",
+    "2026-12-06的收益归因",
+    "上周每天交易了几次",
+    "每天交易不超过3笔",
+    "每天跟踪中芯国际财报",
+  ]) {
+    assert.equal(isPeriodicRequest(question), false, question);
+    assert.equal(commandDraft(question, plans), null, question);
+  }
 });
 
 test("follow-ups use only the allowed question, original period and closing month's directory", () => {
@@ -285,6 +381,79 @@ test("follow-ups use only the allowed question, original period and closing mont
   }
   for (const topic of ["收益归因\n附加问题", secret, "持仓", ""]) {
     assert.equal(followUp(report, topic), null);
+  }
+});
+
+test("a daily shortcut uses its original date once and clears old account, security and period filters", () => {
+  const date = "2025-11-30";
+  const month = "2025-11";
+  const pending = periodicEditionSchema.parse({
+    ...missing,
+    cadence: "daily",
+    start: date,
+    end: date,
+    body: { kind: "missing", months: [month] },
+  });
+  assert.ok(report.body.kind === "ready");
+  const digest = report.body.report;
+  const complete = periodicEditionSchema.parse({
+    ...pending,
+    revision: randomUUID(),
+    alert: false,
+    body: {
+      kind: "ready",
+      report: {
+        ...digest,
+        sources: [
+          { month, through: date, importedAt: now, revision: randomUUID() },
+        ],
+        accounts: digest.accounts.map((account) => ({
+          ...account,
+          days: 0,
+          profit: null,
+          difference: null,
+          reconciled: false,
+        })),
+      },
+    },
+  });
+  const previous: ConversationTurn = {
+    id: randomUUID(),
+    historyMonth: month,
+    local: true,
+    question: "上周账户2的000001",
+    answer: "已筛选",
+    review: {
+      kind: "ths",
+      month,
+      account: 2,
+      symbol: "000001",
+      revision: randomUUID(),
+      view: "contribution",
+      period: {
+        start: "2025-11-10",
+        end: "2025-11-16",
+        versions: [randomUUID()],
+      },
+    },
+  };
+  for (const topic of reviewTopics) {
+    assert.equal(followUp(pending, topic), null);
+    const follow = followUp(complete, topic);
+    assert.deepEqual(follow, { month, question: `${date}的${topic}` });
+    const entry = welcomeReport(follow.month, follow.question);
+    assert.ok(entry?.kind === "review");
+    const turn = { ...entry.request, id: randomUUID() };
+    assert.deepEqual(JSON.parse(chatPayload([previous, turn]).body), {
+      local: true,
+      historyMonth: month,
+      messages: [{ role: "user", content: `全部账户，${date}的${topic}` }],
+    });
+    const normal = { ...turn, question: follow.question };
+    assert.deepEqual(
+      JSON.parse(chatPayload([previous, normal]).body).review,
+      previous.review
+    );
   }
 });
 

@@ -112,7 +112,7 @@ const reviews = await fetch(new URL("/api/periodic-reviews", webUrl), {
 });
 assert.equal(reviews.status, 200, "Could not open the periodic review inbox");
 const reviewPage = await reviews.json().catch(() => null);
-const cadences = new Set(["weekly", "monthly"]);
+const cadences = new Set(["daily", "weekly", "monthly"]);
 assert.ok(
   Array.isArray(reviewPage?.plans) &&
     reviewPage.plans.length <= cadences.size &&

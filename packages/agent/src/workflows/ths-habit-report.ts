@@ -12,6 +12,7 @@ import {
   type HabitTrade,
   habitRule,
 } from "@milo/domain";
+import { rangeLabel } from "./ths-comparison-report.js";
 import type { HabitScope } from "./ths-habit-query.js";
 import { textField } from "./ths-trade-detail.js";
 
@@ -171,7 +172,7 @@ function summary(view: HabitScope["view"], a: HabitAnalysis, rules: string[]) {
 }
 function describe(scope: HabitScope, a: HabitAnalysis, rules: string[]) {
   const label = scope.account ? `账户 ${scope.account}` : "全部账户";
-  const range = `${scope.period.start} 至 ${scope.period.end}`;
+  const range = rangeLabel(scope.period);
   return [
     `**${range} · ${label} · 共 ${a.trades.length} 笔**`,
     summary(scope.view, a, rules),

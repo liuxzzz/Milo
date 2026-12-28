@@ -779,6 +779,21 @@ test("CSV, absent snapshots and unavailable transaction history never reach a mo
   assert.equal(calls, 1);
 });
 
+test("daily review commands and previous answers cannot reach the holdings model", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "开启每日复盘",
+      "每天帮我复盘昨天的交易",
+      "订阅交易日报",
+      "关闭日报提醒",
+      "把日报提醒关掉",
+      "看看昨天日报中本金100000和现金60000",
+      "daily portfolio digest",
+    ],
+    "定期复盘"
+  ));
+
 test("periodic review commands and previous answers cannot reach the holdings model", (t) =>
   verifyProviderIsolation(
     t,

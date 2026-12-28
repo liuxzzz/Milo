@@ -1,0 +1,2 @@
+ALTER TABLE "milo"."periodic_plans" DROP CONSTRAINT "periodic_cadence";--> statement-breakpoint
+ALTER TABLE "milo"."periodic_plans" ADD CONSTRAINT "periodic_cadence" CHECK ("milo"."periodic_plans"."cadence" in ('daily', 'weekly', 'monthly'));

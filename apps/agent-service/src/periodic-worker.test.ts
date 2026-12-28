@@ -1,36 +1,96 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   checkPeriodicReviews,
   startPeriodicWorker,
 } from "./periodic-worker.js";
 
-test("weekly failure does not hide monthly work and does not forward private error details", async () => {
-  const now = new Date("2027-03-01T01:00Z");
-  const errors: unknown[][] = [];
-  const seen: string[] = [];
-  const result = await checkPeriodicReviews(
+for (const [failing, progressing] of [
+  ["daily", "weekly"],
+  ["weekly", "monthly"],
+  ["monthly", "daily"],
+] as const) {
+  test(`${failing} failure does not hide ${progressing} work or forward private errors`, async () => {
+    const now = new Date("2027-03-01T09:00:00+08:00");
+    const errors: unknown[][] = [];
+    const seen: string[] = [];
+    const result = await checkPeriodicReviews(
+      {
+        tick: (cadence, time, period) => {
+          assert.equal(time, now);
+          const { start, end } = period(time.toISOString());
+          seen.push(`${cadence}/${start}/${end}`);
+          return cadence === failing
+            ? Promise.reject(new Error("private-account"))
+            : Promise.resolve(cadence === progressing);
+        },
+      },
+      now,
+      new AbortController().signal,
+      (...args) => errors.push(args)
+    );
+    assert.deepEqual(errors, [[]]);
+    assert.equal(result, true);
+    assert.deepEqual(seen.sort(), [
+      "daily/2027-02-28/2027-02-28",
+      "monthly/2027-02-01/2027-02-28",
+      "weekly/2027-02-22/2027-02-28",
+    ]);
+  });
+}
+
+test("daily catch-up uses the saved due date and does not fabricate weekend profit", async () => {
+  const now = new Date("2027-03-03T01:00:00Z");
+  const progressed = await checkPeriodicReviews(
     {
-      tick: (cadence, time, period) => {
-        assert.equal(time, now);
-        const { start, end } = period(time.toISOString());
-        seen.push(`${cadence}/${start}/${end}`);
-        if (cadence === "weekly") {
-          return Promise.reject(new Error("private-account"));
+      tick: (cadence, _time, period, build) => {
+        if (cadence !== "daily") {
+          return Promise.resolve(false);
         }
+        const { start, end, nextDueAt } = period("2027-03-01T01:00:00Z");
+        assert.equal(start, "2027-02-28");
+        assert.equal(end, start);
+        assert.equal(nextDueAt, "2027-03-02T01:00:00.000Z");
+        const report = build({
+          start,
+          end,
+          profile: { profile: null, revision: null },
+          months: [
+            {
+              month: "2027-02",
+              through: end,
+              revision: randomUUID(),
+              importedAt: now.toISOString(),
+              accounts: [
+                {
+                  externalId: "test",
+                  name: "test",
+                  kind: "stock",
+                  currency: "CNY",
+                  sourceAsOf: null,
+                  transactions: [],
+                  cleared: [],
+                  cash: null,
+                  profit: "123",
+                  daily: [],
+                  attribution: { total: "123", days: [], items: [] },
+                },
+              ],
+            },
+          ],
+        });
+        assert.equal(report.accounts[0]?.days, 0);
+        assert.equal(report.accounts[0]?.profit, null);
+        assert.ok(report.accounts[0]?.note.includes("不按零"));
         return Promise.resolve(true);
       },
     },
     now,
     new AbortController().signal,
-    (...args) => errors.push(args)
+    () => assert.fail("Unexpected review failure")
   );
-  assert.deepEqual(errors, [[]]);
-  assert.equal(result, true);
-  assert.deepEqual(seen, [
-    "weekly/2027-02-22/2027-02-28",
-    "monthly/2027-02-01/2027-02-28",
-  ]);
+  assert.equal(progressed, true);
 });
 test("shutdown waits for transactions in flight, aborts before calculation and never starts a second poll", async () => {
   let resume: (() => void) | undefined;
@@ -63,13 +123,13 @@ test("shutdown waits for transactions in flight, aborts before calculation and n
       errors += 1;
     }
   );
-  assert.equal(attempted, 2);
+  assert.equal(attempted, 3);
   const closing = stop();
   assert.ok(resume);
   resume();
   await closing;
   await stop();
-  assert.equal(attempted, 2);
-  assert.equal(cancelled, 2);
+  assert.equal(attempted, 3);
+  assert.equal(cancelled, 3);
   assert.equal(errors, 0);
 });

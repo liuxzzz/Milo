@@ -6,7 +6,7 @@ const count = z.int().nonnegative();
 const ordinal = z.int().positive();
 const date = z.iso.date();
 const alertMode = z.enum(["all", "deviations"]);
-export const periodicCadenceSchema = z.enum(["weekly", "monthly"]);
+export const periodicCadenceSchema = z.enum(["daily", "weekly", "monthly"]);
 export type PeriodicCadence = z.infer<typeof periodicCadenceSchema>;
 
 const settings = {
@@ -173,6 +173,16 @@ export const periodicEditionSchema = edition.refine((v) => {
   if (v.start > v.end) {
     return false;
   }
+  if (v.cadence === "daily") {
+    if (v.start !== v.end || !coversEdition(v)) {
+      return false;
+    }
+    return (
+      v.body.kind === "missing" ||
+      (v.body.report.accounts.every((a) => a.days <= 1) &&
+        (v.body.report.habits?.activeDays ?? 0) <= 1)
+    );
+  }
   const next = new Date(Date.parse(v.end) + 86_400_000);
   const aligned =
     v.cadence === "weekly"
@@ -185,7 +195,9 @@ export type PeriodicEdition = z.infer<typeof periodicEditionSchema>;
 export const periodicUnreadSchema = z.strictObject({ unread: count });
 export const periodicInboxSchema = periodicUnreadSchema
   .extend({
-    plans: z.array(periodicPlanSchema).max(2),
+    plans: z
+      .array(periodicPlanSchema)
+      .max(periodicCadenceSchema.options.length),
     items: z.array(periodicEditionSchema).max(8),
     before: z.uuid().nullable(),
   })
