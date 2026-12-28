@@ -50,6 +50,7 @@ import {
   workspaceId as id,
   type MonthlyQuestion,
   periodicRequest,
+  resumeReviewMonth,
   sameScope,
   saveSelectedMonth,
   startMonthlyReport,
@@ -563,6 +564,7 @@ export function AssistantWorkspace({
         )}
         ready={ready && !remoteBusy}
         recoveredDraft={recoveredDraft?.id === draftId ? recoveredDraft : null}
+        resumeMonth={blocked ? null : resumeReviewMonth(lastTurn, month)}
         retryLabel={interrupted ? "重试" : "重新加载"}
         syncPrompt={syncPrompt}
         timelineAction={timelineAction(lastTurn, month, blocked, submitReview)}

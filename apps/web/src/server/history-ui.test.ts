@@ -21,6 +21,7 @@ import {
   readSelectedMonth,
   rememberFirstMonth,
   rememberReviewForReconnect,
+  resumeReviewMonth,
   sameScope,
   savedReviewMonth,
   saveSelectedMonth,
@@ -129,6 +130,65 @@ test("month-only entry restores a saved selection or opens the latest available 
   }
   assert.equal(savedReviewMonth("2025-03", [], latest), null);
   assert.equal(savedReviewMonth(null, [{ month: "2025-04" }], latest), null);
+});
+
+test("resume uses the last question's local month, not the displayed calendar or a holdings draft", () => {
+  const month = "2025-11";
+  const turn: ConversationTurn = {
+    id: randomUUID(),
+    ...chatScope(month),
+    question: "10月的盈亏日历",
+    answer: "10月的盈亏",
+    review: {
+      kind: "ths",
+      month,
+      revision: randomUUID(),
+      view: "calendar",
+      calendar: { month: "2025-10", revision: randomUUID(), accounts: [1] },
+    },
+  };
+  for (const current of [null, allocationMode, "2025-10"]) {
+    const target = resumeReviewMonth(turn, current);
+    assert.equal(target, month);
+    assert.notEqual(
+      draftKey(workspaceId, current),
+      draftKey(workspaceId, target)
+    );
+    const next = {
+      id: randomUUID(),
+      question: "那天的收益归因",
+      answer: null,
+      ...chatScope(target),
+    };
+    assert.deepEqual(JSON.parse(chatPayload([turn, next]).body), {
+      local: true,
+      historyMonth: month,
+      review: turn.review,
+      messages: [{ role: "user", content: next.question }],
+    });
+  }
+  assert.equal(resumeReviewMonth(turn, month), null);
+  assert.equal(resumeReviewMonth({ ...turn, answer: null }, null), month);
+});
+
+test("resuming cannot select a cloud, hidden, non-monthly, or invalid destination", () => {
+  const row = { id: randomUUID(), question: "继续", answer: "回答" };
+  const invalid: (ConversationTurn | undefined)[] = [
+    undefined,
+    row,
+    { ...row, holdingsOnly: true },
+    { ...row, local: true },
+    { ...row, local: true, allocation: true },
+    { ...row, local: true, historyMonth: allocationMode },
+    { ...row, local: true, historyMonth: "9999-12" },
+    { ...row, local: true, historyMonth: "2025-13" },
+    { ...row, holdingsOnly: true, local: true, historyMonth: "2025-11" },
+    { ...row, allocation: true, local: true, historyMonth: "2025-11" },
+  ];
+  for (const turn of invalid) {
+    assert.equal(resumeReviewMonth(turn, null), null);
+    assert.equal(resumeReviewMonth(turn, "2025-12"), null);
+  }
 });
 
 test("welcome inbox keeps missing months as picker suggestions and never creates a question for them", () => {

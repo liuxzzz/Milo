@@ -230,6 +230,16 @@ export function visibleTurn(turn: ConversationTurn) {
   return turnMode(turn) !== undefined;
 }
 
+// Only the shared conversation's last turn can resume its follow-ups. A
+// chart may display a different month from the one that owns the question.
+export function resumeReviewMonth(
+  latest: ConversationTurn | undefined,
+  current: string | null
+) {
+  const mode = latest && turnMode(latest);
+  return mode && mode !== current && validMonth(mode) ? mode : null;
+}
+
 // Only a confirmed absence of holdings makes a holdings retry unavailable.
 // A failed status read must not let a report displace the unfinished turn.
 export function blocksPeriodicReview(

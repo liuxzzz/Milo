@@ -16,7 +16,7 @@ import {
   reviewTimelineSchema,
 } from "@milo/contracts";
 import { isPeriodicRequest, isPersonalMemoryRequest } from "@milo/domain";
-import { ArrowUp, RefreshCw, Square } from "lucide-react";
+import { ArrowUp, CornerDownRight, RefreshCw, Square } from "lucide-react";
 import {
   type ChangeEvent,
   type ReactNode,
@@ -327,6 +327,7 @@ interface Controls {
   onMemory: () => void;
   onPeriodic: () => void;
   onSelectMonth: (month: string | null, report?: MonthlyQuestion) => void;
+  resumeMonth: string | null;
   syncPrompt: string | null;
 }
 
@@ -427,6 +428,7 @@ function Composer({
   onMemory,
   onPeriodic,
   clearPrompt,
+  resumeMonth,
   syncPrompt,
   onSelectMonth,
 }: Controls & {
@@ -468,11 +470,28 @@ function Composer({
     [onSelectMonth, refocus]
   );
   const holdings = useCallback(() => switchMode(null), [switchMode]);
+  const resume = useCallback(() => {
+    if (resumeMonth) {
+      switchMode(resumeMonth);
+    }
+  }, [resumeMonth, switchMode]);
   const disabled = !ready || running || ledger.pending;
   const hasHoldings = hasThsHoldings(ledger.snapshot);
   const { prompt, label } = composerLabels(month, hasHoldings);
   return (
     <ComposerPrimitive.Root className="milo-composer bg-sheet min-w-0 rounded-[22px] border p-3 transition-shadow sm:p-4">
+      {resumeMonth !== null && (
+        <Button
+          className="text-success mb-1 min-h-11 gap-1.5 px-2 text-sm"
+          disabled={disabled}
+          onClick={resume}
+          type="button"
+          variant="ghost"
+        >
+          <CornerDownRight aria-hidden />
+          继续 {resumeMonth} 本机复盘
+        </Button>
+      )}
       <ComposerPrimitive.Input
         addAttachmentOnPaste={false}
         aria-label={label}
@@ -585,6 +604,7 @@ export function MiloThread({
   onMemory,
   onPeriodic,
   clearPrompt,
+  resumeMonth,
   syncPrompt,
   periodicButton,
   onSelectMonth,
@@ -745,6 +765,7 @@ export function MiloThread({
           onPeriodic={onPeriodic}
           onSelectMonth={onSelectMonth}
           ready={ready}
+          resumeMonth={resumeMonth}
           running={running}
           syncPrompt={syncPrompt}
         />
