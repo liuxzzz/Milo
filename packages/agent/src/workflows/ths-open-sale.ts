@@ -8,6 +8,7 @@ import { itemMatches } from "./ths-contribution.js";
 import { endDay, rangeMonths } from "./ths-cycle-evidence.js";
 import { selectPositionPoints } from "./ths-position-points.js";
 import type { ReadPositionSnapshots } from "./ths-position-review.js";
+import { stockCoverageIssue } from "./ths-stock-evidence.js";
 import type { WindowSource } from "./ths-window-rows.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
@@ -34,18 +35,6 @@ const mainlandMarket =
   /^(?:SH|SZ|BJ|SSE|SZSE|BSE|XSHG|XSHE|沪市|深市|北交所)$/iu;
 const mainlandStock =
   /^(?:00[0-3]|30[01]|60[0135]|68[89]|[48]\d{2}|92\d)\d{3}$/u;
-const cashOnly =
-  /^(?:银证转账|银证转入|银证转出|银行转证券|证券转银行|入金|出金|存款|取款|结息|利息入账)$/u;
-const zero = /^[+-]?0+(?:\.0*)?$/u;
-
-function cashMovement(trade: Row) {
-  return (
-    !trade.name &&
-    (trade.quantity === null || zero.test(trade.quantity)) &&
-    cashOnly.test(trade.operation)
-  );
-}
-
 function otherInstrument(book: ThsHistoryAccount, symbol: string) {
   const report = book.attribution;
   return (
@@ -79,40 +68,21 @@ function stockAccount(
   if (thsCurrencyCode(account.currency) !== currency) {
     return "各月账户币种缺失或不一致。";
   }
+  const issue = stockCoverageIssue(account, start, end);
+  if (issue) {
+    return issue;
+  }
   if (otherInstrument(account, symbol)) {
     return "该代码的市场或品种无法确认为境内普通股票。";
   }
   if (
     account.cleared?.some(
-      (c) =>
-        (!c.symbol || c.symbol === symbol) &&
-        c.closeDate >= start &&
-        c.closeDate <= end
+      (c) => c.symbol === symbol && c.closeDate >= start && c.closeDate <= end
     )
   ) {
     return "区间内另有清仓记录，无法确认连续持仓。请在清仓月核对。";
   }
   return account;
-}
-
-function appendTrades(
-  rows: Row[],
-  account: ThsHistoryAccount,
-  symbol: string,
-  { start, end }: Source
-) {
-  for (const trade of account.transactions) {
-    if (trade.date < start || trade.date > end) {
-      continue;
-    }
-    if (!(trade.symbol || cashMovement(trade))) {
-      return false;
-    }
-    if (trade.symbol === symbol) {
-      rows.push(trade);
-    }
-  }
-  return true;
 }
 
 // The visible list may be restricted to sales, one date or one page. Replay
@@ -138,7 +108,6 @@ function evidence({ book, row, source }: Input) {
   }
   const keys = rangeMonths(start.slice(0, 7), end.slice(0, 7));
   const books: ThsHistoryAccount[] = [];
-  const rows: Row[] = [];
   for (const [index, key] of keys.entries()) {
     const month = months[index];
     if (
@@ -158,10 +127,13 @@ function evidence({ book, row, source }: Input) {
       return account;
     }
     books.push(account);
-    if (!appendTrades(rows, account, symbol, source)) {
-      return "区间内有证券流水缺少代码，无法核实完整买卖。";
-    }
   }
+  const rows = books.flatMap((account) =>
+    account.transactions.filter(
+      (trade) =>
+        trade.symbol === symbol && trade.date >= start && trade.date <= end
+    )
+  );
   const through = months.at(-1)?.through;
   if (!through || keys.length !== months.length || !rows.includes(row)) {
     return "无法从完整月报定位原流水。";

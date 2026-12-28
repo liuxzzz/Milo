@@ -24,6 +24,7 @@ import {
   securityIn,
   symbolIssue,
 } from "./ths-review.js";
+import { cashMovement, knownSymbol } from "./ths-stock-evidence.js";
 import { previousPage } from "./ths-timeline.js";
 import { textField } from "./ths-trade-detail.js";
 
@@ -140,7 +141,7 @@ export function positionDirectory(
     const candidates = new Map<string, Candidate>();
     const add = (item: Security, traded: boolean) => {
       if (
-        !item.symbol ||
+        !(item.symbol && knownSymbol(item.symbol)) ||
         unsafeSymbol.test(item.symbol) ||
         item.symbol.length > 256 ||
         textField(lookup, item.symbol) === "含敏感信息，已隐藏"
@@ -164,7 +165,9 @@ export function positionDirectory(
       candidates.set(item.symbol, row);
     };
     for (const row of book.transactions) {
-      add(row, true);
+      if (knownSymbol(row.symbol) || !cashMovement(row)) {
+        add(row, true);
+      }
     }
     for (const item of holdings) {
       add(item, false);

@@ -3,6 +3,7 @@ import { thsTradeSide } from "@milo/domain";
 import { z } from "zod";
 import { itemMatches } from "./ths-contribution.js";
 import { type Closing, endDay, rangeMonths } from "./ths-cycle-evidence.js";
+import { knownSymbol } from "./ths-stock-evidence.js";
 
 export interface WindowSource {
   end: string;
@@ -215,6 +216,15 @@ function collect(state: State, source: Source, window: WindowSource) {
       )
     ) {
       return;
+    }
+    if (
+      book.kind === "stock" &&
+      thsTradeSide(row.operation) &&
+      !knownSymbol(row.symbol)
+    ) {
+      state.warnings.add(
+        "有买卖流水缺少代码，无法归入具体证券。请在原月报中核对全部流水。"
+      );
     }
     if (!(row.symbol || row.name)) {
       return;

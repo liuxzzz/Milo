@@ -242,6 +242,22 @@ test("cash transfers stay out and explicit trading filters select only ordinary 
   assert.deepEqual(operations("赎回"), ["赎回"]);
 });
 
+test("unattributed stock purchases warn about coverage without renumbering an existing window", () => {
+  const unknown = { ...trade(last), name: null, symbol: null };
+  const transfer = { ...unknown, operation: "银证转入", quantity: "0" };
+  const data = month(last, book(a, [unknown, trade(last, "卖出"), transfer]));
+  const visible = rows(data, [window(data)]);
+  assert.deepEqual(
+    visible.trades.map((t) => t.entry),
+    [2]
+  );
+  assert.ok(visible.warnings.some((w) => w.includes("缺少代码")));
+  assert.deepEqual(
+    rows(data, [window(data)], { operation: "卖出" }).warnings,
+    []
+  );
+});
+
 test("stock accounts can contain funds, and an account filter is independent from a security type filter", () => {
   const mixed = {
     ...book(

@@ -610,6 +610,102 @@ test("monthly and range sale details navigate cycle pages independently of the s
   assert.deepEqual(original.timeline, list.timeline);
 });
 
+function replayWithOpening(
+  primary: ThsHistoryAccount,
+  secondary: ThsHistoryAccount = other
+) {
+  const earlier = month(a.through, [secondary, primary]);
+  return ask("清仓复盘", undefined, b, asyncRange(earlier, b));
+}
+
+const unassignedBuy = {
+  ...fill("2025-12-10", 9, 100),
+  symbol: null,
+  name: null,
+};
+const codeGap = /缺少(?:证券)?代码|代码缺失/u;
+const marketConflict = /市场/u;
+const pricedCycle = /已实现盈亏\s*[+-]?\d|分摊成本\s*\d|T[1-9]\d*/u;
+
+function expectBlockedCycle(answer: ChatResponse, reason: RegExp) {
+  assert.match(answer.text, reason);
+  assert.doesNotMatch(answer.text, pricedCycle);
+  assert.equal(answer.timeline, undefined);
+}
+
+test("a nameless purchase on the second stock page cannot be silently excluded from a cross-year cycle", async () => {
+  const firstPage = [
+    ...opening.transactions,
+    ...Array.from({ length: 100 - opening.transactions.length }, () => ({
+      ...fill("2025-12-11", 8, 100),
+      symbol: "600001",
+      name: "另一只股票",
+    })),
+  ];
+  await Promise.all(
+    [null, "--"].map(async (code) => {
+      const transactions = [...firstPage, { ...unassignedBuy, symbol: code }];
+      assert.equal(transactions.length, 101);
+      const result = await replayWithOpening({ ...opening, transactions });
+      expectBlockedCycle(result, codeGap);
+    })
+  );
+});
+
+test("a day without trades inside the holding period can contradict the monthly market", async () => {
+  const item = { symbol, name, type: "stock", market: "SZ", profit: "2" };
+  const replay = (market: string) =>
+    replayWithOpening({
+      ...opening,
+      attribution: {
+        total: "2",
+        items: [item],
+        days: [
+          {
+            date: "2025-12-10",
+            profit: "2",
+            items: [{ ...item, market }],
+          },
+        ],
+      },
+    });
+  expectBlockedCycle(await replay("HK"), marketConflict);
+  assert.ok((await replay("SZ")).text.includes("已实现盈亏 396.00"));
+});
+
+test("unidentified cash, earlier purchases and purchases in a different account do not affect verified sales", async () => {
+  const deposit = {
+    ...unassignedBuy,
+    operation: "银证转入",
+    quantity: null,
+    price: null,
+    amount: "900",
+    fee: null,
+    cost: null,
+  };
+  const results = await Promise.all([
+    replayWithOpening({
+      ...opening,
+      transactions: [...opening.transactions, deposit],
+    }),
+    replayWithOpening({
+      ...opening,
+      transactions: [
+        ...opening.transactions,
+        { ...unassignedBuy, date: "2025-12-02" },
+      ],
+    }),
+    replayWithOpening(opening, {
+      ...other,
+      transactions: [...other.transactions, unassignedBuy],
+    }),
+  ]);
+  for (const result of results) {
+    assert.ok(result.text.includes("已实现盈亏 396.00"), result.text);
+    assert.equal(result.timeline?.count, 4);
+  }
+});
+
 test("calendar abbreviations cannot alter a cycle, but conflicting market evidence stops it", async () => {
   const calendar = (market: string) => ({
     total: "98765",

@@ -18,6 +18,11 @@ import {
   staleHistory,
 } from "./ths-cycle-evidence.js";
 import type { PeriodTurn } from "./ths-period-review.js";
+import {
+  collectMarkets,
+  knownSymbol,
+  stockCoverageIssue,
+} from "./ths-stock-evidence.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 export type ClosureScope = NonNullable<Scope["closures"]>;
@@ -41,12 +46,6 @@ export interface Group extends RecordSource {
 const ambiguous = "同一证券存在重叠的清仓记录，无法唯一定位每次清仓。";
 const absent = "未找到连续完整的同一股票账户月报，请核对原账户及同步月份。";
 const unknown = "清仓记录没有明确的证券代码或清仓次数，请重新同步清仓月。";
-const placeholder = /^(?:-+|未知|无|null|n\/a|unknown)$/iu;
-
-function knownSymbol(symbol: string | null | undefined) {
-  const code = symbol?.trim();
-  return Boolean(code && !placeholder.test(code));
-}
 
 function startMonth(end: string, count: number) {
   const date = new Date(`${end}-01T00:00:00Z`);
@@ -319,37 +318,18 @@ interface Coverage {
   symbol: string;
 }
 
-// A cash transfer can legitimately have no instrument. Other unlabelled
-// movements could change the position even if the known trades net to zero.
-const cashOnly =
-  /^(?:银证转账|银证转入|银证转出|银行转证券|证券转银行|入金|出金|存款|取款|结息|利息入账)$/u;
-const zero = /^[+-]?0+(?:\.0*)?$/u;
-function cashMovement(row: ThsHistoryAccount["transactions"][number]) {
-  return (
-    !row.name &&
-    (row.quantity === null || zero.test(row.quantity)) &&
-    cashOnly.test(row.operation)
-  );
-}
-
 function checkLedger(
   account: ThsHistoryAccount,
   coverage: Coverage
 ): string | undefined {
   const { begin, end, groups, symbol } = coverage;
-  if (
-    account.cleared?.some(
-      (c) => !knownSymbol(c.symbol) && c.closeDate >= begin && c.openDate <= end
-    )
-  ) {
-    return "有清仓记录缺少证券代码，无法核对各段持仓。";
+  const issue = stockCoverageIssue(account, begin, end);
+  if (issue) {
+    return issue;
   }
   for (const row of account.transactions) {
     if (row.date < begin || row.date > end) {
       continue;
-    }
-    if (!(knownSymbol(row.symbol) || cashMovement(row))) {
-      return "有证券流水缺少代码，无法核对各段持仓。";
     }
     if (
       row.symbol === symbol &&
@@ -360,28 +340,6 @@ function checkLedger(
       )
     ) {
       return "两次持仓之间有无法归入清仓记录的同码流水，无法确认样本连续。";
-    }
-  }
-}
-
-function collectMarkets(
-  account: ThsHistoryAccount,
-  coverage: Coverage,
-  markets: Set<string>
-) {
-  const { attribution } = account;
-  if (!attribution) {
-    return;
-  }
-  const record = (item: (typeof attribution.items)[number]) => {
-    if (item.symbol === coverage.symbol) {
-      markets.add(JSON.stringify([item.market, item.type]));
-    }
-  };
-  attribution.items.forEach(record);
-  for (const day of attribution.days) {
-    if (day.date >= coverage.begin && day.date <= coverage.end) {
-      day.items?.forEach(record);
     }
   }
 }

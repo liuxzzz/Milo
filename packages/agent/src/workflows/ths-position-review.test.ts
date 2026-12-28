@@ -298,6 +298,31 @@ test("monthly sale declines partial, stale, conflicting and unordered evidence",
   );
 });
 
+test("unidentified security movements prevent both an apparently balanced position and a partial-sale price", async () => {
+  await Promise.all(
+    [null, "--", "未知", "N/A"].map(async (symbol) => {
+      const unidentified = { ...buy, symbol, name: null, date: "2026-12-02" };
+      const source = saleMonth({
+        ...account,
+        transactions: [sale, buy, unidentified],
+      });
+      const chart = await ask("青山制造仓位变化图", undefined, source);
+      assert.equal(chart.positionChart?.items[0]?.data, null, chart.text);
+      assert.ok(
+        chart.text.includes("缺少代码") && !chart.text.includes("数量核对一致"),
+        chart.text
+      );
+      const list = await ask("所选月交易流水", undefined, source);
+      assert.equal(list.timeline?.count, 3);
+      const result = await ask("#1-1 这笔卖出赚了多少", list, source);
+      assert.ok(
+        result.text.includes("缺少代码") && !result.text.includes("147.00"),
+        result.text
+      );
+    })
+  );
+});
+
 test("a clearly identified cash deposit does not count as a trade", async () => {
   const deposit = {
     ...buy,
@@ -313,6 +338,9 @@ test("a clearly identified cash deposit does not count as a trade", async () => 
   const check = await ask("最近一笔卖出赚了多少", undefined, source);
   assert.ok(check.text.includes("已实现盈亏 +147.00"), check.text);
   assert.ok(check.text.includes("共 2 笔"));
+  const chart = await ask("青山制造仓位变化图", undefined, source);
+  assert.ok(chart.positionChart?.items[0]?.data?.reconciled, chart.text);
+  assert.ok(!chart.text.includes("缺少可核实的证券代码"));
 });
 
 test("a buy or fund record cannot supply an equity sale", async () => {

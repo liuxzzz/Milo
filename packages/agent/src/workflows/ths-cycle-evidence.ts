@@ -4,6 +4,11 @@ import type {
   ThsHistoryAccount,
 } from "@milo/contracts";
 import { thsCurrencyCode } from "@milo/domain";
+import {
+  collectMarkets,
+  knownSymbol,
+  stockCoverageIssue,
+} from "./ths-stock-evidence.js";
 
 export type ReadThsRange = (
   first: string,
@@ -119,7 +124,7 @@ function overlaps(book: ThsHistoryAccount, target: ClosingTarget) {
 
 function joinRecords(sources: SourceBook[], target: ClosingTarget) {
   const { closing } = target;
-  if (!closing.symbol) {
+  if (!(closing.symbol && knownSymbol(closing.symbol))) {
     return "清仓行缺少证券代码，无法匹配原流水。";
   }
   const rows: SourceRow[] = [];
@@ -137,13 +142,19 @@ function joinRecords(sources: SourceBook[], target: ClosingTarget) {
       return `${month} 的股票账户只返回区间外的净值点，不能确认持有期内的交易覆盖。`;
     }
     currencies.add(thsCurrencyCode(book.currency));
-    // Calendar labels may be abbreviated. Only market and type serve as
-    // disambiguators. No calendar P&L is used to reconstruct a sale.
-    for (const item of book.attribution?.items.filter(
-      (row) => row.symbol === closing.symbol
-    ) ?? []) {
-      instruments.add(JSON.stringify([item.market, item.type]));
+    const issue = stockCoverageIssue(book, closing.openDate, closing.closeDate);
+    if (issue) {
+      return issue;
     }
+    collectMarkets(
+      book,
+      {
+        begin: closing.openDate,
+        end: closing.closeDate,
+        symbol: closing.symbol,
+      },
+      instruments
+    );
     book.transactions.forEach((row, i) => {
       if (
         row.symbol === closing.symbol &&

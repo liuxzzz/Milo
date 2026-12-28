@@ -13,6 +13,7 @@ import {
   selectPositionPoints,
   type TimedPoint,
 } from "./ths-position-points.js";
+import { stockCoverageIssue } from "./ths-stock-evidence.js";
 import { textField } from "./ths-trade-detail.js";
 
 interface Input {
@@ -176,6 +177,14 @@ function conflict(
   }
   const instruments = new Set<string>();
   for (const book of books) {
+    const issue = stockCoverageIssue(
+      book,
+      input.period.start,
+      input.period.end
+    );
+    if (issue) {
+      return issue;
+    }
     const report = book.attribution;
     for (const row of [
       ...(report?.items ?? []),
