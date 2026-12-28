@@ -10,6 +10,7 @@ import {
 } from "@milo/contracts";
 import {
   analyzeThsRedemption,
+  thsRedemptionCurrencyIssue,
   thsRedemptionInstrumentIssue,
 } from "@milo/domain";
 import { rangeMonths } from "./ths-cycle-evidence.js";
@@ -148,7 +149,8 @@ function report(result: Estimate, r: Saved) {
   const rates = terms.tiers.map((t) => `${t.days} 天起 ${t.rate}%`).join("、");
   return [
     `**试算赎回费 ${fee.toFixed(2)} 元，预计到账 ${net.toFixed(2)} 元**`,
-    assumedCurrency && "相关月报均未注明币种，仅按你确认的人民币条件试算。",
+    assumedCurrency &&
+      "相关月报的账户目录均未注明币种，仅按你确认的人民币条件试算。",
     `赎回 ${decimal(shares)} 份 × 单位净值 ${terms.nav} 元，合计 ${gross.toFixed(2)} 元。按本次确认日计算，赎回后剩余 ${decimal(remaining)} 份。`,
     `你填写的凭证 · ${receipt("实收费", terms.fee, fee, result.feeMatches)}，${receipt("实到账", terms.net, net, result.netMatches)}。原流水金额不用于推算实收或盈亏。`,
     `你确认的净值日为 ${terms.navDate}，费率有效期为 ${terms.validFrom} 至 ${terms.validThrough}。按持有天数分档，${rates}。`,
@@ -295,12 +297,6 @@ export async function withRedemption(
   if (!(timeline && ref && item && isFundRedemption(item.operation))) {
     return answer;
   }
-  if (book.currency?.trim() && book.currency.trim().toUpperCase() !== "CNY") {
-    return {
-      ...answer,
-      text: `${answer.text}\n\n账户币种无法确认是人民币，暂不支持试算。`,
-    };
-  }
   const selection = turn.redemption?.selection;
   if (
     selection &&
@@ -311,12 +307,9 @@ export async function withRedemption(
   ) {
     return { text: stale };
   }
-  const issue = thsRedemptionInstrumentIssue(
-    book,
-    month.through,
-    row.symbol,
-    row.date
-  );
+  const issue =
+    thsRedemptionCurrencyIssue(book) ??
+    thsRedemptionInstrumentIssue(book, month.through, row.symbol, row.date);
   if (issue) {
     return {
       ...answer,

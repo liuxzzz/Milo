@@ -351,6 +351,18 @@ test("calendar echoes use the full leap month while its actual days respect the 
   );
 });
 
+test("the final daily lookup can supply the only currency evidence", async () => {
+  const result = await read(calendar, (date) =>
+    Promise.resolve({
+      date,
+      ...(date === "2024-02-15" && { currencyCode: "hkd" }),
+      profitlossCode: [],
+    })
+  );
+  assert.equal(result.accounts[0]?.currency, null);
+  assert.equal(result.accounts[0]?.statementCurrency, "HKD");
+});
+
 test("a currency contradiction on the last day of a month with no directory currency still aborts the import", async () => {
   const response = { ...calendar, currency: "CNY" };
   const withDailyCode = (currencyCode: string) =>

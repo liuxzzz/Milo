@@ -369,15 +369,26 @@ export async function readThsMonth(
   const byId = new Map(
     sources.map((source) => [source.account.externalId, source])
   );
-  for (const { externalId, attribution } of result.data.accounts) {
-    const source = byId.get(externalId) ?? invalid();
-    for (const day of attribution?.days ?? []) {
+  for (const book of result.data.accounts) {
+    const source = byId.get(book.externalId) ?? invalid();
+    for (const day of book.attribution?.days ?? []) {
       // biome-ignore lint/performance/noAwaitInLoops: Use the same rate-limited session, stopping on the first bad response.
       const raw = await call("queryDayProfitSummary", {
         ...accountArgs(source.account),
         date: day.date,
       });
       day.items = parseDayItems(raw, source, day.date);
+    }
+    // The last daily detail may be the only response with a currency.
+    const evidence =
+      thsMonthSchema.shape.accounts.element.shape.statementCurrency.safeParse(
+        source.statementCurrency
+      );
+    if (!evidence.success) {
+      return invalid();
+    }
+    if (evidence.data) {
+      book.statementCurrency = evidence.data;
     }
   }
   return result.data;

@@ -105,6 +105,7 @@ export { attributeThsPeriod } from "./ths-period.js";
 export { analyzeThsPosition, readThsPosition } from "./ths-position.js";
 export {
   analyzeThsRedemption,
+  thsRedemptionCurrencyIssue,
   thsRedemptionInstrumentIssue,
 } from "./ths-redemption.js";
 export { compareThsTrend } from "./ths-trend.js";

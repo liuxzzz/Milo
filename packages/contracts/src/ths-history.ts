@@ -109,6 +109,9 @@ const account = z.strictObject({
   name: text,
   sourceAsOf: text.nullable(),
   currency: text.nullable(),
+  // A statement can contradict an assumption without establishing the
+  // missing account directory currency. Legacy imports omitted this field.
+  statementCurrency: text.optional(),
   kind: z.enum(["stock", "fund"]),
   transactions: thsTransactionsSchema,
   cleared: z.array(cleared).max(10_000).nullable(),

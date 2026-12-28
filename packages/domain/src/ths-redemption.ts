@@ -101,6 +101,20 @@ function targetOf(months: StoredThsMonth[], target: Target) {
   return { id: book.externalId, symbol: row.symbol, confirmed: row.date };
 }
 
+export function thsRedemptionCurrencyIssue(
+  book: ThsHistoryAccount
+): string | undefined {
+  if (book.currency?.trim() && thsCurrencyCode(book.currency) !== "CNY") {
+    return "账户币种无法识别或非人民币，暂不支持试算。";
+  }
+  if (
+    book.statementCurrency &&
+    thsCurrencyCode(book.statementCurrency) !== "CNY"
+  ) {
+    return "月报记录的币种无法识别或非人民币，暂不支持试算。请核对基金确认单。";
+  }
+}
+
 function sources(
   months: StoredThsMonth[],
   first: string,
@@ -133,11 +147,11 @@ function sources(
     ) {
       return `${month} 未找到唯一对应的原基金账户，无法拼接流水。`;
     }
-    const raw = book.currency?.trim() ?? "";
-    if (raw && thsCurrencyCode(raw) !== "CNY") {
-      return "账户币种无法识别或非人民币，无法按人民币试算。";
+    const issue = thsRedemptionCurrencyIssue(book);
+    if (issue) {
+      return `${month} ${issue}`;
     }
-    currencies.add(raw ? "CNY" : "");
+    currencies.add(book.currency?.trim() ? "CNY" : "");
     books.push({ book, month, through, account: index + 1 });
   }
   if (currencies.size !== 1) {

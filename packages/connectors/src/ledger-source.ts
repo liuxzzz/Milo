@@ -199,6 +199,9 @@ export function ledgerSource(account: Account) {
   // A holding may be denominated in a different currency from its account.
   return {
     account,
+    get statementCurrency() {
+      return account.currency ? undefined : previous?.toUpperCase();
+    },
     row: (raw: unknown) => read(raw, false),
     stockPage: (raw: unknown) => read(raw, true),
     holding: (raw: unknown) => owned(raw),

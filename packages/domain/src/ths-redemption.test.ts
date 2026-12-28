@@ -111,6 +111,21 @@ function reject(
   return result;
 }
 
+test("a currency reported outside the directory can disprove but cannot establish RMB", () => {
+  const purchaseMonth = (statementCurrency: string) =>
+    month(december.through, another, {
+      ...book([earlier, second, first]),
+      currency: null,
+      statementCurrency,
+    });
+  const sale = month(last.date, { ...book([last, third]), currency: null });
+  for (const code of ["usd", "HKD", "unknown"]) {
+    assert.ok(reject([sale, purchaseMonth(code)]).includes("人民币"));
+  }
+  assert.ok(valid([sale, purchaseMonth("cny")]).assumedCurrency);
+  assert.ok(reject([january, purchaseMonth("CNY")]).includes("部分月份"));
+});
+
 test("a prior redemption consumes the oldest shares across reordered accounts, months and provider rows", () => {
   const result = valid(history, { fee: "0.43", net: "123.02" });
   assert.ok(result.feeMatches && result.netMatches);

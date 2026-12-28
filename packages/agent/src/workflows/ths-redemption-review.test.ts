@@ -420,7 +420,7 @@ test("unknown currency needs an explicit assumption and one missing month cannot
   const last = month(nov.through, [{ ...late, currency: null }, empty]);
   const initial = await ask(question, undefined, [first, last], last);
   const estimate = await ask(confirm, initial, [first, last], last);
-  has(estimate, "相关月报均未注明币种", "试算赎回费 6.00 元");
+  has(estimate, "相关月报的账户目录均未注明币种", "试算赎回费 6.00 元");
   has(await ask(confirm, initial, [oct, last], last), "部分月份缺少账户币种");
   const usd = month(nov.through, [{ ...late, currency: "USD" }, empty]);
   const unsupported = await ask(question, undefined, [oct, usd], usd);
@@ -431,6 +431,46 @@ test("unknown currency needs an explicit assumption and one missing month cannot
     await ask(confirm, await ask(question), [incomplete, nov]),
     "缺少完整月报"
   );
+});
+
+test("foreign statement currency blocks RMB estimates in the monthly, interval and paired timelines", async () => {
+  const first = month(oct.through, [empty, { ...early, currency: null }]);
+  const last = month(nov.through, [
+    { ...late, currency: null, statementCurrency: "USD" },
+    empty,
+  ]);
+  const run = (q: string, prior?: ChatResponse) =>
+    ask(q, prior, [first, last], last);
+  await Promise.all(
+    ["交易时间线", range, compare].map(async (q) => {
+      const ref = q === "交易时间线" ? current : "L1";
+      const selected = await run(ref, await run(q));
+      assert.equal(selected.timeline?.selected, ref, selected.text);
+      assert.equal(selected.timeline.redemptionBlocked, true);
+      const reply = await run(formatRedemptionQuestion(ref, terms), selected);
+      const follow = await run(again, reply);
+      for (const result of [selected, reply, follow]) {
+        has(result, "人民币");
+        assert.ok(!result.text.includes("预计到账"));
+        assert.ok(result.review?.kind === "ths" && !result.review.redemption);
+      }
+    })
+  );
+});
+
+test("receipt confirmation checks statement currency in the purchase month outside the selected timeline", async () => {
+  const first = month(oct.through, [
+    empty,
+    { ...early, currency: null, statementCurrency: "HKD" },
+  ]);
+  const last = month(nov.through, [{ ...late, currency: null }, empty]);
+  const run = (q: string, prior?: ChatResponse) =>
+    ask(q, prior, [first, last], last);
+  const selected = await run(question);
+  const reply = await run(confirm, selected);
+  has(reply, "2026-10", "人民币");
+  assert.ok(!reply.text.includes("预计到账"));
+  assert.ok(!JSON.stringify(reply.review).includes("1194"));
 });
 
 test("receipts must agree with the displayed account, day and original window row", async () => {

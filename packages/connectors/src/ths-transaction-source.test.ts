@@ -125,6 +125,35 @@ function reject(input: Inputs, reason?: LedgerSourceReason) {
   );
 }
 
+test("fund confirmations preserve currency counterevidence without filling an unknown directory currency", async () => {
+  const inputs = [
+    { ...statement, currency: "USD" },
+    { ...statement, data: [{ ...confirmation, currencyCode: "usd" }] },
+  ];
+  const results = await Promise.all(
+    inputs.map((confirmations) => read({ accounts: fund, confirmations }))
+  );
+  for (const { accounts } of results) {
+    assert.equal(accounts[0]?.currency, null);
+    assert.equal(accounts[0]?.statementCurrency, "USD");
+  }
+  const original = await read({ accounts: fund });
+  assert.equal(original.accounts[0]?.statementCurrency, undefined);
+  const known = await read({
+    accounts: { cust_id: [{ ...fund.cust_id[0], currency: "CNY" }] },
+    confirmations: { ...statement, currencyCode: "cny" },
+  });
+  assert.equal(known.accounts[0]?.currency, "CNY");
+  assert.equal(known.accounts[0]?.statementCurrency, undefined);
+  await reject(
+    {
+      accounts: fund,
+      confirmations: { ...statement, currencyCode: "a".repeat(257) },
+    },
+    "invalid_data"
+  );
+});
+
 test("a contradictory stock page is distinct from malformed metadata and a partial response", async () => {
   const cases = [
     [{ page: "1" }, "pagination"],
