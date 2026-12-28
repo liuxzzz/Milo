@@ -375,3 +375,25 @@ test("repeated closing imports with equivalent balances preserve cross-month cos
   assert.ok(conflict.text.includes("缺少可核对的期末"), conflict.text);
   assert.ok(!conflict.text.includes("298.00"));
 });
+
+test("foreign market observations remain available as latest quotes, not opening or closing cost evidence", async () => {
+  const { ask } = session([
+    calendarMonth(october, "stock", "HK"),
+    calendarMonth(november, "stock", "HK"),
+  ]);
+  const response = await ask(positionQuery);
+  assert.ok(
+    response.text.includes("最新快照，仅供参考") &&
+      response.text.includes("收盘时点"),
+    response.text
+  );
+  assert.ok(response.text.includes("净买入 100"));
+  assert.ok(!response.text.includes("期末剩余成本"));
+  const item = response.positionChart?.items[0]?.data;
+  assert.ok(item && !item.reconciled);
+  const pairResult = await ask(positionPair);
+  assert.equal(pairResult.positionChart?.items.length, 2);
+  for (const row of pairResult.positionChart.items) {
+    assert.ok(row.data && !row.data.reconciled);
+  }
+});

@@ -347,3 +347,42 @@ test("repeated closing balances compare units and value exactly while preserving
     assert.equal(result.closing, undefined, JSON.stringify(changes));
   }
 });
+
+test("mainland closing time cannot certify other markets even if a domestic-looking code and assets match", () => {
+  const sample = snapshot({ sourceAsOf: `${end}T15:25:00+08:00` });
+  for (const market of ["HK", "HKEX", "US", "unknown"]) {
+    const item = {
+      symbol,
+      name: holding.name,
+      market,
+      type: "stock",
+      profit: "0",
+    };
+    const records = [
+      { total: "0", items: [item], days: [] },
+      {
+        total: "0",
+        items: [],
+        days: [{ date: end, profit: "0", items: [item] }],
+      },
+    ];
+    for (const attribution of records) {
+      const value = selectPositionPoints({
+        ...input,
+        books: [{ ...book, attribution }],
+        snapshots: [sample],
+      });
+      assert.equal(value.closing, undefined, market);
+      assert.deepEqual(value.latest?.point.holding, holding);
+      assert.ok(value.notes.join("").includes("收盘时点"));
+    }
+  }
+  const foreign = selectPositionPoints({
+    ...input,
+    symbol: "00700",
+    books: [{ ...book, transactions: [{ ...trade, symbol: "00700" }] }],
+    snapshots: [snapshot({ holdings: [{ ...holding, symbol: "00700" }] })],
+  });
+  assert.ok(foreign.latest && !foreign.closing);
+  assert.ok(selectPositionPoints({ ...input, snapshots: [sample] }).closing);
+});

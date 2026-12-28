@@ -1,5 +1,12 @@
 import type { ThsHistoryAccount } from "@milo/contracts";
 
+// The existing boundary reader uses the mainland 15:00 close. Do not
+// apply that clock to foreign markets, even with matching balances.
+export const mainlandMarket =
+  /^(?:SH|SZ|BJ|SSE|SZSE|BSE|XSHG|XSHE|沪市|深市|北交所)$/iu;
+export const mainlandStock =
+  /^(?:00[0-3]|30[01]|60[0135]|68[89]|[48]\d{2}|92\d)\d{3}$/u;
+
 const placeholder = /^(?:-+|未知|无|null|n\/a|unknown)$/iu;
 const cashOnly =
   /^(?:银证转账|银证转入|银证转出|银行转证券|证券转银行|入金|出金|存款|取款|结息|利息入账)$/u;

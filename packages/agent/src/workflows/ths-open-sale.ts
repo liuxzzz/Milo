@@ -8,7 +8,11 @@ import { itemMatches } from "./ths-contribution.js";
 import { endDay, rangeMonths } from "./ths-cycle-evidence.js";
 import { selectPositionPoints } from "./ths-position-points.js";
 import type { ReadPositionSnapshots } from "./ths-position-review.js";
-import { stockCoverageIssue } from "./ths-stock-evidence.js";
+import {
+  mainlandMarket,
+  mainlandStock,
+  stockCoverageIssue,
+} from "./ths-stock-evidence.js";
 import type { WindowSource } from "./ths-window-rows.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
@@ -29,12 +33,6 @@ interface Check {
   text: string;
 }
 
-// The existing boundary reader uses the mainland 15:00 close. Do not
-// apply that clock to foreign markets, even with matching balances.
-const mainlandMarket =
-  /^(?:SH|SZ|BJ|SSE|SZSE|BSE|XSHG|XSHE|沪市|深市|北交所)$/iu;
-const mainlandStock =
-  /^(?:00[0-3]|30[01]|60[0135]|68[89]|[48]\d{2}|92\d)\d{3}$/u;
 function otherInstrument(book: ThsHistoryAccount, symbol: string) {
   const report = book.attribution;
   return (

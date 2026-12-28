@@ -10,6 +10,7 @@ import { Decimal } from "@milo/domain";
 import { z } from "zod";
 import { positionInstrumentKey } from "./ths-contribution.js";
 import { rangeMonths } from "./ths-cycle-evidence.js";
+import { mainlandMarket, mainlandStock } from "./ths-stock-evidence.js";
 
 interface Selection {
   books: ThsHistoryAccount[];
@@ -57,7 +58,7 @@ function sourceTime(raw: string | null, importedAt: string) {
 function addInstruments(
   book: ThsHistoryAccount,
   symbol: string,
-  instruments: Set<string>
+  instruments: Map<string, string>
 ) {
   const report = book.attribution;
   if (!report) {
@@ -66,7 +67,7 @@ function addInstruments(
   for (const items of [report.items, ...report.days.map((d) => d.items)]) {
     for (const row of items ?? []) {
       if (row.symbol === symbol) {
-        instruments.add(positionInstrumentKey(row));
+        instruments.set(positionInstrumentKey(row), row.market);
       }
     }
   }
@@ -94,7 +95,7 @@ function security(
 ) {
   const names = new Set<string>();
   const others = new Set<string>();
-  const instruments = new Set<string>();
+  const instruments = new Map<string, string>();
   for (const book of books) {
     for (const row of [...book.transactions, ...(book.cleared ?? [])]) {
       if (row.name && row.symbol) {
@@ -107,7 +108,13 @@ function security(
   if (names.size > 1 || instruments.size > 1 || (name && others.has(name))) {
     return;
   }
-  return { symbol, name };
+  // An explicit market always takes precedence over a code pattern.
+  const [market] = instruments.values();
+  const mainland =
+    market === undefined
+      ? mainlandStock.test(symbol)
+      : mainlandMarket.test(market);
+  return { symbol, name, mainland };
 }
 
 function readAccount(snapshot: LedgerAccountList, id: string) {
@@ -272,6 +279,12 @@ export function selectPositionPoints(input: Selection): Points {
     books.length !== rangeMonths(start.slice(0, 7), end.slice(0, 7)).length
   ) {
     result.notes.push("月报未覆盖所查区间，未关联历史持仓。");
+    return result;
+  }
+  if (!target.mainland) {
+    result.notes.push(
+      "无法按境内股票收盘时点核实该市场的历史持仓，仅列区间买卖和可用的最新快照。"
+    );
     return result;
   }
   const before = new Date(Date.parse(start) - dayMs).toISOString().slice(0, 10);
