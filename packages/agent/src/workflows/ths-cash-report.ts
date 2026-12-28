@@ -80,6 +80,14 @@ function residuals(months: Month[]) {
   return `各月差额为 ${items.join("、")}${more}。`;
 }
 
+function profitIssues(months: Month[]) {
+  const issues = months.flatMap((m) =>
+    m.profitIssue ? [`${m.month} ${m.profitIssue}`] : []
+  );
+  const more = issues.length > 3 ? "其余月份见「按月明细」。" : "";
+  return issues.slice(0, 3).join("") + more;
+}
+
 function summary(report: Report) {
   if (report.kind === "unavailable") {
     return report.notes.join("");
@@ -94,6 +102,7 @@ function summary(report: Report) {
   return [
     monthly(report, raw),
     status +
+      profitIssues(report.months) +
       residuals(report.months) +
       report.notes.slice(0, limit).join("") +
       more,
@@ -110,7 +119,7 @@ function detail(report: Report, row: Month) {
   if (!report.reconciled && row.reconciled && !notes.length) {
     notes.push("区间仍有未核实的变动。");
   }
-  return [monthly(row, row.rawMoneyOut), notes.join("")]
+  return [monthly(row, row.rawMoneyOut), row.profitIssue, notes.join("")]
     .filter(Boolean)
     .join("\n\n");
 }

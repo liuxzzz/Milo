@@ -3,6 +3,7 @@ import type { Decimal } from "decimal.js";
 import { z } from "zod";
 import { Money, money } from "./ths-attribution.js";
 import { thsCurrencyCode } from "./ths-cycle.js";
+import { monthProfitIssue, periodProfitIssues } from "./ths-profit-check.js";
 
 type Amount = Decimal | null;
 type Day = ThsHistoryAccount["daily"][number];
@@ -21,6 +22,7 @@ interface Amounts {
 interface CashMonth extends Amounts {
   month: string;
   notes: string[];
+  profitIssue?: string | undefined;
   rawMoneyOut: Amount;
   reconciled: boolean;
 }
@@ -184,6 +186,13 @@ function dailyRange(
       }
     }
   }
+  const issues = periodProfitIssues(books, start, end, through);
+  for (const { month, detail } of issues.slice(0, 3)) {
+    notes.push(`${month} ${detail}`);
+  }
+  if (issues.length > 3) {
+    notes.push(`共 ${issues.length} 个月未能与日盈亏核对，仅列前三个月。`);
+  }
   notes.push(
     "区间未覆盖完整月报，不套用月度资金汇总，也不从资产变化倒推转账。"
   );
@@ -244,6 +253,7 @@ function analyzeMonth(
     change: difference(endAsset, startAsset),
     moneyIn: moneyIn?.gte(0) ? moneyIn : null,
     rawMoneyOut: read(cash?.moneyOut),
+    profitIssue: monthProfitIssue(book),
     profit: read(book.profit),
     cashProfit: read(cash?.profit),
     bonus: read(cash?.bonus),
@@ -274,6 +284,7 @@ function analyzeMonth(
   row.unexplained = difference(difference(row.change, row.netIn), profit);
   row.reconciled = Boolean(
     currency &&
+      !row.profitIssue &&
       validBonus &&
       profit &&
       cashProfit?.eq(profit) &&

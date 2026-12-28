@@ -83,7 +83,8 @@ export function trendGroups({ data, windows }: Evidence, scope: TrendScope) {
     if (!contributionMatches(book, i + 1, scope)) {
       continue;
     }
-    const periods = windows.map(({ directory, period }) => ({
+    const periods = windows.map(({ directory, period, through }) => ({
+      through,
       start: period.start,
       end: period.end,
       books: directory.sources.get(book.externalId) ?? [],

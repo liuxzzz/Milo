@@ -78,8 +78,8 @@ export function comparisonGroups(
       continue;
     }
     const result = compareThsPeriods(
-      { ...earlier.period, books: left },
-      { ...later.period, books: right }
+      { ...earlier.period, books: left, through: earlier.through },
+      { ...later.period, books: right, through: later.through }
     );
     const available = result.lines.filter(
       (row) =>

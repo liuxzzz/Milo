@@ -53,14 +53,15 @@ function periodGroup(
   account: ThsHistoryAccount,
   index: number,
   scope: Scope,
-  range: Snapshot
+  range: Snapshot,
+  through?: string
 ): ContributionGroup {
   const unit =
     account.currency && currency.test(account.currency)
       ? account.currency.toUpperCase()
       : "币种未知";
   const kind = account.kind === "stock" ? "股票" : "基金";
-  const result = attributeThsPeriod(books, range.start, range.end);
+  const result = attributeThsPeriod(books, range.start, range.end, through);
   const cutoff =
     result.lastDay && range.start !== range.end
       ? ` · 共 ${result.days} 天有记录，最近一天为 ${result.lastDay}`
@@ -68,7 +69,12 @@ function periodGroup(
   const group: ContributionGroup = {
     currency: `账户 ${index} · ${unit}`,
     header: `账户 ${index}（${kind} · ${unit}）${cutoff}`,
-    note: result.note,
+    note:
+      result.note +
+      (result.profitIssues
+        ?.slice(0, 3)
+        .map(({ month, detail }) => `${month} ${detail}`)
+        .join("") ?? ""),
     lines: [],
   };
   return result.report ? rankGroup(group, result.report, scope) : group;
@@ -263,7 +269,9 @@ async function renderPeriod(turn: PeriodTurn, range: Period, text: string) {
       return [];
     }
     const books = current.sources.get(account.externalId) ?? [];
-    return [periodGroup(books, account, i + 1, scope, period)];
+    return [
+      periodGroup(books, account, i + 1, scope, period, months.at(-1)?.through),
+    ];
   });
   const single = range.start === range.end;
   const dates = single ? range.start : `${range.start} 至 ${range.end}`;

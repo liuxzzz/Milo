@@ -303,3 +303,47 @@ test("combine only the same account kind and denomination, with an explicit warn
     assert.ok(result.note.length > 0);
   }
 });
+
+test("only reports fully covered by the query can flag a monthly P&L discrepancy", () => {
+  const middle: Day = { date: "2026-01-05", profit: "1", items: [item("1")] };
+  const final: Day = { ...middle, date: "2026-02-07" };
+  const books = [
+    book([first]),
+    { ...book([middle]), profit: "2" },
+    { ...book([final]), profit: "3" },
+  ];
+  const range = attributeThsPeriod(books, start, final.date, "2026-02-28");
+  assert.deepEqual(
+    range.profitIssues?.map((gap) => gap.month),
+    ["2026-01"]
+  );
+  assert.equal(range.report?.reconciled, false);
+  assert.equal(range.report?.total?.toString(), "3.01");
+  assert.equal(range.report?.subtotal.toString(), "3.01");
+  const toDate = attributeThsPeriod(books, start, final.date, final.date);
+  assert.deepEqual(
+    toDate.profitIssues?.map((gap) => gap.month),
+    ["2026-01", "2026-02"]
+  );
+  assert.doesNotMatch(toDate.note, privateFields);
+});
+
+test("compare unrounded daily sums at cents and preserve sub-cent disagreement", () => {
+  const days = ["2024-02-01", "2024-02-29"].map((date) => ({
+    date,
+    profit: "1.002",
+    items: [item("1.002")],
+  }));
+  const monthly = (profit: string | null) =>
+    attributeThsPeriod([{ ...book(days), profit }], "2024-02-01", "2024-02-29");
+  assert.equal(monthly("2").report?.reconciled, true);
+  const crossing = monthly("2.005");
+  assert.ok(crossing.profitIssues?.[0]?.detail.includes("差额 0.001"));
+  assert.equal(crossing.report?.reconciled, false);
+  for (const missing of [null, "1e999", "1e-999", "NaN"]) {
+    const incomplete = monthly(missing);
+    assert.equal(incomplete.report?.reconciled, false);
+    assert.ok(incomplete.profitIssues?.[0]?.detail.includes("缺少有效"));
+    assert.equal(incomplete.report?.total?.toString(), "2.004");
+  }
+});

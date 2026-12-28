@@ -6,6 +6,7 @@ export interface Window {
   books: ThsHistoryAccount[];
   end: string;
   start: string;
+  through?: string | undefined;
 }
 type Period = ReturnType<typeof attributeThsPeriod>;
 type Calendar = NonNullable<ThsHistoryAccount["attribution"]>;
@@ -79,7 +80,12 @@ function invalid({ profit }: { profit: string | null }) {
 function checked<T extends { profit: string | null }>(row: T) {
   return invalid(row) ? { ...row, profit: null } : row;
 }
-export function attributeWindow({ books, start, end }: Window): Period {
+export function attributeWindow({
+  books,
+  start,
+  end,
+  through,
+}: Window): Period {
   const safe = books.map((book) => {
     const { attribution } = book;
     if (!attribution) {
@@ -96,7 +102,7 @@ export function attributeWindow({ books, start, end }: Window): Period {
       attribution: { ...attribution, days },
     };
   });
-  return attributeThsPeriod(safe, start, end);
+  return attributeThsPeriod(safe, start, end, through);
 }
 
 function key(row: Identity) {

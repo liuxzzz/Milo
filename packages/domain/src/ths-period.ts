@@ -8,6 +8,7 @@ import {
   money,
   same,
 } from "./ths-attribution.js";
+import { periodProfitIssues } from "./ths-profit-check.js";
 
 type Report = NonNullable<ReturnType<typeof attributeThsAccount>>;
 type Calendar = NonNullable<ThsHistoryAccount["attribution"]>;
@@ -17,6 +18,7 @@ interface Period {
   days: number;
   lastDay?: string | undefined;
   note: string;
+  profitIssues?: ReturnType<typeof periodProfitIssues>;
   report: Report | null;
 }
 
@@ -218,11 +220,12 @@ function compare(
 }
 
 /** One monthly book per calendar month, starting with the month of start.
- * Use only in-range daily amounts. Monthly totals and sales are not inputs. */
+ * Daily evidence alone determines amounts. Check full reports separately. */
 export function attributeThsPeriod(
   books: ThsHistoryAccount[],
   start: string,
-  end: string
+  end: string,
+  through?: string
 ): Period {
   const issue = checkBooks(books, start, end);
   if (issue) {
@@ -258,18 +261,33 @@ export function attributeThsPeriod(
   const dates = [...new Set([...calendar.keys(), ...daily.keys()])].sort();
   const days = dates.length;
   const lastDay = dates.at(-1);
+  const profitIssues = periodProfitIssues(books, start, end, through);
   if (emptyMonth) {
     const note = days
       ? "部分月份在所选日期内没有盈亏记录，无法核实完整区间。"
       : noRows;
-    return { report: null, note, days, lastDay };
+    return { report: null, note, days, lastDay, profitIssues };
   }
   const oldDates = dates.filter(
     (d) => calendar.has(d) && !calendar.get(d)?.items
   );
   if (oldDates.length) {
-    return { report: null, note: legacy + issueDates(oldDates), days, lastDay };
+    return {
+      report: null,
+      note: legacy + issueDates(oldDates),
+      days,
+      lastDay,
+      profitIssues,
+    };
   }
   const report = compare(dates, calendar, daily, notes);
-  return { report, note: [...notes].join(""), days, lastDay };
+  if (profitIssues.length) {
+    report.reconciled = false;
+    const months = profitIssues.slice(0, 3).map((entry) => entry.month);
+    const more = profitIssues.length > months.length ? " 等" : "";
+    notes.add(
+      `${months.join("、")}${more} 的月报与逐日盈亏未核对一致，区间金额仅为已返回的日盈亏小计。`
+    );
+  }
+  return { report, note: [...notes].join(""), days, lastDay, profitIssues };
 }
