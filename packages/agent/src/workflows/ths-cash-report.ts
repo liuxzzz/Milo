@@ -4,6 +4,10 @@ import type {
   ThsHistoryAccount,
 } from "@milo/contracts";
 import { analyzeThsCash, type Decimal } from "@milo/domain";
+import {
+  accountsInRange,
+  missingAccountRecords,
+} from "./ths-period-evidence.js";
 import type { PeriodContext } from "./ths-period-review.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
@@ -153,18 +157,18 @@ function records(context: PeriodContext, scope: Scope, offset: number) {
   const entries: string[] = [];
   let count = 0;
   let hasMonthly = false;
-  for (const [index, account] of current.lookup.accounts.entries()) {
-    const number = index + 1;
-    if (
-      (scope.account !== undefined && scope.account !== number) ||
-      (scope.asset && scope.asset !== account.kind)
-    ) {
+  for (const { account, number, books } of accountsInRange(current, scope)) {
+    const kind = account.kind === "stock" ? "股票" : "基金";
+    if (books.length < months.length) {
+      if (count >= start && count < start + pageSize) {
+        const note = missingAccountRecords(months, account.externalId);
+        entries.push(`**账户 ${number} · ${kind}**\n\n${note}`);
+      }
+      count += 1;
       continue;
     }
-    const books = current.sources.get(account.externalId) ?? [];
     const report = analyzeThsCash(books, period.start, period.end, through);
     hasMonthly ||= report.kind === "monthly";
-    const kind = account.kind === "stock" ? "股票" : "基金";
     const unit = report.currency ?? "币种未知";
     const label = `账户 ${number} · ${kind} · ${unit}`;
     // An account without complete monthly evidence still gets a visible

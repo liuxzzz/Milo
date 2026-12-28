@@ -124,6 +124,40 @@ export function periodDirectory(
   return { lookup: { ...data, accounts }, sources };
 }
 
+// The directory also contains accounts from the selected month. They
+// reserve their numbers but do not establish presence in a historical range.
+export function accountsInRange(
+  directory: ReturnType<typeof periodDirectory>,
+  scope: Scope
+) {
+  return directory.lookup.accounts.flatMap((account, index) => {
+    const number = index + 1;
+    const books = directory.sources.get(account.externalId);
+    if (
+      (scope.account && scope.account !== number) ||
+      (scope.asset && scope.asset !== account.kind) ||
+      !(books || scope.account)
+    ) {
+      return [];
+    }
+    return [{ account, number, books: books ?? [] }];
+  });
+}
+
+export function missingAccountRecords(
+  months: StoredThsMonth[],
+  externalId: string
+) {
+  const missing = months.filter(
+    (month) => !month.accounts.some((a) => a.externalId === externalId)
+  );
+  const list = missing
+    .slice(0, 12)
+    .map((m) => m.month)
+    .join("、");
+  return `${list}${missing.length > 12 ? " 等" : ""} 的月报中没有该账户记录，无法核实整个区间的盈亏，不按零计算。`;
+}
+
 export interface PeriodEvidence {
   directory: ReturnType<typeof periodDirectory>;
   months: StoredThsMonth[];

@@ -153,7 +153,8 @@ test("a detail page may split the same account across months and preserves missi
   assert.deepEqual(numbers(last.text), ["2", "2", "3"]);
   assert.ok(last.text.includes("账户 2 · 股票 · CNY · 1926-03"));
   assert.ok(
-    last.text.includes("缺少账户月报") && last.text.includes("返回资产变动")
+    last.text.includes("1926-01、1926-02、1926-03 的月报中没有该账户记录") &&
+      last.text.includes("返回资产变动")
   );
   assert.deepEqual(numbers(render({ cashDetail: true, account: 2 }).text), [
     "2",

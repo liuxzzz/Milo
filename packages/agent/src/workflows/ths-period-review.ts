@@ -15,6 +15,8 @@ import {
 } from "./ths-contribution.js";
 import { parseThsPeriod } from "./ths-period.js";
 import {
+  accountsInRange,
+  missingAccountRecords,
   type PeriodEvidence,
   type PeriodTurn,
   periodDirectory,
@@ -53,22 +55,36 @@ function periodGroup(
   account: ThsHistoryAccount,
   index: number,
   scope: Scope,
-  range: Snapshot,
-  through?: string
+  { period: range, months }: PeriodContext
 ): ContributionGroup {
   const unit =
     account.currency && currency.test(account.currency)
       ? account.currency.toUpperCase()
       : "币种未知";
   const kind = account.kind === "stock" ? "股票" : "基金";
-  const result = attributeThsPeriod(books, range.start, range.end, through);
+  const header = `账户 ${index}（${kind} · ${unit}）`;
+  const label = `账户 ${index} · ${unit}`;
+  if (books.length < months.length) {
+    return {
+      currency: label,
+      header: `账户 ${index}（${kind}）`,
+      lines: [],
+      note: missingAccountRecords(months, account.externalId),
+    };
+  }
+  const result = attributeThsPeriod(
+    books,
+    range.start,
+    range.end,
+    months.at(-1)?.through
+  );
   const cutoff =
     result.lastDay && range.start !== range.end
       ? ` · 共 ${result.days} 天有记录，最近一天为 ${result.lastDay}`
       : "";
   const group: ContributionGroup = {
-    currency: `账户 ${index} · ${unit}`,
-    header: `账户 ${index}（${kind} · ${unit}）${cutoff}`,
+    currency: label,
+    header: header + cutoff,
     note:
       result.note +
       (result.profitIssues
@@ -264,15 +280,12 @@ async function renderPeriod(turn: PeriodTurn, range: Period, text: string) {
     };
   }
   scope.period = period;
-  const groups = current.lookup.accounts.flatMap((account, i) => {
-    if (!contributionMatches(account, i + 1, scope)) {
-      return [];
-    }
-    const books = current.sources.get(account.externalId) ?? [];
-    return [
-      periodGroup(books, account, i + 1, scope, period, months.at(-1)?.through),
-    ];
-  });
+  const groups = accountsInRange(current, scope).flatMap(
+    ({ account, number, books }) =>
+      contributionMatches(account, number, scope)
+        ? [periodGroup(books, account, number, scope, context)]
+        : []
+  );
   const single = range.start === range.end;
   const dates = single ? range.start : `${range.start} 至 ${range.end}`;
   if (!groups.length) {
