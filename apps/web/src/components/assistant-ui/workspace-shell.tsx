@@ -14,6 +14,8 @@ import {
   savedReviewMonth,
   saveSelectedMonth,
   validMonth,
+  type WelcomeReport,
+  welcomeReport,
   workspaceId,
 } from "./history-ui";
 import { LedgerSetup } from "./ledger-setup";
@@ -23,7 +25,11 @@ import { PeriodicDialog } from "./periodic-dialog";
 import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
 import { useLedger } from "./use-ledger";
 
-function LocalControls() {
+interface WelcomeLinks {
+  onReport?: ((month: string, question?: string) => void) | undefined;
+}
+
+function LocalControls({ onReport }: WelcomeLinks) {
   const [open, setOpen] = useState(false);
   const { unread, failed, refresh } = usePeriodicInbox();
   const show = useCallback(() => setOpen(true), []);
@@ -33,18 +39,27 @@ function LocalControls() {
       <MemoryLauncher />
       <PeriodicButton failed={failed} onOpen={show} unread={unread} />
       {open === true && (
-        <PeriodicDialog command="" onClose={close} onUpdate={refresh} />
+        <PeriodicDialog
+          command=""
+          onClose={close}
+          onReview={onReport}
+          onSync={onReport}
+          onUpdate={refresh}
+        />
       )}
     </div>
   );
 }
 
-function Welcome({ children }: { children: ReactNode }) {
+function Welcome({
+  children,
+  onReport,
+}: WelcomeLinks & { children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-5 pt-10 pb-[max(2.5rem,12dvh)]">
       <h1 className="milo-signature mb-9">Milo</h1>
       {children}
-      <LocalControls />
+      <LocalControls onReport={onReport} />
     </div>
   );
 }
@@ -97,7 +112,15 @@ function HoldingsChat({
   onSave,
   local,
   initialMode,
+  report,
+  onReport,
+  onDismiss,
+  onMonth,
 }: {
+  report: WelcomeReport | null;
+  onReport: (month: string, question?: string) => void;
+  onDismiss: () => void;
+  onMonth: (month: string) => void;
   settings: ModelSettings;
   onSave: (settings: ModelSettings) => void;
   local: boolean;
@@ -105,16 +128,32 @@ function HoldingsChat({
 }) {
   const ledger = useLedger(initialMode);
   const holdings = hasThsHoldings(ledger.snapshot);
-  const review = useSavedReview(!(ledger.pending || holdings), initialMode);
+  const sync = report?.kind === "sync";
+  const review = useSavedReview(
+    !(ledger.pending || holdings || report),
+    initialMode
+  );
   const month = review.result?.month ?? null;
-  const openingMode = holdings ? initialMode : month;
+  const enterMonth = useCallback(
+    (value: string) => {
+      review.enterMonth(value);
+      onMonth(value);
+    },
+    [review.enterMonth, onMonth]
+  );
+  const question = report?.kind === "review" ? report.request : null;
+  const openingMode = question || holdings ? initialMode : month;
+  const offerMonth = sync
+    ? ledger.snapshot !== null
+    : review.result?.failed === false && month === null;
   const model = (
     <ModelControl local={local} onSave={onSave} settings={settings} />
   );
-  if (holdings || (review.requested && month !== null)) {
+  if (!sync && (holdings || question || (review.requested && month !== null))) {
     return (
       <AssistantWorkspace
         initialMode={openingMode}
+        initialReview={question}
         ledger={ledger}
         local={local}
         model={model}
@@ -123,7 +162,7 @@ function HoldingsChat({
     );
   }
   return (
-    <Welcome>
+    <Welcome onReport={onReport}>
       <div className="milo-composer bg-sheet w-full max-w-2xl rounded-[22px] border p-3 sm:p-4">
         {!settings.configured && (
           <h2 className="text-success px-2 pb-1 text-sm font-medium">
@@ -137,7 +176,7 @@ function HoldingsChat({
         >
           {model}
         </LedgerSetup>
-        {!(ledger.pending || review.result) && (
+        {!(ledger.pending || review.result || sync) && (
           <p className="text-muted-foreground px-2 py-3 text-sm" role="status">
             正在读取本机月报…
           </p>
@@ -156,15 +195,15 @@ function HoldingsChat({
             </Button>
           </div>
         )}
-        {review.result?.failed === false &&
-          month === null &&
-          !ledger.pending && (
-            <FirstMonthDialog
-              local={local}
-              needsConnection={ledger.snapshot?.authorized === false}
-              onEnter={review.enterMonth}
-            />
-          )}
+        {offerMonth && !ledger.pending && (
+          <FirstMonthDialog
+            local={local}
+            needsConnection={ledger.snapshot?.authorized === false}
+            onDismiss={onDismiss}
+            onEnter={sync ? enterMonth : review.enterMonth}
+            prompt={sync ? report.month : null}
+          />
+        )}
         {month !== null && (
           <Button
             className="mt-3 h-12 w-full rounded-xl"
@@ -187,6 +226,27 @@ export function WorkspaceShell() {
   const [initialMode, setInitialMode] = useState(() =>
     readSelectedMonth(workspaceId)
   );
+  const [report, setReport] = useState<WelcomeReport | null>(null);
+  const openReport = useCallback(
+    (month: string, question?: string) => {
+      const entry = welcomeReport(month, question);
+      if (entry) {
+        setReport(entry);
+        if (entry.kind === "review") {
+          setInitialMode(month);
+        } else if (settings?.configured) {
+          // Cancelling the picker must not restart an automatic holdings import.
+          setInitialMode(allocationMode);
+        }
+      }
+    },
+    [settings?.configured]
+  );
+  const dismiss = useCallback(() => setReport(null), []);
+  const openMonth = useCallback((month: string) => {
+    setReport(null);
+    setInitialMode(month);
+  }, []);
   const enterLocal = useCallback(() => {
     saveSelectedMonth(workspaceId, allocationMode);
     setInitialMode(allocationMode);
@@ -233,9 +293,9 @@ export function WorkspaceShell() {
     );
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  if (!settings.configured && initialMode === null) {
+  if (!settings.configured && initialMode === null && !report) {
     return (
-      <Welcome>
+      <Welcome onReport={openReport}>
         {local ? (
           <div className="w-full max-w-[372px]">
             <ModelForm onSave={setSettings} settings={settings} />
@@ -264,9 +324,13 @@ export function WorkspaceShell() {
   }
   return (
     <HoldingsChat
-      initialMode={initialMode}
+      initialMode={report?.kind === "sync" ? allocationMode : initialMode}
       local={local}
+      onDismiss={dismiss}
+      onMonth={openMonth}
+      onReport={openReport}
       onSave={setSettings}
+      report={report}
       settings={settings}
     />
   );

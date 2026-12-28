@@ -321,6 +321,9 @@ function MonthStatus({
       <>
         <p>{`截至 ${summary.through} · ${summary.accountCount} 个账户 · ${summary.transactionCount} 条流水`}</p>
         <p>本机保存于 {localCopyTime(summary.importedAt)}</p>
+        {needsConnection && !local && (
+          <p>如需重新同步，请在运行 Milo 的电脑上连接同花顺。</p>
+        )}
       </>
     );
   }
@@ -418,20 +421,29 @@ function ReviewLinks({
 export function FirstMonthDialog({
   local,
   needsConnection,
+  onDismiss,
   onEnter,
+  prompt,
 }: {
   local: boolean;
   needsConnection: boolean;
+  onDismiss: () => void;
   onEnter: (month: string) => void;
+  prompt: string | null;
 }) {
-  const [month, setMonth] = useState<string | null>(null);
-  const toggle = useCallback((open: boolean) => {
-    if (open) {
-      setMonth(takeFirstMonth() ?? currentMonth());
-    } else {
-      setMonth(null);
-    }
-  }, []);
+  const [manual, setManual] = useState<string | null>(null);
+  const month = prompt ?? manual;
+  const toggle = useCallback(
+    (open: boolean) => {
+      if (open) {
+        setManual(takeFirstMonth() ?? currentMonth());
+      } else {
+        setManual(null);
+        onDismiss();
+      }
+    },
+    [onDismiss]
+  );
   return (
     <Dialog onOpenChange={toggle} open={month !== null}>
       <DialogTrigger asChild>

@@ -206,7 +206,7 @@ function Missing({
       <p className="text-muted-foreground leading-6">
         以下月份的记录没有覆盖完整区间。请在「本机复盘」手动同步，主机会再检查本期数据。
         {onSync === undefined &&
-          "若还在首次设置，请先选择「仅使用本机复盘」，按提示连接同花顺并同步持仓。"}
+          "首次连接同花顺请在主机上完成。可单独同步月报，无需先导入持仓。"}
       </p>
       {months.map((month) => (
         <div

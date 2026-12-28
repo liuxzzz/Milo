@@ -42,13 +42,14 @@ import { bindCurveAction } from "./curve-ui";
 import { habitsTarget } from "./habits-ui";
 import {
   allocationMode,
-  canRetryTurn,
+  blocksPeriodicReview,
   canUseMode,
   chatScope,
   draftKey,
   historyLabel,
   workspaceId as id,
   type MonthlyQuestion,
+  periodicRequest,
   sameScope,
   saveSelectedMonth,
   startMonthlyReport,
@@ -136,12 +137,14 @@ export function AssistantWorkspace({
   model,
   local,
   initialMode,
+  initialReview,
   modelConfigured,
 }: {
   ledger: LedgerConnection;
   model: ReactNode;
   local: boolean;
   initialMode: string | null;
+  initialReview: ReviewRequest | null;
   modelConfigured: boolean;
 }) {
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
@@ -373,10 +376,14 @@ export function AssistantWorkspace({
   }, []);
   const lastTurn = turns.at(-1);
   const blocked = !ready || running || remoteBusy || ledger.pending;
-  // A report must not displace a retry, but an inaccessible holdings turn
-  // cannot be retried from a workspace with only a monthly archive.
   const reportBlocked =
-    blocked || canRetryTurn(lastTurn, modelConfigured, ledger.snapshot);
+    blocked ||
+    blocksPeriodicReview(
+      lastTurn,
+      modelConfigured,
+      ledger.snapshot,
+      ledger.needsRead
+    );
   const submitAllocation = useCallback(
     (question: string, after: string | null, entering = false) => {
       if (
@@ -437,22 +444,53 @@ export function AssistantWorkspace({
   );
   const reviewEdition = useCallback(
     (value: string, question: string) => {
-      if (active.current || reportBlocked) {
+      const request = periodicRequest(value, question);
+      if (active.current || reportBlocked || !request) {
         return;
       }
       selectMonth(value);
-      return sendReview(
-        {
-          question: `全部账户，${question}`,
-          historyMonth: value,
-          local: true,
-          answer: null,
-        },
-        lastTurn?.id ?? null
-      );
+      return sendReview(request, lastTurn?.id ?? null);
     },
     [reportBlocked, lastTurn, selectMonth, sendReview]
   );
+  // The welcome inbox opens before the shared transcript has loaded. Consume
+  // its explicit click once, without replacing another device's pending turn.
+  const pendingReview = useRef(initialReview);
+  useEffect(() => {
+    const request = pendingReview.current;
+    if (!request || (!error && (!ready || ledger.pending))) {
+      return;
+    }
+    pendingReview.current = null;
+    if (error || reportBlocked || active.current) {
+      const previous = lastTurn && turnMode(lastTurn);
+      if (
+        !remoteBusy &&
+        lastTurn?.answer === null &&
+        previous &&
+        canSelect(previous)
+      ) {
+        selectMonth(previous);
+      }
+      setNotice(
+        error
+          ? "对话恢复后，请从定期复盘重新选择要查的问题。"
+          : "请先处理上次提问，再从定期复盘继续查。"
+      );
+      return;
+    }
+    void sendReview(request, lastTurn?.id ?? null);
+  }, [
+    canSelect,
+    error,
+    lastTurn,
+    ledger.pending,
+    ready,
+    remoteBusy,
+    reportBlocked,
+    selectMonth,
+    sendReview,
+  ]);
   function submitReview(request: ReviewRequest, after: string) {
     if (
       active.current ||

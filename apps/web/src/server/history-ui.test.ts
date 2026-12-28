@@ -10,7 +10,7 @@ import {
 } from "@milo/contracts";
 import {
   allocationMode,
-  canRetryTurn,
+  blocksPeriodicReview,
   canUseMode,
   chatScope,
   currentMonth,
@@ -30,6 +30,7 @@ import {
   takeFirstMonth,
   validMonth,
   visibleTurn,
+  welcomeReport,
   workspaceId,
 } from "../components/assistant-ui/history-ui";
 import { chatPayload } from "../lib/chat-context";
@@ -71,18 +72,42 @@ test("an unavailable holdings retry does not block a periodic report in a month-
   });
   for (const mode of [null, allocationMode]) {
     const turn = pending(mode);
-    assert.equal(canRetryTurn(turn, true, noHoldings), false);
-    assert.equal(canRetryTurn(turn, true, emptyThs), true);
-    assert.equal(canRetryTurn(turn, false, emptyThs), mode === allocationMode);
+    assert.equal(blocksPeriodicReview(turn, true, noHoldings), false);
+    assert.equal(blocksPeriodicReview(turn, true, emptyThs), true);
+    assert.equal(
+      blocksPeriodicReview(turn, false, emptyThs),
+      mode === allocationMode
+    );
     assert.equal(sameScope(turn, "2025-01"), false);
   }
   const monthly = pending("2025-01");
-  assert.equal(canRetryTurn(monthly, false, null), true);
+  assert.equal(blocksPeriodicReview(monthly, false, null), true);
   assert.equal(
-    canRetryTurn({ ...monthly, answer: "已完成" }, false, null),
+    blocksPeriodicReview({ ...monthly, answer: "已完成" }, false, null),
     false
   );
-  assert.equal(canRetryTurn(undefined, true, emptyThs), false);
+  assert.equal(blocksPeriodicReview(undefined, true, emptyThs), false);
+});
+
+test("a failed ledger read keeps pending questions retryable until the holdings state is known", () => {
+  for (const mode of [null, allocationMode, "2025-01"]) {
+    const turn = {
+      ...chatScope(mode),
+      id: randomUUID(),
+      question: "继续",
+      answer: null,
+    };
+    assert.ok(blocksPeriodicReview(turn, true, null, true));
+    assert.ok(blocksPeriodicReview(turn, true, noHoldings, true));
+    assert.equal(
+      blocksPeriodicReview(turn, true, noHoldings, false),
+      mode === "2025-01"
+    );
+    assert.equal(
+      blocksPeriodicReview({ ...turn, answer: "已完成" }, true, null, true),
+      false
+    );
+  }
 });
 
 test("a confirmed empty THS snapshot remains usable even after authorization expires", () => {
@@ -104,6 +129,56 @@ test("month-only entry restores a saved selection or opens the latest available 
   }
   assert.equal(savedReviewMonth("2025-03", [], latest), null);
   assert.equal(savedReviewMonth(null, [{ month: "2025-04" }], latest), null);
+});
+
+test("welcome inbox keeps missing months as picker suggestions and never creates a question for them", () => {
+  assert.deepEqual(welcomeReport("2025-11"), {
+    kind: "sync",
+    month: "2025-11",
+  });
+  for (const mode of ["", allocationMode, "2025-13", "9999-12"]) {
+    assert.equal(welcomeReport(mode), null);
+    assert.equal(welcomeReport(mode, "2025-10-27到2025-11-02的收益归因"), null);
+  }
+});
+
+test("welcome inbox asks locally for all accounts over the original weekly interval without requiring a model or holdings", () => {
+  const month = "2025-11";
+  const previous: ConversationTurn = {
+    id: randomUUID(),
+    ...chatScope(month),
+    question: "只看账户2",
+    answer: "已筛选",
+    review: {
+      kind: "ths",
+      month,
+      account: 2,
+      revision: randomUUID(),
+      view: "trades",
+    },
+  };
+  for (const topic of ["收益归因", "交易频率", "原则偏差"]) {
+    const question = `2025-10-27到2025-11-02的${topic}`;
+    const entry = welcomeReport(month, question);
+    assert.ok(entry?.kind === "review");
+    const turn = { ...entry.request, id: randomUUID() };
+    for (const snapshot of [
+      noHoldings,
+      { ...emptyThs, source: "csv" as const },
+      { ...emptyThs, authorized: false },
+    ]) {
+      assert.ok(canUseMode(turn.historyMonth, false, snapshot));
+      assert.equal(
+        shouldImportOnOpen(turn.historyMonth, snapshot, null),
+        false
+      );
+    }
+    assert.deepEqual(JSON.parse(chatPayload([previous, turn]).body), {
+      local: true,
+      historyMonth: month,
+      messages: [{ role: "user", content: `全部账户，${question}` }],
+    });
+  }
 });
 
 test("monthly shortcuts stay local to the selected month and preserve same-month retries", () => {

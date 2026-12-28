@@ -91,6 +91,38 @@ export function chatScope(month: string | null) {
     : ({ local: true, historyMonth: month } as const);
 }
 
+// A missing-month reminder is only a picker suggestion. Never restore it
+// as the active scope before the owner confirms a sync or opens saved data.
+export type WelcomeReport =
+  | { kind: "sync"; month: string }
+  | { kind: "review"; request: ReviewRequest };
+
+export function periodicRequest(
+  month: string,
+  question: string
+): ReviewRequest | null {
+  if (!validMonth(month)) {
+    return null;
+  }
+  return {
+    question: `全部账户，${question}`,
+    historyMonth: month,
+    local: true,
+    answer: null,
+  };
+}
+
+export function welcomeReport(
+  month: string,
+  question?: string
+): WelcomeReport | null {
+  if (question === undefined) {
+    return validMonth(month) ? { kind: "sync", month } : null;
+  }
+  const request = periodicRequest(month, question);
+  return request && { kind: "review", request };
+}
+
 export const monthlyReports = [
   {
     label: "查看操作习惯",
@@ -198,16 +230,22 @@ export function visibleTurn(turn: ConversationTurn) {
   return turnMode(turn) !== undefined;
 }
 
-export function canRetryTurn(
+// Only a confirmed absence of holdings makes a holdings retry unavailable.
+// A failed status read must not let a report displace the unfinished turn.
+export function blocksPeriodicReview(
   turn: ConversationTurn | undefined,
   modelConfigured: boolean,
-  snapshot: LedgerStatus | null
+  snapshot: LedgerStatus | null,
+  needsRead = false
 ) {
   if (turn?.answer !== null) {
     return false;
   }
   const mode = turnMode(turn);
-  return mode !== undefined && canUseMode(mode, modelConfigured, snapshot);
+  return (
+    mode !== undefined &&
+    (needsRead || canUseMode(mode, modelConfigured, snapshot))
+  );
 }
 
 export function sameScope(turn: ConversationTurn, month: string | null) {
