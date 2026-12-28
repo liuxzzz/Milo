@@ -386,3 +386,96 @@ test("mainland closing time cannot certify other markets even if a domestic-look
   assert.ok(foreign.latest && !foreign.closing);
   assert.ok(selectPositionPoints({ ...input, snapshots: [sample] }).closing);
 });
+
+test("matching snapshots must agree on account currency even without a monthly currency", () => {
+  const foreign = snapshot({ currency: "HKD" });
+  for (const currency of ["CNY", null]) {
+    for (const snapshots of [
+      [snapshot(), foreign],
+      [foreign, snapshot()],
+    ]) {
+      const points = selectPositionPoints({
+        ...input,
+        books: [{ ...book, currency }],
+        snapshots,
+      });
+      assert.equal(points.closing, undefined);
+      assert.equal(
+        points.latest?.point.currency,
+        snapshots[0]?.accounts[0]?.currency
+      );
+      assert.ok(points.notes.join("").includes("币种"));
+    }
+  }
+});
+
+test("currency conflicts outside the matched closing day and asset do not invalidate the close", () => {
+  for (const other of [
+    snapshot({ currency: "HKD", sourceAsOf: "2026-12-17" }),
+    snapshot({ currency: "HKD", totalAsset: "1000.0000000000000001" }),
+    snapshot({ currency: "HKD", sourceAsOf: `${end} 14:59:59` }),
+  ]) {
+    for (const snapshots of [
+      [other, snapshot()],
+      [snapshot(), other],
+    ]) {
+      const points = selectPositionPoints({ ...input, snapshots });
+      assert.equal(points.closing?.point.currency, "CNY");
+      assert.ok(!points.notes.join("").includes("币种"));
+    }
+  }
+});
+
+test("repeated snapshots preserve the source case without inferring missing currency", () => {
+  const lower = snapshot({
+    currency: "cny",
+    holdings: [{ ...holding, currency: "cny" }],
+  });
+  const absent = snapshot({ currency: null });
+  for (const snapshots of [
+    [snapshot(), lower],
+    [lower, snapshot()],
+  ]) {
+    const points = selectPositionPoints({ ...input, snapshots });
+    assert.ok(points.closing);
+    assert.deepEqual(points.closing, points.latest);
+    assert.equal(
+      points.closing.point.holding?.currency,
+      snapshots[0]?.accounts[0]?.holdings[0]?.currency
+    );
+  }
+  for (const snapshots of [
+    [snapshot(), absent],
+    [absent, snapshot()],
+  ]) {
+    const points = selectPositionPoints({ ...input, snapshots });
+    assert.equal(points.closing?.point.currency, null);
+    assert.deepEqual(points.closing?.point.holding, holding);
+    assert.equal(
+      points.latest?.point.currency,
+      snapshots[0]?.accounts[0]?.currency
+    );
+  }
+});
+
+test("statement currency can contradict a closing snapshot but cannot supply missing currency", () => {
+  const unknown = { ...book, currency: null };
+  const opening = snapshot({ sourceAsOf: "2026-11-30", totalAsset: "800" });
+  const conflict = selectPositionPoints({
+    ...input,
+    books: [{ ...unknown, statementCurrency: "USD" }],
+    snapshots: [snapshot(), opening],
+  });
+  assert.ok(conflict.latest && !conflict.opening && !conflict.closing);
+  assert.ok(conflict.notes.join("").includes("币种"));
+  for (const currency of [null, "CNY"]) {
+    const result = selectPositionPoints({
+      ...input,
+      books: [{ ...unknown, statementCurrency: "cny" }],
+      snapshots: [snapshot({ currency }), opening],
+    });
+    assert.equal(result.opening?.point.currency, "CNY");
+    assert.equal(result.closing?.point.currency, currency);
+    assert.deepEqual(result.notes, []);
+  }
+});

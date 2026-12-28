@@ -6,7 +6,7 @@ import {
   parseLedgerTime,
   type ThsHistoryAccount,
 } from "@milo/contracts";
-import { Decimal } from "@milo/domain";
+import { Decimal, thsCurrencyCode } from "@milo/domain";
 import { z } from "zod";
 import { positionInstrumentKey } from "./ths-contribution.js";
 import { rangeMonths } from "./ths-cycle-evidence.js";
@@ -190,12 +190,18 @@ function normalizedAmount(raw: string | null) {
     : raw;
 }
 
+function currencyKey(raw: string | null) {
+  // Never equate an unrecognized nonempty marker with a missing one.
+  return thsCurrencyCode(raw) ?? (raw?.trim() || null);
+}
+
 // Only quantity and market value are scale-independent. The number of
 // decimal places in a quoted cost determines how the replay is rounded.
 function comparableHolding(holding: LedgerHolding | null) {
   return (
     holding && {
       ...holding,
+      currency: currencyKey(holding.currency),
       quantity: normalizedAmount(holding.quantity),
       marketValue: normalizedAmount(holding.marketValue),
     }
@@ -206,7 +212,8 @@ function boundary(
   snapshots: ReturnType<typeof readSnapshot>[],
   book: ThsHistoryAccount,
   day: string,
-  monthly: string | null | undefined
+  monthly: string | null | undefined,
+  notes: string[]
 ) {
   const assets = book.daily.flatMap((d) =>
     d.date === day && d.asset !== null ? [d.asset] : []
@@ -214,36 +221,48 @@ function boundary(
   if (monthly !== null && monthly !== undefined) {
     assets.push(monthly);
   }
-  let found: TimedPoint | undefined;
-  for (const snapshot of snapshots) {
-    if (!snapshot?.time?.closed || snapshot.time.day !== day) {
-      continue;
-    }
-    const { value } = snapshot;
-    const { currency, totalAsset } = value.point;
-    if (
-      (currency &&
-        book.currency &&
-        currency.toUpperCase() !== book.currency.toUpperCase()) ||
-      !sameAsset(totalAsset, assets)
-    ) {
-      continue;
-    }
-    // Never fall back to a different import to price a sale if a matching
-    // closing balance supplies contradictory security identities.
-    if (
-      snapshot.ambiguous ||
-      (found &&
-        !isDeepStrictEqual(
-          comparableHolding(found.point.holding),
-          comparableHolding(value.point.holding)
-        ))
-    ) {
-      return;
-    }
-    found ??= value;
+  const matched = snapshots.flatMap((snapshot) =>
+    snapshot?.time?.closed &&
+    snapshot.time.day === day &&
+    sameAsset(snapshot.value.point.totalAsset, assets)
+      ? [snapshot]
+      : []
+  );
+  const first = matched[0]?.value;
+  if (!first) {
+    return;
   }
-  return found;
+  // Check all observations of this balance before choosing a snapshot.
+  // Filtering out a currency mismatch could silently reuse an older import.
+  const currencies = new Set(
+    matched.map(({ value }) => currencyKey(value.point.currency))
+  );
+  const missing = currencies.delete(null);
+  for (const raw of [book.currency, book.statementCurrency ?? null]) {
+    const reported = currencyKey(raw);
+    if (reported) {
+      currencies.add(reported);
+    }
+  }
+  if (currencies.size > 1) {
+    notes.push(`${day} 的账户币种记录冲突，无法核实当日收盘持仓。`);
+    return;
+  }
+  const holding = comparableHolding(first.point.holding);
+  if (
+    matched.some(
+      ({ ambiguous, value }) =>
+        ambiguous ||
+        !isDeepStrictEqual(holding, comparableHolding(value.point.holding))
+    )
+  ) {
+    return;
+  }
+  // Identical positions still support quantity checks. A missing account
+  // currency cannot be supplied by the report or another matching import.
+  return missing
+    ? { ...first, point: { ...first.point, currency: null } }
+    : first;
 }
 
 export function selectPositionPoints(input: Selection): Points {
@@ -292,13 +311,15 @@ export function selectPositionPoints(input: Selection): Points {
     reads,
     first,
     before,
-    start.endsWith("-01") ? first.cash?.startAsset : null
+    start.endsWith("-01") ? first.cash?.startAsset : null,
+    result.notes
   );
   const closing = boundary(
     reads,
     last,
     end,
-    end === through ? last.cash?.endAsset : null
+    end === through ? last.cash?.endAsset : null,
+    result.notes
   );
   if (opening) {
     result.opening = opening;

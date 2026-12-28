@@ -136,7 +136,12 @@ const past = [
 const never = () =>
   assert.fail("Unexpected planner, journal or portfolio read");
 
-function session(history = months, snapshotAt = importedAt, previous = past) {
+function session(
+  history = months,
+  snapshotAt = importedAt,
+  previous = past,
+  current: LedgerAccountList = latest
+) {
   const reads: string[][] = [];
   async function ask(content: string, prior?: ChatResponse) {
     const request = chatRequestSchema.parse({
@@ -161,7 +166,7 @@ function session(history = months, snapshotAt = importedAt, previous = past) {
             return day === before || day === end;
           });
           return Promise.resolve([
-            { ...latest, importedAt: snapshotAt },
+            { ...current, importedAt: snapshotAt },
             ...boundaries,
           ]);
         },
@@ -396,4 +401,55 @@ test("foreign market observations remain available as latest quotes, not opening
   for (const row of pairResult.positionChart.items) {
     assert.ok(row.data && !row.data.reconciled);
   }
+});
+
+test("a contradictory closing currency cannot be skipped to verify a position or price a sale", async () => {
+  const valid = point(november.through, 10_395, "11.01", 1300);
+  const conflict = structuredClone(valid);
+  const [book] = conflict.accounts;
+  const [stock] = book?.holdings ?? [];
+  assert.ok(book && stock);
+  book.currency = "HKD";
+  stock.quantity = "80";
+  await Promise.all(
+    [
+      [valid, conflict],
+      [conflict, valid],
+    ].map(async ([current, previous]) => {
+      assert.ok(current && previous);
+      const { ask } = session(months, importedAt, [previous, ...past], current);
+      const position = await ask(positionQuery);
+      const data = position.positionChart?.items[0]?.data;
+      assert.ok(data && !data.reconciled, position.text);
+      assert.equal(data.closing, null);
+      assert.equal(data.weightChange, null);
+      assert.ok(position.text.includes("最新快照，仅供参考"), position.text);
+      assert.ok(!position.text.includes("期末剩余成本"));
+      const rejected = await ask("L1 赚了多少", await ask(range));
+      assert.ok(rejected.text.includes("币种"), rejected.text);
+      assert.ok(!rejected.text.includes("298.00"));
+      assert.equal(page(rejected).saleSnapshotAt, undefined);
+    })
+  );
+});
+
+test("equivalent currency labels retain sale evidence but an absent account currency cannot supply it", async () => {
+  const repeated = point(november.through, 10_395, "11.01", 1300);
+  const [book] = repeated.accounts;
+  const [stock] = book?.holdings ?? [];
+  assert.ok(book && stock);
+  book.currency = "cny";
+  stock.currency = "cny";
+  const { ask } = session(months, importedAt, [repeated, ...past]);
+  const list = await ask(range);
+  sale(await ask("L1 赚了多少", list), 1, 1101, 298);
+  book.currency = null;
+  const position = await ask(positionQuery);
+  const data = position.positionChart?.items[0]?.data;
+  assert.ok(data?.reconciled, position.text);
+  assert.equal(data.weightChange, null);
+  assert.ok(!position.text.includes("期末剩余成本"));
+  const result = await ask("L1 赚了多少", list);
+  assert.ok(result.text.includes("币种"), result.text);
+  assert.ok(!result.text.includes("298.00"));
 });
