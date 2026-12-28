@@ -175,7 +175,7 @@ function record(
   if (day > history.confirmed) {
     return;
   }
-  if (!row.symbol?.trim()) {
+  if (!row.symbol?.trim() || unknown.test(row.symbol.trim())) {
     return "确认流水存在缺少基金代码的记录，无法核对完整份额。";
   }
   const selected = row.symbol === history.symbol;
@@ -206,45 +206,43 @@ function record(
   });
 }
 
-// As in the trading-habits review, calendar names may be abbreviations.
-// Use only explicit market/type evidence for the selected account and code.
-function instrumentConflict(books: Source[], history: History) {
-  const markets = new Set<string>();
-  const types = new Set<string>();
-  const collect = (
-    item: NonNullable<ThsHistoryAccount["attribution"]>["items"][number]
-  ) => {
-    if (item.symbol !== history.symbol) {
-      return;
-    }
-    if (!unknown.test(item.market)) {
-      markets.add(item.market.toUpperCase());
-    }
-    if (!unknown.test(item.type)) {
-      types.add(item.type === "基金" ? "fund" : item.type.toLowerCase());
-    }
-  };
-  for (const { book, through } of books) {
-    const calendar = book.attribution;
-    if (!calendar) {
-      continue;
-    }
-    // A full-month summary can include a different security after redemption.
-    if (through <= history.confirmed) {
-      calendar.items.forEach(collect);
-    }
-    for (const day of calendar.days) {
-      if (history.rows.has(day.date)) {
-        day.items?.forEach(collect);
-      }
-    }
+// Only the market and product fields establish the instrument. An ordinary
+// feeder fund can have "ETF" in its display name. Absent fields on legacy
+// statements still require the user's explicit OTC confirmation.
+const otcMarket = /^(?:OTC|场外|场外基金)$/iu;
+const ordinaryFund = /^(?:fund|基金|开放式基金|(?:普通)?场外基金)$/iu;
+const unsupported =
+  "账本中的市场或品种与普通场外基金的试算条件不符，请按基金确认单核对费用和到账金额。";
+
+export function thsRedemptionInstrumentIssue(
+  book: ThsHistoryAccount,
+  through: string,
+  symbol: string | null,
+  confirmed: string
+) {
+  if (!symbol?.trim() || unknown.test(symbol.trim())) {
+    return "确认流水缺少基金代码，无法核对申购批次。";
   }
-  return (
-    markets.size > 1 ||
-    types.size > 1 ||
-    types.has("stock") ||
-    types.has("股票")
-  );
+  const calendar = book.attribution;
+  if (!calendar) {
+    return;
+  }
+  const conflicts = (item: (typeof calendar.items)[number]) =>
+    item.symbol === symbol &&
+    !(
+      (unknown.test(item.market) || otcMarket.test(item.market)) &&
+      (unknown.test(item.type) || ordinaryFund.test(item.type))
+    );
+  // A full-month summary can include a different security after redemption.
+  // Check earlier daily evidence even on days without subscriptions.
+  if (
+    (through <= confirmed && calendar.items.some(conflicts)) ||
+    calendar.days.some(
+      (day) => day.date <= confirmed && day.items?.some(conflicts)
+    )
+  ) {
+    return unsupported;
+  }
 }
 
 function fills(books: Source[], symbol: string, confirmed: string) {
@@ -256,6 +254,15 @@ function fills(books: Source[], symbol: string, confirmed: string) {
     confirmed,
   };
   for (const source of books) {
+    const conflict = thsRedemptionInstrumentIssue(
+      source.book,
+      source.through,
+      symbol,
+      confirmed
+    );
+    if (conflict) {
+      return conflict;
+    }
     for (const [index, row] of source.book.transactions.entries()) {
       const issue = record(history, source, index + 1, row);
       if (issue) {
@@ -266,9 +273,6 @@ function fills(books: Source[], symbol: string, confirmed: string) {
   const { names, others, rows } = history;
   if (names.size > 1 || [...names].some((name) => others.has(name))) {
     return ambiguous;
-  }
-  if (instrumentConflict(books, history)) {
-    return "同一账户的基金代码存在市场或品种冲突，无法核实申购批次。";
   }
   return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
 }

@@ -61,17 +61,15 @@ const empty: ThsHistoryAccount = {
   daily: [],
 };
 function fund(
-  transactions: ThsHistoryAccount["transactions"]
+  transactions: ThsHistoryAccount["transactions"],
+  security = {
+    symbol: "008765",
+    name: "海岸指数基金",
+    type: "fund",
+    market: "OTC",
+  }
 ): ThsHistoryAccount {
-  const items = [
-    {
-      symbol: "008765",
-      name: "海岸指数基金",
-      profit: null,
-      type: "fund",
-      market: "OTC",
-    },
-  ];
+  const items = [{ ...security, profit: null }];
   return {
     ...empty,
     name: "private-fund",
@@ -485,3 +483,67 @@ test("receipts must agree with the displayed account, day and original window ro
   assert.equal(saved(revised).account, 2);
   assert.deepEqual(saved(revised).history.versions, [oct.revision]);
 });
+
+const estimateText = /预计到账|试算赎回费 \d/u;
+const listed = {
+  name: "海岸指数ETF",
+  symbol: "510888",
+  type: "ETF",
+  market: "SH",
+};
+const feeder = {
+  name: "海岸指数ETF联接基金",
+  symbol: "008765",
+  type: "fund",
+  market: "OTC",
+};
+
+async function quoteFund(q: string, ref: string, security: typeof listed) {
+  const { symbol, name } = security;
+  const account = fund(
+    [
+      { ...fill("2026-11-27", "赎回", "1000"), symbol, name },
+      { ...fill("2026-11-24", "申购", "1000"), symbol, name },
+    ],
+    security
+  );
+  const data = month(nov.through, [account]);
+  const run = (text: string, prior?: ChatResponse) =>
+    ask(text, prior, [data], data);
+  const item = await run(ref, await run(q));
+  assert.equal(item.timeline?.selected, ref, item.text);
+  has(item, name, symbol);
+  if (security === listed) {
+    assert.equal(item.timeline.redemptionBlocked, true);
+    assert.ok(!item.text.includes("可点「试算赎回费」"));
+    has(item, "场外基金");
+  }
+  const request = formatRedemptionQuestion(ref, {
+    ...terms,
+    startMonth: data.month,
+    fee: undefined,
+    net: undefined,
+  });
+  return run(request, item);
+}
+
+for (const [q, ref] of [
+  ["交易时间线", current],
+  ["11月24日到11月27日的交易流水", "L1"],
+] as const) {
+  test(`${ref} refuses an OTC quote for an exchange-listed ETF`, async () => {
+    const answer = await quoteFund(q, ref, listed);
+    assert.doesNotMatch(answer.text, estimateText);
+    has(answer, "市场或品种");
+    const { review } = answer;
+    if (review?.kind === "ths") {
+      assert.ok(!(review.redemption && "terms" in review.redemption));
+    }
+  });
+
+  test(`${ref} accepts an OTC feeder fund with ETF in its name`, async () => {
+    const answer = await quoteFund(q, ref, feeder);
+    has(answer, "试算赎回费 18.00 元", "预计到账 1182.00 元", "持有 3 天");
+    assert.equal(saved(answer).ref, ref);
+  });
+}

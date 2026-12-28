@@ -80,8 +80,17 @@ function isRedemption(row: TimelineItem) {
   return row.book === "fund" && isFundRedemption(row.operation);
 }
 
-export function timelineRedemption({ kind, selected, items }: ReviewTimeline) {
-  if (kind === "cycle" || !selected?.startsWith(kind === "month" ? "#" : "L")) {
+export function timelineRedemption({
+  kind,
+  selected,
+  items,
+  redemptionBlocked,
+}: ReviewTimeline) {
+  if (
+    redemptionBlocked ||
+    kind === "cycle" ||
+    !selected?.startsWith(kind === "month" ? "#" : "L")
+  ) {
     return;
   }
   const row = items.find(({ ref }) => ref === selected);

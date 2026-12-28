@@ -64,6 +64,7 @@ const timeline = z.strictObject({
   count: index,
   cycleCount: z.int().min(2).optional(),
   selected: reference.optional(),
+  redemptionBlocked: z.literal(true).optional(),
   items: z.array(item).min(1).max(timelinePageSize),
 });
 export type ReviewTimeline = z.infer<typeof timeline>;
@@ -198,6 +199,13 @@ export const reviewTimelineSchema = timeline.refine(
     t.items.length === Math.min(timelinePageSize, t.count - t.offset) &&
     new Set(t.items.map((r) => r.ref)).size === t.items.length &&
     (!t.selected || t.items.some((r) => r.ref === t.selected)) &&
+    (!t.redemptionBlocked ||
+      t.items.some(
+        (r) =>
+          r.ref === t.selected &&
+          r.book === "fund" &&
+          isFundRedemption(r.operation)
+      )) &&
     correctOrder(t)
 );
 
@@ -329,6 +337,7 @@ export function belongsToTimeline(input: {
     const row = t?.items.find((candidate) => candidate.ref === receipt.ref);
     if (
       t?.selected !== receipt.ref ||
+      t.redemptionBlocked ||
       row?.book !== "fund" ||
       !isFundRedemption(row.operation) ||
       row.date !== ("date" in receipt ? receipt.date : receipt.history.end) ||

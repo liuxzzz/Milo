@@ -307,6 +307,38 @@ test("only an explicitly confirmed redemption with complete evidence produces a 
   assert.ok(redemptionRequest(row, full).error);
 });
 
+test("a blocked redemption keeps the source and return action without offering a fee form", () => {
+  const turn = monthlySale("赎回", "fund");
+  assert.ok(turn.timeline && turn.review?.kind === "ths");
+  const timeline = { ...turn.timeline, redemptionBlocked: true as const };
+  const blocked = { ...turn, timeline };
+  assert.ok(conversationTurnSchema.safeParse(blocked).success);
+  assert.equal(timelineRedemption(timeline), undefined);
+  const target = timelineTarget(blocked, month, false);
+  assert.ok(target);
+  assert.ok(target.request("返回时间线"));
+  assert.equal(target.request(formatRedemptionQuestion("#1-2", terms)), null);
+  assert.equal(
+    reviewTimelineSchema.safeParse({ ...timeline, selected: undefined })
+      .success,
+    false
+  );
+  assert.equal(
+    reviewTimelineSchema.safeParse({
+      ...monthlySale("卖出").timeline,
+      redemptionBlocked: true,
+    }).success,
+    false
+  );
+  const redemption = { ref: "#1-2", account: 1, entry: 2, date: item.date };
+  const review = { ...turn.review, redemption };
+  assert.ok(conversationTurnSchema.safeParse({ ...turn, review }).success);
+  assert.equal(
+    conversationTurnSchema.safeParse({ ...blocked, review }).success,
+    false
+  );
+});
+
 test("fund fee actions keep the original monthly selection, never another row or raw text", () => {
   const turn = monthlySale("赎回", "fund");
   assert.ok(turn.timeline);

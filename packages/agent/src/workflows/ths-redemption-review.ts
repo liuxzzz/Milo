@@ -8,7 +8,10 @@ import {
   type StoredThsMonth,
   timelinePageSize,
 } from "@milo/contracts";
-import { analyzeThsRedemption } from "@milo/domain";
+import {
+  analyzeThsRedemption,
+  thsRedemptionInstrumentIssue,
+} from "@milo/domain";
 import { rangeMonths } from "./ths-cycle-evidence.js";
 import { type PeriodTurn, readPeriodHistory } from "./ths-period-review.js";
 import { nextPage, renderThsList } from "./ths-review.js";
@@ -286,9 +289,10 @@ export async function withRedemption(
   ) {
     return turn.redemption ? { text: pick, review: turn.prior } : answer;
   }
-  const ref = answer.timeline?.selected;
-  const item = answer.timeline?.items.find((t) => t.ref === ref);
-  if (!(ref && item && isFundRedemption(item.operation))) {
+  const { timeline } = answer;
+  const ref = timeline?.selected;
+  const item = timeline?.items.find((t) => t.ref === ref);
+  if (!(timeline && ref && item && isFundRedemption(item.operation))) {
     return answer;
   }
   if (book.currency?.trim() && book.currency.trim().toUpperCase() !== "CNY") {
@@ -306,6 +310,19 @@ export async function withRedemption(
         row.date)
   ) {
     return { text: stale };
+  }
+  const issue = thsRedemptionInstrumentIssue(
+    book,
+    month.through,
+    row.symbol,
+    row.date
+  );
+  if (issue) {
+    return {
+      ...answer,
+      timeline: { ...timeline, redemptionBlocked: true },
+      text: `${answer.text}\n\n${issue}`,
+    };
   }
   const terms = turn.redemption?.terms;
   const result = terms

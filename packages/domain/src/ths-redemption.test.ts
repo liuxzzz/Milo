@@ -300,6 +300,33 @@ function attributed(
   return { ...book(transactions), attribution: { total: null, items, days } };
 }
 
+test("a consistent exchange, non-fund type or unidentified code cannot establish an ordinary OTC redemption", () => {
+  const buys = [{ ...third, quantity: "100" }];
+  const rows = [last, ...buys];
+  for (const item of [
+    { ...fundItem, market: "SH", type: "ETF" },
+    { ...fundItem, market: "sz" },
+    { ...fundItem, market: "场内" },
+    { ...fundItem, type: "etf" },
+    { ...fundItem, type: "股票" },
+  ]) {
+    const report = month(last.date, attributed(rows, [item]));
+    assert.ok(reject([report], flat).includes("市场或品种"));
+    const day = { date: "2026-01-05", items: [item], profit: null };
+    const later = month("2026-01-31", attributed(rows, [], [day]));
+    assert.ok(reject([later], flat).includes("市场或品种"));
+  }
+  for (const symbol of ["--", "未知", "N/A"]) {
+    reject(single(...rows.map((r) => ({ ...r, symbol }))), flat);
+    reject(single(...rows, { ...third, symbol, name: null }), flat);
+  }
+  const ordinary = { ...fundItem, market: "场外", type: "基金" };
+  assert.deepEqual(
+    valid([month(last.date, attributed(rows, [ordinary]))], flat),
+    valid(single(...rows), flat)
+  );
+});
+
 test("conflicting markets or instrument types cannot supply same-code FIFO shares", () => {
   const current = month(last.date, attributed([last, third], [fundItem]));
   for (const item of [
