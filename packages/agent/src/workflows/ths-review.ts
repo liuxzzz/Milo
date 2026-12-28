@@ -49,7 +49,8 @@ export const nextPage =
 const allAccounts = /全部账户|所有账户|各账户|每个账户|所有账号|全部账号/u;
 const acrossAccounts = /(?:全部|所有)账[户号]/u;
 const allSymbols = /全部标的|所有标的|所有证券|全部证券|全部流水/u;
-const follows = /呢|刚才|只看|再看|继续|这只|那只|它|这个账户|那个账户|该账户/u;
+const follows =
+  /呢|刚才|只看|再看|继续|这只|那只|它|该证券|这个账户|那个账户|该账户/u;
 const accountReference = /这个账户|那个账户|该账户/u;
 const symbolReference = /这只|那只|它/u;
 const accountIndex =

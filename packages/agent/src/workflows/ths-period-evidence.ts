@@ -124,6 +124,11 @@ export function periodDirectory(
   return { lookup: { ...data, accounts }, sources };
 }
 
+export interface PeriodEvidence {
+  directory: ReturnType<typeof periodDirectory>;
+  months: StoredThsMonth[];
+}
+
 // Read a single consistent snapshot. Only the requested windows supply
 // evidence and security labels, even when intervening months are present.
 export async function readPeriodWindows(
@@ -207,9 +212,9 @@ export async function calendarMonth(turn: PeriodTurn, month: string) {
 // Recreate the same ordered union, excluding months between disjoint windows.
 export async function priorDirectory(
   turn: PeriodTurn,
-  range: Period,
-  months: StoredThsMonth[],
-  current: ReturnType<typeof periodDirectory>
+  { directory: current, months }: PeriodEvidence,
+  range?: Period,
+  resolved?: PeriodEvidence
 ) {
   const { comparison, trend, calendar } = turn.prior ?? {};
   if (calendar) {
@@ -226,7 +231,7 @@ export async function priorDirectory(
     });
   }
   const period = turn.prior?.period ?? turn.prior?.curve;
-  if (period && sameRange(range, period)) {
+  if (period && range && sameRange(range, period)) {
     return months.some((m, i) => m.revision !== period.versions[i])
       ? stale
       : current;
@@ -238,7 +243,7 @@ export async function priorDirectory(
   if (!pinned) {
     return current;
   }
-  const previous = await readPeriodWindows(turn, pinned, pinned);
+  const previous = resolved ?? (await readPeriodWindows(turn, pinned, pinned));
   if (typeof previous === "string") {
     return previous;
   }

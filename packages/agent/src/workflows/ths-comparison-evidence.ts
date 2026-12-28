@@ -1,6 +1,7 @@
 import type { ReviewScope, StoredThsMonth } from "@milo/contracts";
 import type { Period } from "./review-period.js";
 import {
+  type PeriodEvidence,
   type PeriodTurn,
   periodDirectory,
   readPeriodWindows,
@@ -31,7 +32,7 @@ function side(data: StoredThsMonth, months: StoredThsMonth[], range: Period) {
   };
 }
 
-export interface ComparisonEvidence {
+export interface ComparisonEvidence extends PeriodEvidence {
   data: StoredThsMonth;
   earlier: ReturnType<typeof side>;
   later: ReturnType<typeof side>;
@@ -51,6 +52,8 @@ export async function periodSeries(
     windows,
   } = result;
   return {
+    directory: result.directory,
+    months: result.months,
     data: combined,
     windows: ranges.map((range, i) => side(combined, windows[i] ?? [], range)),
   };
@@ -73,5 +76,11 @@ export async function comparisonEvidence(
   if (!(earlier && later)) {
     return "请指定两个区间。";
   }
-  return { data: series.data, earlier, later };
+  return {
+    directory: series.directory,
+    months: series.months,
+    data: series.data,
+    earlier,
+    later,
+  };
 }

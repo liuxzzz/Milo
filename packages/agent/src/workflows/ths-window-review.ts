@@ -303,7 +303,7 @@ function start(turn: Turn, context: WindowContext, prior?: Scope) {
   if (edgeOf(text)) {
     return showEdge(turn, rows, fresh, text);
   }
-  if (missingChoice.test(text) && !prior?.windowRows) {
+  if (missingChoice.test(text) && !(context.resumed && prior?.windowRows)) {
     return { text: invalidRow, review: prior };
   }
   if (selectedTopic.test(text) && rows.items.length === 1) {

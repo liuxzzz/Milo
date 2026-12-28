@@ -15,6 +15,7 @@ import {
 } from "./ths-contribution.js";
 import { parseThsPeriod } from "./ths-period.js";
 import {
+  type PeriodEvidence,
   type PeriodTurn,
   periodDirectory,
   priorDirectory,
@@ -132,7 +133,25 @@ export async function periodAccounts(
   question: string,
   keep: boolean
 ): Promise<PeriodAccounts | { text: string }> {
-  const current = periodDirectory(turn.data, months, range);
+  const directory = periodDirectory(turn.data, months, range);
+  return await selectPeriodAccounts(
+    turn,
+    { directory, months },
+    question,
+    keep,
+    range
+  );
+}
+
+export async function selectPeriodAccounts(
+  turn: PeriodTurn,
+  evidence: PeriodEvidence,
+  question: string,
+  keep: boolean,
+  range?: Period,
+  resolved?: PeriodEvidence
+): Promise<PeriodAccounts | { text: string }> {
+  const { directory: current } = evidence;
   const selection = readAccount(question, current.lookup, "该区间");
   if (typeof selection === "string") {
     return { text: selection };
@@ -140,7 +159,7 @@ export async function periodAccounts(
   const inherit = keep ? turn.prior : undefined;
   const previous =
     inherit || selection.explicit
-      ? await priorDirectory(turn, range, months, current)
+      ? await priorDirectory(turn, evidence, range, resolved)
       : current;
   if (typeof previous === "string") {
     return { text: previous };
@@ -204,7 +223,7 @@ export async function readPeriodContext(
 }
 
 export function changedInstrument(
-  context: PeriodContext,
+  context: Pick<PeriodContext, "current" | "previous" | "inherited">,
   scope: Scope,
   prior?: Scope
 ) {

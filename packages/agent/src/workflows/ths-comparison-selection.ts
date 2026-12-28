@@ -20,10 +20,10 @@ const loss = /亏损?|赔钱?|负贡献|拖累/u;
 const equity = /股票|个股/u;
 const category = /(?:基金|股票)(?:账户|账号)/gu;
 const mixed = /(?:股票|个股).*基金|基金.*(?:股票|个股)/u;
-const accountRef = /该账户|这个账户|那个账户/u;
-const allAccounts = /全部账户|所有账户|各账户|全部账号|所有账号/u;
+export const accountRef = /该账户|这个账户|那个账户/u;
+export const allAccounts = /(?:全部|所有|各|每个)账[户号]/u;
 const allRows = /所有|全部|哪些|哪几只|哪只|各股|各个品种|不筛选/u;
-const focus = /这只|那只|该股|这支|那支|它|这个证券|这一只|刚才那只/u;
+const focus = /这只|那只|该股|这支|那支|它|该证券|这个证券|这一只|刚才那只/u;
 const filterTerms =
   /从赚到亏|由赚到亏|由盈转亏|由亏转盈|从盈利变成亏损|赚钱|亏钱|扭亏为盈|扭亏|盈转亏|亏转盈|负转正|正转负|转负|转正|扭转|正贡献|负贡献|增多|改善|增长|好转|增加|变好|下降|提升|减少|恶化|变差|下滑|盈利|获利|亏损|赔钱|拖累|变成|变为|转成|转为|不筛选|所有|全部|都看|最多|最大|最少|最差|多赚|少亏|少赚|多亏/gu;
 const terms =
@@ -139,7 +139,16 @@ export function comparisonSelection(
   ) {
     return "无法唯一识别比较对象或指标。请指定证券全名、完整代码或账户序号，按两期盈亏金额比较。";
   }
-  if ((accountRef.test(text) && !account) || (focus.test(text) && !selected)) {
+  if (accountRef.test(text) && !account) {
+    return chooseComparison;
+  }
+  if (
+    focus.test(text) &&
+    (!selected ||
+      selected !== prior?.symbol ||
+      account !== prior?.account ||
+      (prior.instrument && instrument !== prior.instrument))
+  ) {
     return chooseComparison;
   }
   if (account && asset && data.accounts[account - 1]?.kind !== asset) {

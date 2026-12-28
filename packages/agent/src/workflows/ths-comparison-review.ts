@@ -20,13 +20,13 @@ import { parseThsPeriod } from "./ths-period.js";
 import type { PeriodTurn } from "./ths-period-review.js";
 import type { ReadPositionSnapshots } from "./ths-position-review.js";
 import { nextPage } from "./ths-review.js";
+import { seriesFocus } from "./ths-series-focus.js";
 import { textField } from "./ths-trade-detail.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Groups = ReturnType<typeof comparisonGroups>;
 const leave =
   /所选月|选中月|当月|该月|月报|交易流水|清仓|资金变动|每日|日历|成交明细|手续费|备注|#/u;
-const direct = /那个账户|这个账户|该账户/u;
 function previous(scope?: Scope): ComparisonScope | undefined {
   return scope?.view === "comparison" && scope.comparison
     ? { ...scope, comparison: scope.comparison }
@@ -120,11 +120,15 @@ async function answer(
   turn: Turn,
   evidence: ComparisonEvidence,
   text: string,
-  prior?: Scope
+  prior?: Scope,
+  market?: string
 ): Promise<ChatResponse> {
   const scope = resolve(evidence, text, prior);
   if (typeof scope === "string") {
-    return { text: scope, review: prior };
+    return { text: scope, review: turn.prior };
+  }
+  if (market && scope.symbol === prior?.symbol) {
+    scope.comparison.market = market;
   }
   const groups = comparisonGroups(evidence, scope);
   if (positionIntent.test(text)) {
@@ -156,20 +160,15 @@ function resume(turn: Turn, q: string) {
   return prior;
 }
 
-function priorSelection(turn: Turn, text: string, explicit: boolean) {
-  if (explicit && !direct.test(text) && !wantsOne(text)) {
-    return;
-  }
-  return turn.prior;
-}
-
 // A displayed ordinal belongs to the ranking that produced it. Resolve it
 // against those revisions before applying a new pair of dates.
 async function linkedSecurity(
   turn: Turn,
   text: string,
   prior: ComparisonScope
-): Promise<ComparisonScope | ChatResponse> {
+): Promise<
+  { selected: ComparisonScope; original: ComparisonEvidence } | ChatResponse
+> {
   const original = await comparisonEvidence(
     turn,
     prior.comparison,
@@ -182,7 +181,7 @@ async function linkedSecurity(
   if (typeof selected === "string") {
     return { text: selected, review: prior };
   }
-  return selected;
+  return { selected, original };
 }
 
 export async function reviewThsComparison(
@@ -215,21 +214,28 @@ export async function reviewThsComparison(
   if (typeof evidence === "string") {
     return { text: evidence };
   }
-  let text = parsed?.text ?? q;
-  let reuse = last ?? priorSelection(turn, text, Boolean(explicit));
+  if (!parsed) {
+    return answer(turn, evidence, q, last);
+  }
+  let { text } = parsed;
+  let source = turn;
+  let resolved: ComparisonEvidence | undefined;
   const old = previous(prior);
-  if (parsed && old && (wantsOne(text) || comparisonTag.test(text))) {
+  if (old && (comparisonTag.test(text) || (wantsOne(text) && !old.symbol))) {
     const linked = await linkedSecurity(turn, text, old);
     if ("text" in linked) {
       return linked;
     }
-    reuse = linked;
+    source = { ...turn, prior: linked.selected };
+    resolved = linked.original;
     text = text.replace(comparisonTag, "这只");
   }
-  // Extra account numbers belong to a single historical directory. A new
-  // comparison cannot silently reuse a number from a different interval.
-  if (!last && reuse?.account && reuse.account > turn.data.accounts.length) {
-    return { text: "之前的账户序号仅适用于当时的日期范围，请先比较全部账户。" };
+  const bound = await seriesFocus(source, evidence, text, {
+    implicit: !explicit,
+    resolved,
+  });
+  if (typeof bound === "string") {
+    return { text: bound };
   }
-  return answer(turn, evidence, text, reuse);
+  return answer(turn, evidence, bound.text, bound.focus, bound.market);
 }

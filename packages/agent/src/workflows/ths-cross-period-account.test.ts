@@ -357,3 +357,180 @@ test("calendar and curve follow-ups resolve historical account numbers in both d
     })
   );
 });
+
+const pair = "2025年10月和2025年11月";
+const three = "2025年9月、10月和11月";
+const november = "11月账户2青山工业的收益归因";
+const comparison = "10月和11月的收益归因";
+const trend = "最近三个完整月的收益趋势";
+
+function checkAccount(
+  answer: ChatResponse,
+  account: number,
+  security?: string
+) {
+  assert.ok(answer.review?.kind === "ths", answer.text);
+  assert.equal(answer.review.account, account, answer.text);
+  assert.equal(answer.review.symbol, security, answer.text);
+}
+
+function noComparison(answer: ChatResponse) {
+  assert.equal(answer.charts, undefined, answer.text);
+  assert.equal(answer.timeline, undefined, answer.text);
+  assert.equal(answer.positionChart, undefined, answer.text);
+  assert.doesNotMatch(answer.text, wrongEvidence);
+}
+
+test("new comparisons reject reassigned account numbers before applying any view's filters", async () => {
+  const prior = await Promise.all([ask(november), ask(comparison), ask(trend)]);
+  const results = await Promise.all(
+    prior.flatMap((prev) =>
+      [
+        `${pair}账户2的收益归因`,
+        `${pair}账户2的仓位变化`,
+        `${pair}账户2的交易流水`,
+        `${pair}账户2的清仓记录`,
+        `${three}账户2的收益趋势`,
+      ].map((q) => ask(q, prev))
+    )
+  );
+  for (const answer of results) {
+    noComparison(answer);
+    assert.ok(answer.text.includes("序号发生变化"), answer.text);
+  }
+});
+
+test("the same historical choice survives new pairs and trends without exposing a namesake", async () => {
+  const focused = await Promise.all([
+    ask(november),
+    ask("B1", await ask(comparison)),
+    ask("R1", await ask(trend)),
+  ]);
+  const results = await Promise.all(
+    focused.flatMap((prev) =>
+      [
+        `${pair}这只股票呢`,
+        `${pair}呢`,
+        `${three}这只股票的收益趋势`,
+        `${three}呢`,
+      ].map((q) => ask(q, prev))
+    )
+  );
+  for (const answer of results) {
+    checkAccount(answer, 3, symbol);
+    assert.deepEqual(amounts(answer), ["2"]);
+    const item = answer.charts?.[0]?.items[0];
+    assert.deepEqual(
+      item?.series ?? [item?.previous, item?.amount],
+      item?.series ? ["2", "2", "2"] : ["2", "2"]
+    );
+  }
+  const selected = await ask(`${pair}B1呢`, await ask(comparison));
+  checkAccount(selected, 3, symbol);
+  assert.deepEqual(amounts(selected), ["2"]);
+  const anchored = await ask("和10月比盈亏呢", focused[0]);
+  checkAccount(anchored, 2, symbol);
+  assert.equal(anchored.charts?.[0]?.items[0]?.previous, "20");
+  assert.deepEqual(amounts(anchored), ["30"]);
+});
+
+test("new account-only comparisons remove the previous security, and explicit resets drop both", async () => {
+  const selected = await ask("B1", await ask(comparison));
+  const focused = await Promise.all(
+    [
+      `${pair}这个账户的收益归因`,
+      `${three}这个账户的收益趋势`,
+      `${pair}这个账户的交易流水`,
+    ].map((q) => ask(q, selected))
+  );
+  for (const answer of focused) {
+    checkAccount(answer, 3);
+  }
+  const reset = await Promise.all(
+    [
+      `${pair}所有账户的收益归因`,
+      `${three}全部账户的收益趋势`,
+      `${pair}所有账号的交易流水`,
+    ].map((q) => ask(q, selected, [...annual, anchor]))
+  );
+  for (const answer of reset) {
+    assert.ok(answer.review?.kind === "ths", answer.text);
+    assert.equal(answer.review.account, undefined);
+    assert.equal(answer.review.symbol, undefined);
+  }
+  assert.ok(reset[0]);
+  assert.deepEqual(amounts(reset[0]), ["100", "2"]);
+  assert.equal(reset[2]?.timeline?.count, 4);
+});
+
+test("trade, closing and position handoffs bind the correct scope and do not widen incompatible references", async () => {
+  const prior = await ask("R1", await ask(trend));
+  const [trades, closing, positions] = await Promise.all(
+    [
+      `${pair}该证券交易流水`,
+      `${pair}这只的清仓记录`,
+      `${pair}这只股票的仓位变化`,
+    ].map((q) => ask(q, prior))
+  );
+  assert.ok(trades && closing && positions);
+  for (const answer of [trades, closing, positions]) {
+    checkAccount(answer, 3, symbol);
+  }
+  assert.deepEqual(
+    trades.timeline?.items.map((t) => t.quantity),
+    ["2", "2"]
+  );
+  assert.equal(positions.positionChart?.items.length, 2);
+  const detail = await ask("L1", await ask("10月和11月交易流水"));
+  const bad = await Promise.all(
+    [
+      `${pair}这笔的交易流水`,
+      `${pair}所有账户和账户2的交易流水`,
+      `${pair}这只股票所有账户的交易流水`,
+    ].map((q) => ask(q, detail))
+  );
+  for (const answer of bad) {
+    noComparison(answer);
+  }
+});
+
+test("date switches check the original revisions, account and market for new comparisons and timelines", async () => {
+  const prior = await ask(november);
+  const stale = history.map((m) =>
+    m.month === "2026-11" ? { ...m, revision: randomUUID() } : m
+  );
+  const missing = [
+    ...annual.map((m) => month(m.through, ["B", 100])),
+    ...recent,
+  ];
+  const conflict = structuredClone(history);
+  for (const m of conflict.slice(0, 12)) {
+    const evidence = m.accounts[1]?.attribution;
+    const row = evidence?.days[0]?.items?.[0];
+    const item = evidence?.items[0];
+    assert.ok(row && item);
+    row.market = "SH";
+    item.market = "SH";
+  }
+  await Promise.all(
+    (
+      [
+        [stale, "已更新"],
+        [missing, "原账户"],
+        [conflict, "市场"],
+      ] as const
+    ).map(async ([data, reason]) => {
+      const answers = await Promise.all(
+        [
+          `${pair}这只的收益归因`,
+          `${three}这只的收益趋势`,
+          `${pair}这只的交易流水`,
+        ].map((q) => ask(q, prior, data))
+      );
+      for (const answer of answers) {
+        noComparison(answer);
+        assert.ok(answer.text.includes(reason), answer.text);
+      }
+    })
+  );
+});

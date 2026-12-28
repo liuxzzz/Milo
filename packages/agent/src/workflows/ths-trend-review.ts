@@ -6,6 +6,7 @@ import { parseThsPeriod } from "./ths-period.js";
 import { periodDirectory, reviewThsPeriod } from "./ths-period-review.js";
 import { reviewThsPositions } from "./ths-position-review.js";
 import { nextPage, symbolIssue } from "./ths-review.js";
+import { seriesFocus } from "./ths-series-focus.js";
 import { parseTrendDates } from "./ths-trend-dates.js";
 import {
   type Evidence,
@@ -202,6 +203,25 @@ function render(
   return trendReport(evidence, scope, trendGroups(evidence, scope));
 }
 
+async function startTrend(
+  turn: Turn,
+  evidence: Evidence,
+  text: string
+): Promise<ChatResponse> {
+  const bound = await seriesFocus(turn, evidence, text);
+  if (typeof bound === "string") {
+    return { text: bound };
+  }
+  const scope = trendSelection(evidence, bound.text, bound.focus);
+  if (typeof scope === "string") {
+    return { text: scope };
+  }
+  if (bound.market && scope.symbol === bound.focus?.symbol) {
+    scope.trend.market = bound.market;
+  }
+  return trendReport(evidence, scope, trendGroups(evidence, scope));
+}
+
 export async function reviewThsTrend(
   turn: Turn,
   q: string
@@ -220,7 +240,7 @@ export async function reviewThsTrend(
     if (typeof evidence === "string") {
       return { text: evidence };
     }
-    return render(evidence, parsed.text);
+    return await startTrend(turn, evidence, parsed.text);
   }
   if (!last) {
     if (trendRef.test(q)) {

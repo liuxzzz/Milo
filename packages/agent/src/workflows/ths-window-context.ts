@@ -6,7 +6,12 @@ import {
 } from "./ths-comparison-evidence.js";
 import { comparisonGroups } from "./ths-comparison-report.js";
 import { visibleSecurity } from "./ths-comparison-review.js";
-import { comparisonTag, wantsOne } from "./ths-comparison-selection.js";
+import {
+  accountRef,
+  allAccounts as allBooks,
+  comparisonTag,
+  wantsOne,
+} from "./ths-comparison-selection.js";
 import { parseThsPeriod } from "./ths-period.js";
 import {
   changedInstrument,
@@ -19,6 +24,7 @@ import {
 } from "./ths-position-review.js";
 import type { RedemptionQuery } from "./ths-redemption-review.js";
 import { readAccount, securityIn, symbolIssue } from "./ths-review.js";
+import { seriesFocus } from "./ths-series-focus.js";
 import { textField } from "./ths-trade-detail.js";
 import {
   invalidRow,
@@ -46,8 +52,6 @@ export interface WindowContext {
 }
 
 const accounts = /(?:股票|基金)(?:账户|账号)/gu;
-const allBooks = /全部账户|所有账户|各账户|每个账户/u;
-const accountRef = /该账户|这个账户|那个账户/u;
 const allItems = /全部证券|所有证券|全部股票|所有股票|所有品种|全部品种/u;
 const explicitTarget = /账户|账号|全部|所有|证券代码|股票|基金|个股|[a-z\d]/iu;
 const holding = /股票|个股/u;
@@ -120,6 +124,19 @@ async function paired(
       filter: "all",
     },
   };
+  if (!resumed) {
+    const bound = await seriesFocus(turn, evidence, q);
+    if (typeof bound === "string") {
+      return { text: bound };
+    }
+    if (bound.focus) {
+      const { account, asset, instrument, symbol } = bound.focus;
+      Object.assign(scope, { account, asset, instrument, symbol });
+      if (scope.comparison && bound.market) {
+        scope.comparison.market = bound.market;
+      }
+    }
+  }
   const focus = resumed && prior ? priorFocus(evidence, prior, q) : scope;
   if (typeof focus === "string") {
     return { text: focus, review: prior };
@@ -293,6 +310,9 @@ function readSelection(context: WindowContext) {
   const parsed = readAccount(stripTag(q), directory);
   if (typeof parsed === "string") {
     return parsed;
+  }
+  if (allBooks.test(q) && (parsed.explicit || accountRef.test(q))) {
+    return unknownFilter;
   }
   const account =
     parsed.explicit ?? (allBooks.test(q) ? undefined : scope.account);

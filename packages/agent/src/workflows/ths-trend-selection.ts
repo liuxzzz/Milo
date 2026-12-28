@@ -1,4 +1,9 @@
-import { wantsOne } from "./ths-comparison-selection.js";
+import type { ReviewScope } from "@milo/contracts";
+import {
+  accountRef,
+  allAccounts as resetAccount,
+  wantsOne,
+} from "./ths-comparison-selection.js";
 import { itemMatches } from "./ths-contribution.js";
 import { readAccount, securityIn, symbolIssue } from "./ths-review.js";
 import { textField } from "./ths-trade-detail.js";
@@ -9,6 +14,7 @@ import {
   trendGroups,
 } from "./ths-trend-report.js";
 
+type Selection = Extract<ReviewScope, { kind: "ths" }>;
 export const trendRef = /(?<!\w)R(?<index>\d+)(?!\w)/iu;
 export const chooseTrend =
   "请从上一页选择一个 R 编号，或指定账户序号和证券全名或完整代码。";
@@ -17,12 +23,10 @@ const unknown =
 const accountKind = /(?:股票|基金)(?:账户|账号)/gu;
 const stock = /股票|个股/u;
 const mixed = /(?:股票|个股).*基金|基金.*(?:股票|个股)/u;
-const resetAccount = /全部账户|所有账户|各账户|每个账户|全部账号|所有账号/u;
-const accountRef = /这个账户|该账户|那个账户/u;
 const reset = /全部|所有|都看|不筛选|取消筛选|返回列表|回到列表/u;
 const intersection = /并且|且|同时|既.+又|但/u;
 const selectionWords =
-  /这只|那只|这支|那支|这一只|这个证券|该股|它|哪个|那个|这个|账户|账号|品种|基金|股票|个股|标的|证券|代码|哪些|哪几只|哪几支|哪只|哪支|每个|刚才|全部|所有|各个|各自|分别|都看|不筛选|取消筛选|返回列表|回到列表|仅看|单看|只看|再看|查看|查询|看看|看一下|一下|继续|请问|帮我|显示|具体|详细|详情|明细|展开|有没有|如何|怎么样|情况|什么|[请问那还也我各看查它有没有了是的呢吗呀啊吧，。！？、,:：?!\s]/gu;
+  /这只|那只|这支|那支|这一只|该证券|这个证券|该股|它|哪个|那个|这个|账户|账号|品种|基金|股票|个股|标的|证券|代码|哪些|哪几只|哪几支|哪只|哪支|每个|刚才|全部|所有|各个|各自|分别|都看|不筛选|取消筛选|返回列表|回到列表|仅看|单看|只看|再看|查看|查询|看看|看一下|一下|继续|请问|帮我|显示|具体|详细|详情|明细|展开|有没有|如何|怎么样|情况|什么|[请问那还也我各看查它有没有了是的呢吗呀啊吧，。！？、,:：?!\s]/gu;
 const metricWords =
   /收益归因|收益|归因|损益|盈亏|金额|贡献|表现|趋势|变化|对比|比较|分析|复盘|多期|各期|每期|各月|每月|各周|每周|每个月|每个?季度|每年|每天|每日|逐天|按天|逐季度|按季度|均|这些|连续|持续|一直|始终|正在|不断|逐期|逐月|走势|逐周|逐日|逐季|逐年|按月|按周|按日|按季|按年|分别|同时|并且|但是|但|而且|越来越|变得|是否|还有|多少|[在且或和与及跟既又都为比更]|[为变][正负]/gu;
 const rules = [
@@ -107,7 +111,7 @@ function validFocus(
   selected: string | undefined,
   account: number | undefined,
   instrument: TrendScope["instrument"],
-  prior?: TrendScope
+  prior?: Selection
 ) {
   if (!wantsOne(text)) {
     return true;
@@ -116,7 +120,7 @@ function validFocus(
     selected &&
     account === prior?.account &&
     selected === prior?.symbol &&
-    instrument === prior.instrument
+    (!prior.instrument || instrument === prior.instrument)
   );
 }
 
@@ -137,7 +141,7 @@ function readTarget(evidence: Evidence, q: string) {
   return { explicit, text, labels, types, symbol };
 }
 
-function target(evidence: Evidence, q: string, prior?: TrendScope) {
+function target(evidence: Evidence, q: string, prior?: Selection) {
   const result = readTarget(evidence, q);
   if (typeof result === "string") {
     return result;
@@ -163,14 +167,14 @@ function target(evidence: Evidence, q: string, prior?: TrendScope) {
     return chooseTrend;
   }
   const market =
-    selected && selected === prior?.symbol ? prior.trend.market : undefined;
+    selected && selected === prior?.symbol ? prior.trend?.market : undefined;
   return { account, asset, instrument, selected, market, text };
 }
 
 export function trendSelection(
   evidence: Evidence,
   q: string,
-  prior?: TrendScope
+  prior?: Selection
 ): TrendScope | string {
   const result = target(evidence, q, prior);
   if (typeof result === "string") {
@@ -181,7 +185,7 @@ export function trendSelection(
   const requested = requestedFilters(
     text,
     selected ? undefined : prior?.trend,
-    !prior
+    !prior?.trend
   );
   if (!requested) {
     return unknown;
