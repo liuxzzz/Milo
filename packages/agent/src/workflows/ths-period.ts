@@ -139,15 +139,28 @@ function rangeEnd(rest: string, first: Period, daily: boolean, today: string) {
   return span.end > today ? future : { length: short[0].length, end: span.end };
 }
 
-export function parseThsPeriod(
-  question: string,
-  today: string,
-  names: readonly string[] = []
-): (Period & { text: string }) | string | undefined {
+export const specifyYears = "请写明两个年份，例如「2025年12月和2026年1月」。";
+const explicitYear = /^(?:今年|去年|\d{4}(?:年|[-/]|Q))/iu;
+const january = /^0?1月/u;
+
+function expression(question: string) {
   const input = question.replace(dateSpaces, "");
   // Keep offsets into input while ignoring references such as #2026-12.
   const masked = input.replace(reference, (ref) => "_".repeat(ref.length));
-  const match = term.exec(masked);
+  return { input, masked, match: term.exec(masked) };
+}
+
+export function hasExplicitYear(question: string) {
+  return explicitYear.test(expression(question).match?.[0] ?? "");
+}
+
+export function parseThsPeriod(
+  question: string,
+  today: string,
+  names: readonly string[] = [],
+  preceding?: Period
+): (Period & { text: string }) | string | undefined {
+  const { input, masked, match } = expression(question);
   if (!match) {
     return unsupportedPeriod(masked, names) ? hint : undefined;
   }
@@ -158,7 +171,15 @@ export function parseThsPeriod(
   ) {
     return hint;
   }
-  const first = parseTerm(match[0], today);
+  if (
+    preceding &&
+    yearless.test(match[0]) &&
+    (preceding.start.slice(0, 4) !== preceding.end.slice(0, 4) ||
+      (preceding.end.slice(5, 7) === "12" && january.test(match[0])))
+  ) {
+    return specifyYears;
+  }
+  const first = parseTerm(match[0], today, preceding?.start.slice(0, 4));
   if (typeof first === "string") {
     return first;
   }

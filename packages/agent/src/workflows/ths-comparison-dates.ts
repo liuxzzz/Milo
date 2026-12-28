@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Period } from "./review-period.js";
-import { parseThsPeriod } from "./ths-period.js";
+import { hasExplicitYear, parseThsPeriod, specifyYears } from "./ths-period.js";
 
 interface ComparisonDates {
   earlier: Period;
@@ -19,6 +19,9 @@ const join =
 const conjunction = /^(?:以及|和|与|跟|[、，,])$/u;
 const comma = /(?<comma>[、，,])/u;
 const implicit = /同比|环比|同期/u;
+// In "这只的同期仓位" the dates are already given. Leave an implicit
+// year-on-year comparison such as "今年与去年同期" unsupported.
+const accompanying = /(?<=的)同期(?=仓位|持仓|交易流水|清仓记录)/u;
 const leading = /^[\s，,、：:]*的?\s*/u;
 const endsInCode = /\w$/u;
 const startsInCode = /^\w/u;
@@ -27,10 +30,15 @@ const hint = "请指定两个不重叠的日期或区间，例如「对比上周
 
 function periods(parts: string[], today: string, names?: readonly string[]) {
   const found: Part[] = [];
+  let preceding: Period | undefined;
   for (let index = 0; index < parts.length; index += 2) {
-    const period = parseThsPeriod(parts[index] ?? "", today, names);
+    const part = parts[index] ?? "";
+    const period = parseThsPeriod(part, today, names, preceding);
     if (period) {
       found.push({ index, period });
+      if (typeof period !== "string" && hasExplicitYear(part)) {
+        preceding = period;
+      }
     }
   }
   return found;
@@ -88,7 +96,8 @@ export function parseComparisonDates(
   prior?: Period,
   names?: readonly string[]
 ): ComparisonDates | string | undefined {
-  const words = q.split(join);
+  const query = q.replace(accompanying, "");
+  const words = query.split(join);
   if (words.length === 1 && !implicit.test(q)) {
     return;
   }
@@ -101,7 +110,7 @@ export function parseComparisonDates(
   if (!first) {
     return;
   }
-  if (implicit.test(q) || extra) {
+  if (implicit.test(query) || extra || (query !== q && !second)) {
     return hint;
   }
   if (!(second || (prior && explicit))) {
@@ -109,6 +118,9 @@ export function parseComparisonDates(
   }
   const a = first.period;
   const b = second?.period ?? prior;
+  if (b === specifyYears) {
+    return b;
+  }
   if (!b || typeof a === "string" || typeof b === "string") {
     return hint;
   }
