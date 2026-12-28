@@ -134,6 +134,13 @@ export function itemMatches(type: string, filter: Scope["instrument"]) {
     : normalized === "stock" || normalized === "股票";
 }
 
+// Position checks compare market and type across reports. Only confirmed
+// stock aliases can share an identity. Keep all other source labels intact.
+export function positionInstrumentKey(row: { market: string; type: string }) {
+  const type = itemMatches(row.type, "stock") ? "stock" : row.type;
+  return JSON.stringify([row.market, type]);
+}
+
 export function contributionMatches(
   book: ThsHistoryAccount,
   index: number,

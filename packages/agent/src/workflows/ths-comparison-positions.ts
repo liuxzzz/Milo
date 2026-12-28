@@ -5,6 +5,7 @@ import type {
 } from "./ths-comparison-evidence.js";
 import { rangeLabel } from "./ths-comparison-report.js";
 import { chooseComparison } from "./ths-comparison-selection.js";
+import { itemMatches } from "./ths-contribution.js";
 import { positionItem } from "./ths-position-chart.js";
 import {
   positionDirectory,
@@ -62,10 +63,10 @@ function issue(
   );
   if (
     names.size > 1 ||
-    symbolIssue([book], target.symbol) ||
+    symbolIssue([book], target.symbol, undefined, { position: true }) ||
     rows.some(
       (r) =>
-        r.type !== "stock" ||
+        !itemMatches(r.type, "stock") ||
         (scope.comparison.market && r.market !== scope.comparison.market)
     )
   ) {

@@ -202,6 +202,56 @@ function sale(
   assert.equal(scope.replay, undefined);
 }
 
+function calendarMonth(source: StoredThsMonth, type: string, market = "SZ") {
+  const data = structuredClone(source);
+  const [book] = data.accounts;
+  assert.ok(book);
+  const items = [{ ...security, market, type, profit: null }];
+  book.attribution = {
+    total: null,
+    items,
+    days: book.transactions.map(({ date }) => ({ date, items, profit: null })),
+  };
+  return data;
+}
+
+const positionQuery = "10月1日到11月30日账户1青山制造的仓位变化";
+const positionPair = "10月和11月账户1青山制造的仓位变化";
+
+test("stock labels in different languages identify the same cross-month position on the same market", async () => {
+  const { ask } = session([
+    calendarMonth(october, "股票"),
+    calendarMonth(november, "STOCK"),
+  ]);
+  const position = await ask(positionQuery);
+  assert.ok(position.positionChart?.items[0]?.data?.reconciled, position.text);
+  assert.ok(position.text.includes("期末剩余成本 1101.00"), position.text);
+  sale(await ask("L1 赚了多少", await ask(range)), 1, 1101, 298);
+  const compared = await ask(positionPair);
+  assert.equal(compared.positionChart?.items.length, 2, compared.text);
+  for (const item of compared.positionChart.items) {
+    assert.ok(item.data?.reconciled, compared.text);
+  }
+});
+
+test("stock aliases preserve market and instrument conflicts at both position boundaries", async () => {
+  const conflicts = [
+    calendarMonth(november, "stock", "SH"),
+    calendarMonth(november, "ETF"),
+  ];
+  await Promise.all(
+    conflicts.map(async (other) => {
+      const { ask } = session([calendarMonth(october, "股票"), other]);
+      const position = await ask(positionQuery);
+      assert.equal(position.positionChart?.items[0]?.data, null, position.text);
+      const compared = await ask(positionPair);
+      assert.equal(compared.positionChart, undefined, compared.text);
+      const rejected = await ask("L1 赚了多少", await ask(range));
+      assert.ok(!rejected.text.includes("已实现盈亏 +298"), rejected.text);
+    })
+  );
+});
+
 test("a sell-only cross-month L list restores hidden purchases and keeps the selected sale until returning to the list", async () => {
   const { ask, reads } = session();
   const list = await ask(range);

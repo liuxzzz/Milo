@@ -12,6 +12,7 @@ import {
   contributionDirection,
   contributionQuestion,
   itemMatches,
+  positionInstrumentKey,
   renderContribution,
   stripContributionWords,
 } from "./ths-contribution.js";
@@ -193,7 +194,8 @@ export function securityIn(
 export function symbolIssue(
   accounts: ThsHistoryAccount[],
   symbol: string,
-  instrument?: Scope["instrument"]
+  instrument?: Scope["instrument"],
+  options?: { position: boolean }
 ): string | undefined {
   const matches = (row: Security) => row.symbol === symbol;
   const selected = accounts.filter(
@@ -210,7 +212,11 @@ export function symbolIssue(
       (a) =>
         a.attribution?.items
           .filter((r) => matches(r) && itemMatches(r.type, instrument))
-          .map((r) => JSON.stringify([r.market, r.type])) ?? []
+          .map((r) =>
+            options?.position
+              ? positionInstrumentKey(r)
+              : JSON.stringify([r.market, r.type])
+          ) ?? []
     )
   );
   if (instruments.size > 1) {

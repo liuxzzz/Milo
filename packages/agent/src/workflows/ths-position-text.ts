@@ -8,6 +8,7 @@ import {
   type Decimal,
   readThsPosition,
 } from "@milo/domain";
+import { itemMatches } from "./ths-contribution.js";
 import type { PeriodContext } from "./ths-period-review.js";
 import {
   selectPositionPoints,
@@ -191,7 +192,7 @@ function conflict(
       ...(report?.days.flatMap((d) => d.items ?? []) ?? []),
     ]) {
       if (row.symbol === input.item.symbol) {
-        if (row.type !== "stock") {
+        if (!itemMatches(row.type, "stock")) {
           return "该代码并非明确的股票品种，暂不核对。";
         }
         instruments.add(row.market);

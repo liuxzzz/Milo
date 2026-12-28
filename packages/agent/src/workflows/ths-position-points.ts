@@ -8,6 +8,7 @@ import {
 } from "@milo/contracts";
 import { Decimal } from "@milo/domain";
 import { z } from "zod";
+import { positionInstrumentKey } from "./ths-contribution.js";
 import { rangeMonths } from "./ths-cycle-evidence.js";
 
 interface Selection {
@@ -65,7 +66,7 @@ function addInstruments(
   for (const items of [report.items, ...report.days.map((d) => d.items)]) {
     for (const row of items ?? []) {
       if (row.symbol === symbol) {
-        instruments.add(JSON.stringify([row.market, row.type]));
+        instruments.add(positionInstrumentKey(row));
       }
     }
   }

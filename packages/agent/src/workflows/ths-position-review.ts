@@ -192,7 +192,7 @@ function ambiguousAccounts(
   if (books.length < 2) {
     return false;
   }
-  if (symbolIssue(books, symbol)) {
+  if (symbolIssue(books, symbol, undefined, { position: true })) {
     return true;
   }
   const names = new Set<string>();

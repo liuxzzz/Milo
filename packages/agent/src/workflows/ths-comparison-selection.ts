@@ -158,7 +158,9 @@ export function comparisonSelection(
     const eligible = data.accounts.filter(
       (b, i) => (!account || account === i + 1) && (!asset || asset === b.kind)
     );
-    const issue = symbolIssue(eligible, selected, instrument);
+    const issue = symbolIssue(eligible, selected, instrument, {
+      position: positionIntent.test(text),
+    });
     if (issue) {
       return issue;
     }
