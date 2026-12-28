@@ -369,3 +369,38 @@ test("statement evidence can rule out combining unknown units without assigning 
     null
   );
 });
+
+test("an empty month identifies the uncovered slice of a complete report without assuming zero earnings", () => {
+  const left = period(book([old]), book([last]));
+  assert.equal(left.report, null);
+  assert.ok(left.note.includes("2025-12-31 没有盈亏记录"), left.note);
+  assert.equal(left.days, 1);
+  assert.equal(left.lastDay, end);
+  const right = period(book([first]), book([outside]));
+  assert.equal(right.report, null);
+  assert.ok(
+    right.note.includes("2026-01-01 至 2026-01-02 没有盈亏记录"),
+    right.note
+  );
+  const leap = attributeThsPeriod(
+    [
+      book([{ ...first, date: "2024-01-31" }]),
+      book([]),
+      book([{ ...last, date: "2024-03-01" }]),
+    ],
+    "2024-01-31",
+    "2024-03-01"
+  );
+  assert.equal(leap.report, null);
+  assert.ok(leap.note.includes("2024-02-01 至 2024-02-29"), leap.note);
+  const long = attributeThsPeriod(
+    [book([first]), ...Array.from({ length: 6 }, () => book([]))],
+    start,
+    "2026-06-30"
+  );
+  assert.equal(long.report, null);
+  assert.ok(
+    long.note.includes("等 6") && !long.note.includes("2026-04"),
+    long.note
+  );
+});

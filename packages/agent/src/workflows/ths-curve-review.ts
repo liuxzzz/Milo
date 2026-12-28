@@ -291,6 +291,16 @@ function belongsToSelection(
   );
 }
 
+function drillHint(request: CurveQuery, answer: ChatResponse) {
+  if (
+    request.action === "contribution" &&
+    !(request.date || request.point || answer.charts?.length)
+  ) {
+    return "可问「回撤期间的逐日归因」，查看有记录的日期和当天流水。";
+  }
+  return "";
+}
+
 async function drill(
   turn: Turn,
   request: CurveQuery,
@@ -374,6 +384,7 @@ async function drill(
     text: [
       intro + changed,
       answer.text,
+      drillHint(request, answer),
       days
         ? "回复「返回回撤明细」回看该日所在页，或回复「返回曲线」。"
         : "回复「返回曲线」回到原区间。",

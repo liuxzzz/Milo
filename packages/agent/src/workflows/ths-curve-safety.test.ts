@@ -730,3 +730,48 @@ test("unambiguous numbers from a shortened calendar still reopen the correct acc
   const other = await ask("账户2 最大回撤", cal);
   assert.deepEqual(other.curves, original.curves?.slice(1));
 });
+
+test("a drawdown starting on a day with trades but no profit keeps the gap and points to observed days", async () => {
+  const first = book("A", [reference, "100"], [octoberClose, "120", 20]);
+  const [row] = first.transactions;
+  assert.ok(row);
+  first.transactions.push({ ...row, date: october.through });
+  const next = book(
+    "A",
+    [octoberClose, "1.20"],
+    ["2026-11-02", "1.05", -15],
+    [trough, "0.90", -15],
+    [novemberClose, "1.20", 30]
+  );
+  const months = [
+    month(october.through, first),
+    month(novemberClose, next),
+    december,
+  ];
+  const lookup = (q: string, prior?: ChatResponse) => ask(q, prior, months);
+  const initial = await lookup("10月到11月的收益曲线");
+  const result = await lookup(attribution, initial);
+  assert.equal(result.charts, undefined);
+  assert.ok(result.text.includes("2026-10-31 没有盈亏记录"), result.text);
+  assert.ok(result.text.includes("回撤期间的逐日归因"), result.text);
+  assert.equal(scope(result).period?.start, october.through);
+  assert.equal(scope(result).period?.end, trough);
+  const reply = await lookup("回撤期间的逐日归因", result);
+  const card = reply.drawdownDays;
+  assert.ok(card, reply.text);
+  assert.ok(
+    reply.text.includes("已知 2 天账户盈亏合计 **-30.00**"),
+    reply.text
+  );
+  assert.equal(card.count, 3);
+  const [only] = card.items;
+  assert.ok(only);
+  assert.equal(only.date, october.through);
+  assert.equal(only.entries, 1);
+  assert.equal(only.profit, null);
+  assert.equal(only.drawdownPct, null);
+  assert.equal(only.drag, undefined);
+  const tradesOnly = await lookup("2026-10-31 的交易流水", reply);
+  assert.ok(tradesOnly.text.includes("数量 921"), tradesOnly.text);
+  assert.deepEqual((await lookup(restoreDays, tradesOnly)).drawdownDays, card);
+});

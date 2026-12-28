@@ -154,6 +154,21 @@ function issueDates(dates: string[]) {
   return `共 ${dates.length} 天未能核对（${sample}${dates.length > dateLimit ? " 等" : ""}）。`;
 }
 
+// Only the portion of each report inside the query is known to be empty.
+function missingSlices(indices: number[], start: string, end: string) {
+  const labels = indices.slice(0, dateLimit).map((index) => {
+    const date = new Date(start);
+    date.setUTCMonth(date.getUTCMonth() + index, 1);
+    const from = index === 0 ? start : date.toISOString().slice(0, 10);
+    date.setUTCMonth(date.getUTCMonth() + 1, 0);
+    const last = date.toISOString().slice(0, 10);
+    const to = last < end ? last : end;
+    return from === to ? from : `${from} 至 ${to}`;
+  });
+  const more = indices.length > dateLimit ? ` 等 ${indices.length} 段` : "";
+  return `${labels.join("、")}${more} 没有盈亏记录，无法核实完整区间。`;
+}
+
 function compare(
   dates: string[],
   calendar: Map<string, Day>,
@@ -233,7 +248,7 @@ export function attributeThsPeriod(
   if (!books.some(directoryUnit)) {
     notes.add("币种未知，仅按同一账户的账本原值汇总。");
   }
-  let emptyMonth = false;
+  const emptyMonths: number[] = [];
   for (const [index, book] of books.entries()) {
     if (!book.attribution) {
       return { report: null, note: legacy, days: 0 };
@@ -249,7 +264,7 @@ export function attributeThsPeriod(
       return { report: null, note: wrongMonth, days: 0 };
     }
     if (before === calendar.size + daily.size) {
-      emptyMonth = true;
+      emptyMonths.push(index);
     }
   }
   // Count every reported day, even if only one series supplied a value.
@@ -258,10 +273,8 @@ export function attributeThsPeriod(
   const days = dates.length;
   const lastDay = dates.at(-1);
   const profitIssues = periodProfitIssues(books, start, end, through);
-  if (emptyMonth) {
-    const note = days
-      ? "部分月份在所选日期内没有盈亏记录，无法核实完整区间。"
-      : noRows;
+  if (emptyMonths.length) {
+    const note = days ? missingSlices(emptyMonths, start, end) : noRows;
     return { report: null, note, days, lastDay, profitIssues };
   }
   const oldDates = dates.filter(
