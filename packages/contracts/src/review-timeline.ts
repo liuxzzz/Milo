@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { matchesThsTradeOperation } from "./ths-history.js";
 import { isFundRedemption } from "./ths-redemption.js";
 import type { ReviewScope } from "./trades.js";
 
@@ -318,6 +319,16 @@ function matchesMonth(t: ReviewTimeline, s: Scope) {
       (r, i) =>
         r.ref === page.choices?.[i] &&
         r.date.slice(0, 7) === s.month &&
+        (!page.tradeDay ||
+          (r.date === page.tradeDay.date &&
+            (!page.asset || page.asset === r.book) &&
+            // A label can include the account alias. Only the pinned source
+            // has the raw operation in this case.
+            (r.operation === "含敏感信息，已隐藏" ||
+              matchesThsTradeOperation(
+                r.operation,
+                page.tradeDay.operation
+              )))) &&
         (!page.account || r.account === page.account)
     )
   );

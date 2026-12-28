@@ -339,3 +339,196 @@ test("resuming a stale selection cannot put a detail on the wrong page or bind a
     );
   }
 });
+
+for (const [question, operation, otherDate] of [
+  ["最近一笔买入", "买入", day(1)],
+  ["最早一笔卖出", "卖出", day(8)],
+  ["最近一笔成交", "买入", day(1)],
+] as const) {
+  test(`monthly ${question} pages a tied day without renumbering or dropping filters`, async () => {
+    const match = { ...buy, date: day(4), operation };
+    const other = { ...stock, externalId: "other-id", transactions: [match] };
+    const target = {
+      ...stock,
+      transactions: [
+        { ...match, date: otherDate },
+        { ...match, operation: "转入" },
+        { ...match, name: "其他股票", symbol: "000123" },
+        ...Array.from({ length: 7 }, (_, i) => ({
+          ...match,
+          operation: i === 6 ? `证券${operation}成交` : operation,
+          quantity: String(i + 1),
+          note: `核对第${i + 1}条`,
+        })),
+      ],
+    };
+    const pinned = month(other, target);
+    const query = (q: string, prior?: ChatResponse) => ask(q, prior, pinned);
+    const first = await query(`账户2的示例股份${question}`);
+    assert.ok(first.text.includes("无法判断同日先后"));
+    assert.equal(chart(first).count, 7);
+    assert.deepEqual(
+      chart(first).items.map((r) => r.ref),
+      ["#2-4", "#2-5", "#2-6", "#2-7", "#2-8", "#2-9"]
+    );
+    const last = await query("下一页", first);
+    assert.equal(chart(last).offset, 6);
+    assert.deepEqual(
+      chart(last).items.map((r) => r.ref),
+      ["#2-10"]
+    );
+    assert.ok(!last.text.includes("核对第"));
+    assert.ok((await query("下一页", last)).text.includes("最后一页"));
+    const detail = await query("#2-10 的费用和备注", last);
+    assert.ok(detail.text.includes("核对第7条"));
+    assert.deepEqual(chart(detail), { ...chart(last), selected: "#2-10" });
+    assert.deepEqual(chart(await query("本页第一笔", last)), chart(detail));
+    const back = await query("返回时间线", detail);
+    assert.deepEqual(chart(back), chart(last));
+    assert.deepEqual(chart(await query("上一页", back)), chart(first));
+    const offPage = await query("#2-4", last);
+    assert.equal(offPage.timeline, undefined);
+    assert.ok(!offPage.text.includes("核对第"));
+    const changed = await ask("返回时间线", detail, month(other, target));
+    assert.ok(
+      changed.text.includes("已更新") && !changed.timeline && !changed.review
+    );
+  });
+}
+
+test("narrowing tied fund redemptions keeps the day, operation and original references", async () => {
+  const sale = { ...buy, date: day(9), operation: "赎回" };
+  const items = [{ symbol, name, market: "SH", type: "ETF", profit: null }];
+  const target = {
+    ...fund,
+    currency: "CNY",
+    transactions: [
+      { ...sale, date: day(8) },
+      ...Array.from({ length: 6 }, () => sale),
+      { ...sale, operation: "申购" },
+      { ...sale, operation: "基金赎回确认" },
+    ],
+    attribution: {
+      total: null,
+      days: [{ date: day(9), items, profit: null }],
+      items,
+    },
+  };
+  const pinned = month(
+    { ...fund, externalId: "another-fund", transactions: [sale] },
+    target
+  );
+  const query = (q: string, prior?: ChatResponse) => ask(q, prior, pinned);
+  const all = await query("最近一笔赎回");
+  assert.equal(chart(all).count, 8);
+  const first = await query("只看账户2", all);
+  assert.equal(chart(first).count, 7);
+  assert.equal(chart(first).items[0]?.ref, "#2-2");
+  const last = await query("下一页", first);
+  assert.deepEqual(
+    chart(last).items.map((r) => r.ref),
+    ["#2-9"]
+  );
+  const selected = await query("本页的第一笔", last);
+  assert.equal(chart(selected).selected, "#2-9");
+  assert.equal(chart(selected).redemptionBlocked, true);
+  assert.deepEqual(chart(await query("返回时间线", selected)), chart(last));
+  assert.equal(chart(await query("只看账户1", last)).count, 1);
+  assert.equal(chart(await query("所选月交易流水", last)).count, 10);
+});
+
+test("a monthly candidate page rejects a conflicting action or type", async () => {
+  const pinned = month({ ...stock, transactions: [buy, buy] });
+  const first = await ask("最近一笔买入", undefined, pinned);
+  const scope = first.review;
+  assert.ok(scope?.kind === "ths" && scope.tradeDay);
+  for (const filter of [
+    { tradeDay: { ...scope.tradeDay, operation: "卖出" } },
+    { asset: "fund" },
+  ]) {
+    assert.equal(
+      chatResponseSchema.safeParse({
+        ...first,
+        review: { ...scope, ...filter },
+      }).success,
+      false
+    );
+  }
+});
+
+test("an account label matching a fill stays redacted on a filtered timeline", async () => {
+  const pinned = month({
+    ...stock,
+    name: "证券买入",
+    transactions: [buy, { ...buy, operation: "证券买入成交" }],
+  });
+  const first = await ask("最近一笔买入", undefined, pinned);
+  assert.equal(chart(first).items[1]?.operation, "含敏感信息，已隐藏");
+  const selected = await ask("#1-2", first, pinned);
+  assert.equal(chart(selected).selected, "#1-2");
+  assert.ok(!JSON.stringify(selected).includes("证券买入"));
+});
+
+test("a full monthly ledger retains five-digit references and validates the candidate day", async () => {
+  const pinned = month({
+    ...stock,
+    transactions: Array.from({ length: 10_000 }, () => buy),
+  });
+  const first = await ask("最近一笔买入", undefined, pinned);
+  assert.equal(chart(first).count, 10_000);
+  const scope = first.review;
+  assert.ok(scope?.kind === "ths" && scope.tradeDay);
+  const last = await ask(
+    "下一页",
+    {
+      ...first,
+      review: {
+        ...scope,
+        offset: 9990,
+        choices: Array.from({ length: 6 }, (_, i) => `#1-${9991 + i}`),
+      },
+    },
+    pinned
+  );
+  assert.deepEqual(
+    chart(last).items.map((r) => r.ref),
+    ["#1-9997", "#1-9998", "#1-9999", "#1-10000"]
+  );
+  const selected = await ask("#1-10000", last, pinned);
+  assert.deepEqual(chart(selected), { ...chart(last), selected: "#1-10000" });
+  assert.deepEqual(
+    chart(await ask("返回时间线", selected, pinned)),
+    chart(last)
+  );
+  for (const date of [day(2), "2026-02-01"]) {
+    assert.equal(
+      chatResponseSchema.safeParse({
+        ...first,
+        review: { ...scope, tradeDay: { ...scope.tradeDay, date } },
+      }).success,
+      false
+    );
+  }
+});
+
+test("a window page ordinal accepts a possessive or spaces and remains local to the page", async () => {
+  const first = await ask("3月1日到8日的交易时间线");
+  const second = await ask("下一页", first);
+  const item = await ask("L8", second);
+  const valid = [
+    "本页的第一笔的手续费和备注",
+    "列表的第一笔",
+    "本页 第 1 笔 的 手续费",
+  ];
+  const invalid = ["本页的第三笔", "本页的第一笔和L8", "本页的第1笔卖出"];
+  const selected = await Promise.all(valid.map((q) => ask(q, item)));
+  const rejected = await Promise.all(invalid.map((q) => ask(q, item)));
+  for (const result of selected) {
+    assert.deepEqual(chart(result), { ...chart(second), selected: "L7" });
+    assert.ok(result.text.includes("#1-2"));
+  }
+  for (const reply of rejected) {
+    assert.equal(reply.timeline, undefined);
+    assert.doesNotMatch(reply.text, hidden);
+  }
+});

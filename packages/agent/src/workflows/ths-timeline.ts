@@ -1,9 +1,10 @@
 import type {
+  ReviewScope,
   ReviewTimeline,
   StoredThsMonth,
   ThsHistoryAccount,
 } from "@milo/contracts";
-import { textField } from "./ths-trade-detail.js";
+import { textField } from "./ths-trade-field.js";
 
 export const previousPage =
   /^(?:请|继续|再看)?(?:上一页|上页)[呢吧。？！!?]*$/u;
@@ -75,4 +76,34 @@ export function timelineQuestion(input: string, inCycle: boolean) {
     request,
     closing.test(question) ? "复盘" : "交易流水"
   );
+}
+
+export function monthlyTimeline(
+  data: StoredThsMonth,
+  scope: Extract<ReviewScope, { kind: "ths" }>,
+  count: number
+): ReviewTimeline | undefined {
+  if (
+    scope.view !== "trades" ||
+    !scope.choices?.length ||
+    scope.offset === undefined
+  ) {
+    return;
+  }
+  const items = scope.choices.map((ref) => {
+    const [account, entry] = ref.slice(1).split("-").map(Number);
+    const book = account && data.accounts[account - 1];
+    const row = book && entry && book.transactions[entry - 1];
+    if (!(book && row && account)) {
+      throw new Error("Missing source of a monthly ledger entry");
+    }
+    return timelineItem(data, {
+      ref,
+      account,
+      book: book.kind,
+      currency: book.currency,
+      row,
+    });
+  });
+  return { kind: "month", offset: scope.offset, count, items };
 }

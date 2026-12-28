@@ -9,6 +9,33 @@ const number = z
 const text = z.string().trim().min(1).max(256);
 const security = { symbol: text.nullable(), name: text.nullable() };
 
+export const thsTradeActions = [
+  "买入",
+  "卖出",
+  "申购",
+  "赎回",
+  "转入",
+  "转出",
+  "分红",
+] as const;
+const fill =
+  /^(?:证券|股票|普通|融资|融券|担保品|基金)?(?:买入|卖出|申购|赎回)(?:成交|确认)?$/u;
+
+export function matchesThsTradeOperation(
+  operation: string,
+  filter: (typeof thsTradeActions)[number] | "成交" | undefined
+) {
+  if (!filter) {
+    return true;
+  }
+  if (filter === "成交") {
+    return fill.test(operation);
+  }
+  return (
+    operation === filter || (fill.test(operation) && operation.includes(filter))
+  );
+}
+
 // Keep the provider's labels and signs. A cash movement need not be a trade,
 // and an entry cost need not be the cost basis of the remaining position.
 const transaction = z.strictObject({

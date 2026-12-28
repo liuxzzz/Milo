@@ -10,7 +10,11 @@ import {
 } from "./review-drawdown-days.js";
 import { habitScopeSchema } from "./review-habits.js";
 import { positionPageSize } from "./review-position-chart.js";
-import { reviewPeriodSchema, thsMonthKey } from "./ths-history.js";
+import {
+  reviewPeriodSchema,
+  thsMonthKey,
+  thsTradeActions,
+} from "./ths-history.js";
 import { redemptionScopeSchema } from "./ths-redemption.js";
 
 export const tradeCsvHeader = [
@@ -212,6 +216,13 @@ const positionOrigin = z
       choices.every((choice, i) => choice === offset + i + 1)
   );
 
+// Monthly same-day ties are re-read from the pinned revision. Keep only
+// the matching criteria, never the full set of transaction references.
+const tradeDaySchema = z.strictObject({
+  date: z.iso.date(),
+  operation: z.enum([...thsTradeActions, "成交"]).optional(),
+});
+
 // Ordinals refer to a page in the pinned period(s), never to the month
 // selected in the composer. No trade amounts, notes or book IDs travel here.
 const windowRowsSchema = z
@@ -287,9 +298,11 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
         .array(z.string().regex(/^C[1-9]\d{0,6}-[1-9]\d{0,4}$/u))
         .max(6)
         .optional(),
+      tradeDay: tradeDaySchema.optional(),
       // A monthly detail may return to the exact page and filters it came from.
       timelineOrigin: z
         .strictObject({
+          tradeDay: tradeDaySchema.optional(),
           offset: z.int().nonnegative().multipleOf(6),
           account: z.int().positive().optional(),
           asset: z.enum(["stock", "fund"]).optional(),
@@ -357,6 +370,24 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
       offset: z.int().nonnegative().optional(),
     })
     .refine(validDrawdownScope)
+    .refine((s) => {
+      const day = s.tradeDay ?? s.timelineOrigin?.tradeDay;
+      if (!day) {
+        return true;
+      }
+      return (
+        s.view === "trades" &&
+        day.date.startsWith(s.month) &&
+        !(s.period || s.cycle || s.comparison || s.windowRows) &&
+        (!s.tradeDay ||
+          Boolean(
+            !(s.timelineOrigin || s.entry) &&
+              s.choices?.length &&
+              s.offset !== undefined &&
+              s.offset % 6 === 0
+          ))
+      );
+    })
     .refine((s) => {
       if (!s.closures) {
         return true;

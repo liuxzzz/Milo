@@ -4,9 +4,19 @@ import type {
   StoredThsMonth,
   ThsHistoryAccount,
 } from "@milo/contracts";
+import {
+  matchesThsTradeOperation,
+  thsTradeActions,
+  timelinePageSize,
+} from "@milo/contracts";
+import { monthlyTimeline } from "./ths-timeline.js";
+import { textField } from "./ths-trade-field.js";
+
+export { textField } from "./ths-trade-field.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Selection = Pick<Scope, "account" | "symbol" | "asset">;
+type TradeDay = NonNullable<Scope["tradeDay"]>;
 type Transaction = ThsHistoryAccount["transactions"][number];
 interface Match {
   account: number;
@@ -42,9 +52,7 @@ export function tradeFollowUp(q: string, prior?: Scope) {
   return active && shortQuestion.test(q) ? `这笔${q}` : q;
 }
 
-const action = /买入|卖出|申购|赎回|转入|转出|分红/gu;
-const fills =
-  /^(?:证券|股票|普通|融资|融券|担保品|基金)?(?:买入|卖出|申购|赎回)(?:成交|确认)?$/u;
+const action = new RegExp(thsTradeActions.join("|"), "gu");
 const traded = /成交|买卖|交易(?!流水)/u;
 const month =
   /(?:\d{4}年)?\d{1,2}月|\d{4}-\d{2}|上个?月|本月|这个?月|所选月份?|该月|当月/u;
@@ -57,29 +65,16 @@ const malformed =
 const unavailable =
   "所选月份和筛选范围内没有这条流水，请核对账户、证券、操作类型和编号。";
 const noAnchor = "请先查询交易流水，再用本页显示的编号指定一笔。";
-const unsafe = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`<>[\]*|\\]/gu;
-const sensitive =
-  /(?:sk-|api[-_ ]?key|bearer\s|secret|password|token|账号|账户|密码|密钥|令牌|\d{9,}|[\w-]{32,})/iu;
 
-export function textField(
-  data: Pick<StoredThsMonth, "accounts">,
-  value: string | null
+function selectedOperation(
+  filter: string | undefined,
+  text: string,
+  position: ReturnType<typeof tradePosition>
 ) {
-  if (!value) {
-    return "未提供";
-  }
-  const containsAccount = data.accounts.some(({ externalId, name }) => {
-    const id = externalId.slice(externalId.indexOf(":") + 1);
-    return (
-      value.includes(externalId) ||
-      (id.length >= 4 && value.includes(id)) ||
-      (name.length > 1 && value.includes(name))
-    );
-  });
-  if (containsAccount || sensitive.test(value)) {
-    return "含敏感信息，已隐藏";
-  }
-  return `\`${value.replace(unsafe, " ")}\``;
+  return (
+    thsTradeActions.find((a) => a === filter) ??
+    (traded.test(text) && position ? ("成交" as const) : undefined)
+  );
 }
 
 function reference({ account, entry }: Match) {
@@ -129,8 +124,8 @@ export function describeTrade(
 function candidates(
   data: StoredThsMonth,
   selected: Selection,
-  operation: string | undefined,
-  tradesOnly: boolean
+  operation: TradeDay["operation"],
+  date?: string
 ) {
   const list: Match[] = [];
   data.accounts.forEach((account, index) => {
@@ -141,17 +136,13 @@ function candidates(
       return;
     }
     account.transactions.forEach((row, i) => {
-      if (selected.symbol && selected.symbol !== row.symbol) {
-        return;
-      }
       if (
-        operation &&
-        row.operation !== operation &&
-        !(fills.test(row.operation) && row.operation.includes(operation))
+        (date && date !== row.date) ||
+        (selected.symbol && selected.symbol !== row.symbol)
       ) {
         return;
       }
-      if (!operation && tradesOnly && !fills.test(row.operation)) {
+      if (!matchesThsTradeOperation(row.operation, operation)) {
         return;
       }
       list.push({ account: index + 1, entry: i + 1, row });
@@ -167,35 +158,44 @@ function chooseByDate(rows: Match[], edge: Match | undefined) {
     return unavailable;
   }
   const sameDay = rows.filter(({ row }) => row.date === edge.row.date);
-  return sameDay.length === 1 ? edge : sameDay;
+  return sameDay.length === 1 ? edge : { date: edge.row.date, rows: sameDay };
 }
 
-function clarify(
+// Rebuild a tied day's candidates using the same filters as the initial
+// question. Monthly # references always point at the unfiltered source.
+export function renderTradeDay(
   data: StoredThsMonth,
-  rows: Match[],
-  selection: Selection
+  scope: Scope & { tradeDay: TradeDay },
+  prior?: Scope,
+  matches?: Match[]
 ): ChatResponse {
-  const shown = rows.slice(0, 6);
-  const choices = shown.map(reference);
-  const more =
-    rows.length > shown.length
-      ? "此处列出前 6 笔，可查询交易流水查看其余编号。"
+  const { offset = 0, tradeDay } = scope;
+  const rows =
+    matches ?? candidates(data, scope, tradeDay.operation, tradeDay.date);
+  if (!rows.length) {
+    return { text: unavailable };
+  }
+  if (offset >= rows.length) {
+    return { text: "已是最后一页。请用本页候选编号指定一笔。", review: prior };
+  }
+  const shown = rows.slice(offset, offset + timelinePageSize);
+  const review = { ...scope, offset, choices: shown.map(reference) };
+  const order = rows.length > 1 ? "缺少成交时间，无法判断同日先后。" : "";
+  const range =
+    rows.length > timelinePageSize
+      ? `本页第 ${offset + 1}–${offset + shown.length} 笔。`
       : "";
+  const more =
+    offset + shown.length < rows.length ? "回复「下一页」继续。" : "";
   const lines = shown.map((item) => {
     const { row } = item;
     const security = row.symbol ? textField(data, row.symbol) : "";
     return `- ${reference(item)} ${security} ${textField(data, row.operation)}，数量 ${row.quantity ?? "未提供"}，金额 ${row.amount ?? "未提供"}`;
   });
   return {
-    review: {
-      kind: "ths",
-      month: data.month,
-      revision: data.revision,
-      view: "trades",
-      ...selection,
-      choices,
-    },
-    text: `${rows[0]?.row.date} 有 ${rows.length} 笔匹配流水。缺少成交时间，无法判断同日先后。请按编号指定一笔。${more}\n\n${lines.join("\n")}`,
+    review,
+    timeline: monthlyTimeline(data, review, rows.length),
+    text: `${tradeDay.date} 有 ${rows.length} 笔匹配流水。${order}${range}请按本页编号指定一笔。${more}\n\n${lines.join("\n")}`,
   };
 }
 
@@ -294,18 +294,26 @@ export function resolveTradeDetail(
     symbol: selection.symbol,
     asset,
   };
-  const rows = candidates(
-    data,
-    scope,
-    filters[0],
-    traded.test(text) && Boolean(position)
-  );
+  const operation = selectedOperation(filters[0], text, position);
+  const rows = candidates(data, scope, operation);
   const selected = choose(rows, text, prior);
-  if (Array.isArray(selected)) {
-    return clarify(data, selected, scope);
-  }
   if (typeof selected === "string") {
     return { text: selected };
+  }
+  if ("rows" in selected) {
+    return renderTradeDay(
+      data,
+      {
+        kind: "ths",
+        month: data.month,
+        revision: data.revision,
+        view: "trades",
+        ...scope,
+        tradeDay: { date: selected.date, operation },
+      },
+      prior,
+      selected.rows
+    );
   }
   return selectedTrade(data, selected, prior);
 }

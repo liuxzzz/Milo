@@ -1,7 +1,6 @@
 import type {
   ChatResponse,
   ReviewScope,
-  ReviewTimeline,
   StoredThsMonth,
   ThsHistoryAccount,
 } from "@milo/contracts";
@@ -16,8 +15,13 @@ import {
   renderContribution,
   stripContributionWords,
 } from "./ths-contribution.js";
-import { backToTimeline, previousPage, timelineItem } from "./ths-timeline.js";
 import {
+  backToTimeline,
+  monthlyTimeline,
+  previousPage,
+} from "./ths-timeline.js";
+import {
+  renderTradeDay,
   resolveTradeDetail,
   textField,
   tradePosition,
@@ -508,6 +512,19 @@ export function periodSelection(
   return scope;
 }
 
+// A filter-only follow-up narrows the displayed ties. An explicit
+// request for a month or a new list starts a fresh query.
+function candidateDay(text: string, requested?: View, prior?: Scope) {
+  if (
+    requested ||
+    text.search(relativeMonth) !== -1 ||
+    text.search(dates) !== -1
+  ) {
+    return;
+  }
+  return prior?.tradeDay ?? prior?.timelineOrigin?.tradeDay;
+}
+
 function chooseScope(
   data: StoredThsMonth,
   question: string,
@@ -575,6 +592,9 @@ function chooseScope(
   }
   if (view === "contribution") {
     scope.direction = contributionDirection(text, Boolean(symbol), prior);
+  }
+  if (view === "trades") {
+    scope.tradeDay = candidateDay(text, requested, prior);
   }
   return scope;
 }
@@ -670,36 +690,6 @@ const notes = {
   calendar: "仅列有记录的日期，缺失数据不按零计算。",
 };
 
-function monthlyTimeline(
-  data: StoredThsMonth,
-  scope: Scope,
-  count: number
-): ReviewTimeline | undefined {
-  if (
-    scope.view !== "trades" ||
-    !scope.choices?.length ||
-    scope.offset === undefined
-  ) {
-    return;
-  }
-  const items = scope.choices.map((ref) => {
-    const [account, entry] = ref.slice(1).split("-").map(Number);
-    const book = account && data.accounts[account - 1];
-    const row = book && entry && book.transactions[entry - 1];
-    if (!(book && row && account)) {
-      throw new Error("Missing source of a monthly ledger entry");
-    }
-    return timelineItem(data, {
-      ref,
-      account,
-      book: book.kind,
-      currency: book.currency,
-      row,
-    });
-  });
-  return { kind: "month", offset: scope.offset, count, items };
-}
-
 export function renderThsList(
   data: StoredThsMonth,
   scope: Scope,
@@ -718,6 +708,9 @@ export function renderThsList(
   }
   if (scope.view === "trades" && (scope.offset ?? 0) % pageSize) {
     return { text: "交易页码无效，请重新查询交易时间线。" };
+  }
+  if (scope.tradeDay) {
+    return renderTradeDay(data, { ...scope, tradeDay: scope.tradeDay }, prior);
   }
   const lines = data.accounts
     .flatMap((acct, i) => {
@@ -822,7 +815,7 @@ function withMonthlyDetail(
     return answer;
   }
   const page = listScope(prior);
-  const { offset, account, symbol, asset, choices } = page;
+  const { offset, account, symbol, asset, choices, tradeDay } = page;
   const ref = `#${selected.account}-${selected.entry}`;
   if (offset === undefined || !choices?.includes(ref)) {
     return answer;
@@ -841,7 +834,7 @@ function withMonthlyDetail(
     timeline: { ...timeline, selected: ref },
     review: {
       ...selected,
-      timelineOrigin: { offset, account, symbol, asset, choices },
+      timelineOrigin: { offset, account, symbol, asset, choices, tradeDay },
     },
   };
 }
