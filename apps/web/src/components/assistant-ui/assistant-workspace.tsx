@@ -20,7 +20,11 @@ import {
   type ReviewPositionChart,
   type ReviewTimeline,
 } from "@milo/contracts";
-import { isPeriodicRequest, isPersonalMemoryRequest } from "@milo/domain";
+import {
+  isAllocationScenarioRequest,
+  isPeriodicRequest,
+  isPersonalMemoryRequest,
+} from "@milo/domain";
 import {
   type ReactNode,
   useCallback,
@@ -323,15 +327,24 @@ export function AssistantWorkspace({
         setMemory(question);
         return;
       }
+      // Keep hypothetical allocations on this host even when the composer
+      // was in holdings chat. An explicit monthly review stays in its ledger.
+      const destination =
+        month === null && isAllocationScenarioRequest(question)
+          ? allocationMode
+          : month;
+      if (destination !== month) {
+        setMonth(destination);
+      }
       const turn: ConversationTurn = {
         id: crypto.randomUUID(),
         question,
         answer: null,
-        ...chatScope(month),
+        ...chatScope(destination),
       };
       setTurns((previous) => [...previous, turn]);
       writeDraft("", draftId);
-      await run(turn, turns.at(-1)?.id ?? null);
+      await run(turn, turns.at(-1)?.id ?? null, destination);
     },
     [ready, remoteBusy, run, turns, month, draftId, canSelect]
   );

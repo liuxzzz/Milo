@@ -4,12 +4,18 @@ import {
   type LedgerAccountList,
 } from "@milo/contracts";
 import { Decimal } from "decimal.js";
-import { analyzePortfolio, type PortfolioReport } from "./portfolio.js";
+import {
+  analyzePortfolio,
+  type PortfolioAdjustment,
+  type PortfolioReport,
+  simulatePortfolio,
+} from "./portfolio.js";
 
 interface Query {
   account?: number | undefined;
   currency?: string | undefined;
   offset?: number | undefined;
+  scenario?: PortfolioAdjustment | undefined;
   selected?: number | undefined;
 }
 type Item = AllocationChart["items"][number];
@@ -181,7 +187,61 @@ function describe(item: Item) {
   return `H${item.rank} · ${owner}${fund ? "基金" : "股票"} \`${title}\`　${units}市值 ${marketValue ?? "未知"}${weight}`;
 }
 
-function response(chart: AllocationChart, report: PortfolioReport) {
+function simulate(
+  chart: AllocationChart,
+  report: PortfolioReport,
+  request: PortfolioAdjustment
+) {
+  const { currency, selected } = chart;
+  const row = chart.items.find((item) => item.rank === selected);
+  if (!(row && selected)) {
+    return "请用持仓分布图中的 H 编号指定试算对象，例如「把 H1 调到 10%」。";
+  }
+  if (currency === "unknown") {
+    return "该持仓的币种未知，无法试算。请核对持仓币种并重新导入。";
+  }
+  if (row.symbol === "已隐藏") {
+    return "该持仓代码已隐藏，无法核实试算对象。请核对持仓快照。";
+  }
+  const result = simulatePortfolio(report, {
+    ...request,
+    currency,
+    selected,
+    instrument: row.symbol,
+  });
+  if (result.error !== null) {
+    return result.error;
+  }
+  const { targetPercent, targetValue, delta, cash, topThreeAfter } = result;
+  return { targetPercent, targetValue, delta, cash, topThreeAfter };
+}
+
+function scenarioText(chart: AllocationChart, row: Item) {
+  const { scenario, currency, topThreePercent } = chart;
+  if (!scenario) {
+    return [];
+  }
+  const { targetPercent, targetValue, delta, cash, topThreeAfter } = scenario;
+  const change = delta === "0" || delta.startsWith("-") ? delta : `+${delta}`;
+  return [
+    `**调仓试算 · H${row.rank}**　目标占比 ${targetPercent}%，目标市值 ${targetValue} ${currency}，市值变化 ${change} ${currency}。留存现金 ${cash} ${currency}。`,
+    `按调整后的市值重新排序，前 ${Math.min(3, chart.count)} 项持仓合计占比 ${topThreePercent}% → ${topThreeAfter}%。`,
+    "以当前同币种持仓总市值为固定基数。调低时差额留作现金，调高时按市值比例缩减其余同币种持仓。假设价格不变，不计税费、滑点和最小交易单位。仅作试算，不修改持仓，不下单。",
+  ];
+}
+
+function response(
+  chart: AllocationChart,
+  report: PortfolioReport,
+  request?: PortfolioAdjustment
+) {
+  if (request) {
+    const scenario = simulate(chart, report, request);
+    if (typeof scenario === "string") {
+      return { text: scenario };
+    }
+    chart.scenario = scenario;
+  }
   const {
     account,
     accountCount,
@@ -202,10 +262,10 @@ function response(chart: AllocationChart, report: PortfolioReport) {
   }
   const row = items.find((item) => item.rank === selected);
   if (row) {
-    lines.push(describe(row));
+    lines.push(describe(row), ...scenarioText(chart, row));
   }
   lines.push(source(report, importedAt));
-  return lines.join("\n\n");
+  return { allocationChart: chart, text: lines.join("\n\n") };
 }
 
 export function buildAllocation(
@@ -266,5 +326,5 @@ export function buildAllocation(
     largestPercent: positions[0]?.weightPercent ?? null,
     topThreePercent: group?.topThreePercent ?? null,
   };
-  return { allocationChart, text: response(allocationChart, report) };
+  return response(allocationChart, report, query.scenario);
 }

@@ -18,14 +18,15 @@ import {
   readInvestmentProfile,
   tradeRepository,
 } from "@milo/db";
-import { isPeriodicRequest, isTradeHabitRequest } from "@milo/domain";
+import { isTradeHabitRequest } from "@milo/domain";
+import { reviewEntryHint } from "./chat-privacy.js";
 import { parseServiceConfig } from "./config.js";
 import { replyToHoldings } from "./holdings-reply.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
 import { createModelSettings } from "./model-settings.js";
 import { startPeriodicWorker } from "./periodic-worker.js";
-import { habitHint, periodicHint, replyToResearch } from "./research-reply.js";
+import { habitHint, replyToResearch } from "./research-reply.js";
 
 // Only the isolated, synthetic evaluation enables a trace of executed tool names.
 function toolTrace(requestId?: string) {
@@ -69,8 +70,9 @@ const main = async () => {
     models,
     chat: models
       ? (request, signal, requestId) => {
-          if (isPeriodicRequest(request.messages.at(-1)?.content ?? "")) {
-            return Promise.resolve({ text: periodicHint });
+          const hint = reviewEntryHint(request);
+          if (hint) {
+            return Promise.resolve({ text: hint });
           }
           if (request.local) {
             return localReview(

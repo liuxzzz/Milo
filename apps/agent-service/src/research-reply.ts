@@ -1,19 +1,19 @@
 import type { AgentRuntime, createDeepSeekChat } from "@milo/agent";
 import type { ChatRequest, ChatResponse } from "@milo/contracts";
 import {
+  isAllocationScenarioRequest,
   isPeriodicRequest,
   isPersonalMemoryRequest,
   isTradeHabitRequest,
 } from "@milo/domain";
 import { replyToMandateCommand } from "./chat-mandate-reply.js";
+import { modelHistory, reviewEntryHint } from "./chat-privacy.js";
 import {
   handleResearchNote,
   requestsResearchEdit,
 } from "./chat-research-note.js";
 import { createChatTools } from "./chat-tools.js";
 
-export const periodicHint =
-  "请打开「本机复盘」里的「定期复盘」查看报告或设置提醒。确认后才会更改计划。";
 export const memoryHint =
   "请点「本机复盘」里的「个人记忆」，在本机查看或管理投资原则、偏好和投资期限。";
 export const habitHint =
@@ -31,26 +31,6 @@ interface ResearchOptions {
   secConfigured: boolean;
 }
 
-function researchHistory(history: ChatRequest["messages"]) {
-  const recentUserTexts: string[] = [];
-  // A truncated history can start with an answer to a private question.
-  let include = false;
-  const messages = history.filter(({ role, content }) => {
-    if (role === "user") {
-      include = !(
-        isPeriodicRequest(content) ||
-        isPersonalMemoryRequest(content) ||
-        isTradeHabitRequest(content)
-      );
-      // Preserve the local turn count for turnsSinceFiling. A hidden question
-      // also must not make an older issuer the immediately preceding topic.
-      recentUserTexts.push(include ? content : "");
-    }
-    return include;
-  });
-  return { messages, recentUserTexts };
-}
-
 export async function replyToResearch(
   request: ChatRequest,
   signal: AbortSignal,
@@ -61,8 +41,9 @@ export async function replyToResearch(
   if (last?.role !== "user" || request.local || request.holdingsOnly) {
     throw new Error("Expected a research question.");
   }
-  if (isPeriodicRequest(last.content)) {
-    return { text: periodicHint };
+  const hint = reviewEntryHint(request);
+  if (hint) {
+    return { text: hint };
   }
   if (isTradeHabitRequest(last.content)) {
     return { text: habitHint };
@@ -75,8 +56,13 @@ export async function replyToResearch(
     requestId,
     reportTools,
   } = options;
-  const { messages, recentUserTexts } = researchHistory(
-    request.messages.slice(0, -1)
+  const { messages, recentUserTexts } = modelHistory(
+    request.messages.slice(0, -1),
+    (text) =>
+      isAllocationScenarioRequest(text) ||
+      isPeriodicRequest(text) ||
+      isPersonalMemoryRequest(text) ||
+      isTradeHabitRequest(text)
   );
   const turn = {
     userText: last.content,

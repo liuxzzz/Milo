@@ -9,13 +9,15 @@ import { createLedgerRepository } from "@milo/db";
 import {
   analyzePortfolio,
   Decimal,
+  isAllocationScenarioRequest,
   isPeriodicRequest,
   isPersonalMemoryRequest,
   isTradeHabitRequest,
 } from "@milo/domain";
 import { z } from "zod";
 import { chatHoldings } from "./chat-holdings.js";
-import { habitHint, memoryHint, periodicHint } from "./research-reply.js";
+import { allocationHint, modelHistory, periodicHint } from "./chat-privacy.js";
+import { habitHint, memoryHint } from "./research-reply.js";
 
 type Conversation = Pick<
   ReturnType<typeof createDeepSeekChat>,
@@ -151,6 +153,9 @@ function needsHistory(question: string, compact: string) {
 }
 
 function localReviewHint(content: string): string | undefined {
+  if (isAllocationScenarioRequest(content)) {
+    return allocationHint;
+  }
   if (isPeriodicRequest(content)) {
     return periodicHint;
   }
@@ -179,18 +184,6 @@ function localReviewHint(content: string): string | undefined {
   if (needsHistory(question, compact)) {
     return "当前持仓快照缺少历史成交和资金流水。请点「本机复盘」选择月份，可查交易时间线、交易流水和清仓记录，也可查看盈亏日历、收益曲线和最大回撤，比较两期或多期盈亏。";
   }
-}
-
-function holdingsHistory(messages: ChatRequest["messages"]) {
-  // Rejected questions are also saved in the holdings transcript. Exclude
-  // their replies as a unit on every later request, including old sessions.
-  let include = false;
-  return messages.filter(({ role, content }) => {
-    if (role === "user") {
-      include = !localReviewHint(content);
-    }
-    return include;
-  });
 }
 
 function anonymize(
@@ -306,8 +299,11 @@ export async function answerFromSnapshot(
       return Promise.resolve(data);
     },
   });
+  const { messages } = modelHistory(request.messages, (text) =>
+    Boolean(localReviewHint(text))
+  );
   const reply = await conversation.replyToHoldings(
-    anonymize(holdingsHistory(request.messages), snapshot),
+    anonymize(messages, snapshot),
     readHoldings,
     signal
   );

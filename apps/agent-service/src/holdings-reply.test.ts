@@ -140,6 +140,8 @@ test("the selected DeepSeek model sees only a read-only holdings tool and anonym
       messages: [
         { role: "user", content: "只看我持有的股票" },
         { role: "assistant", content: "已选择股票" },
+        { role: "user", content: "那 13.75% 呢" },
+        { role: "assistant", content: "调仓试算结果，样例甲剩余 1375 元。" },
         { role: "user", content: "9月和11月的盈亏，9月亏了1357元" },
         { role: "assistant", content: "仅凭当前持仓缺少历史成交和资金流水" },
         { role: "user", content: "B1 同期有没有加仓？" },
@@ -170,6 +172,7 @@ test("the selected DeepSeek model sees only a read-only holdings tool and anonym
     assert.ok(!text.includes("B1 同期"));
     assert.ok(!text.includes("复盘编号仅供本机查询"));
     assert.ok(!text.includes("已在本机拦截区间追问"));
+    assert.ok(!text.includes("1375 元"));
     assert.deepEqual(
       data.messages.flatMap((m: { role: string; content: unknown }) =>
         m.role === "user" ? [m.content] : []
@@ -626,6 +629,35 @@ test("company tracking actions never reach the provider or its later history", (
     ],
     "查看持仓分布"
   ));
+
+test("allocation scenarios and their follow-ups never reach holdings prompts", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "试算 H1 调至 10%",
+      "试算 Ｈ１ 调至 １０％",
+      "假设把中芯国际降到10%",
+      "再调至5%",
+      "调仓试算",
+      "试算 H1 调至 10%，再看持仓财报",
+      "那 13.75% 会怎样？",
+      "试算 H1 剩余市值 10000 元",
+      "假设中芯国际仓位为10%",
+      "每周跟踪中芯国际，试算 H1",
+    ],
+    "查看持仓分布"
+  ));
+
+test("scenario guidance precedes missing snapshot and model errors", async () => {
+  const answer = await answerFromSnapshot(
+    ask("试算 H1 调至 10%"),
+    new AbortController().signal,
+    undefined,
+    { ...snapshot, importedAt: null, accounts: [] }
+  );
+  assert.ok(answer.text.includes("「本机复盘」→「查看持仓分布」"));
+  assert.ok(!answer.text.includes("10%"));
+});
 
 test("filing questions point to the local allocation view without a month or model", async () => {
   const answer = await answerFromSnapshot(

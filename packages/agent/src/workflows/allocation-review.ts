@@ -4,7 +4,8 @@ import {
   type LedgerAccountList,
   type ReviewScope,
 } from "@milo/contracts";
-import { buildAllocation } from "@milo/domain";
+import { buildAllocation, isAllocationScenarioRequest } from "@milo/domain";
+import { scenarioQuery } from "./allocation-scenario.js";
 import { readAccount } from "./ths-review.js";
 
 type Scope = Extract<ReviewScope, { kind: "allocation" }>;
@@ -45,6 +46,16 @@ function queryFor(
   if (prior && prior.importedAt !== snapshot.importedAt) {
     return "持仓已更新，原账户序号与持仓编号可能已变化。请先问「查看最新持仓分布」，再按新图选择。";
   }
+  return isAllocationScenarioRequest(q)
+    ? scenarioQuery(snapshot, q, prior)
+    : allocationSelection(snapshot, q, prior);
+}
+
+function allocationSelection(
+  snapshot: LedgerAccountList,
+  q: string,
+  prior?: Scope
+) {
   const match = readAccount(q, snapshot, "当前快照");
   if (typeof match === "string") {
     return match;
@@ -142,6 +153,10 @@ export function reviewAllocation(
     result.allocationChart;
   return {
     ...result,
+    text:
+      "instructions" in query
+        ? [query.instructions, result.text].join("\n\n")
+        : result.text,
     review: {
       kind: "allocation",
       importedAt,

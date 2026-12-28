@@ -42,6 +42,8 @@ Open **本机复盘** and choose **查看持仓分布** to view the latest holdi
 
 Milo divides each position’s market value by the total value of securities in that currency across the selected accounts. Cash is excluded. The chart reports the largest weight and the combined weight of up to three leading positions. If the ledger omits holding currencies, Milo shows a count of records by account and leaves their market weights unspecified.
 
+Select a position and choose **调仓试算**, or ask “试算 H1 调至 10%”. Enter a target weight from 0 to 100 with up to four decimal places. Try “那 15% 呢？” to compare another target against the same snapshot. Milo holds the original total fixed, keeps sale proceeds in cash and funds increases by reducing the other positions in that currency in proportion to their values. The local estimate assumes unchanged prices and ignores taxes, fees, slippage and lot sizes. It leaves your holdings untouched and places no orders.
+
 In the allocation chart, select **持仓财报** or type the same phrase to see all matched companies. Choose a company such as `F1`, or select a position such as `H1` and click **H1 的财报**. Milo matches current Tonghuashun stock holdings in SMIC, TSMC, NVIDIA and Apple. It skips funds, CSV holdings and ambiguous matches.
 
 Each company lists up to three mandates per page, with the latest local filing for each. Select **查看历史披露** or ask **第2项委托的历史披露** using a mandate number on the current page. History shows three filings per page, newest filing date first. For the same date, the most recently collected filing appears first. Select **返回委托列表** to return to the original page.

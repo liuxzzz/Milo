@@ -9,6 +9,7 @@ const currency = z.union([
 const index = z.int().positive();
 const pageOffset = z.int().nonnegative().multipleOf(allocationPageSize);
 const positive = /^[0.]*[1-9]/u;
+const scenarioCurrencies = new Set(Intl.supportedValuesOf("currency"));
 const magnitude = z
   .string()
   .max(120)
@@ -17,6 +18,28 @@ const percent = z
   .string()
   .regex(/^(?:100\.00|(?:0|[1-9]\d?)\.\d{2})$/u)
   .nullable();
+export const allocationTargetSchema = z
+  .string()
+  .regex(/^(?:100(?:\.0{1,4})?|(?:0|[1-9]\d?)(?:\.\d{1,4})?)$/u);
+const scenario = z
+  .strictObject({
+    targetPercent: allocationTargetSchema,
+    targetValue: magnitude,
+    delta: z
+      .string()
+      .max(120)
+      .regex(/^-?\d+(?:\.\d+)?(?:e[+-]?\d{1,4})?$/iu),
+    cash: magnitude,
+    topThreeAfter: percent.unwrap(),
+  })
+  .refine(
+    (s) => positive.test(s.targetPercent) === positive.test(s.targetValue)
+  )
+  .refine((s) =>
+    s.delta.startsWith("-")
+      ? s.cash === s.delta.slice(1) && positive.test(s.cash)
+      : s.cash === "0"
+  );
 const label = z
   .string()
   .min(1)
@@ -109,6 +132,7 @@ export const allocationChartSchema = z
     topThreePercent: percent,
     largestPercent: percent,
     items: z.array(item).min(1).max(allocationPageSize),
+    scenario: scenario.optional(),
   })
   .refine(matchesAccounts)
   .refine((chart) => {
@@ -122,6 +146,15 @@ export const allocationChartSchema = z
         Math.min(allocationPageSize, chart.count - chart.offset) &&
       (!chart.selected ||
         chart.items.some((row) => row.rank === chart.selected)) &&
+      (!chart.scenario ||
+        (validWeights &&
+          scenarioCurrencies.has(chart.currency) &&
+          chart.items.some(
+            (row) =>
+              row.rank === chart.selected &&
+              row.symbol.trim() &&
+              row.symbol.trim() !== "已隐藏"
+          ))) &&
       (!unknown || chart.total === null) &&
       (chart.topThreePercent !== null) === validWeights &&
       (chart.largestPercent !== null) === validWeights &&

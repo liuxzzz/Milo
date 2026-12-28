@@ -1,0 +1,53 @@
+import type { ChatRequest } from "@milo/contracts";
+import { isAllocationScenarioRequest, isPeriodicRequest } from "@milo/domain";
+
+export const allocationHint =
+  "请点「本机复盘」→「查看持仓分布」，再发起调仓试算。试算只在本机进行，不会下单。";
+export const periodicHint =
+  "请打开「本机复盘」里的「定期复盘」查看报告或设置提醒。确认后才会更改计划。";
+
+// Local workflows handle both CSV and imported holdings. Remote modes must
+// stop before choosing a model or reading any holdings for it.
+export function reviewEntryHint(request: ChatRequest): string | undefined {
+  const question = request.messages.at(-1)?.content ?? "";
+  if (isPeriodicRequest(question)) {
+    return periodicHint;
+  }
+  if (!request.local && isAllocationScenarioRequest(question)) {
+    return allocationHint;
+  }
+}
+
+type Messages = ChatRequest["messages"];
+
+// A truncated transcript may start with a private reply. A short follow-up
+// can also look harmless on its own while its answer contains a scenario.
+export function modelHistory(
+  history: Messages,
+  privateQuestion: (text: string) => boolean
+) {
+  const turns: { question: Messages[number]; replies: Messages }[] = [];
+  for (const message of history) {
+    if (message.role === "user") {
+      turns.push({ question: message, replies: [] });
+    } else {
+      turns.at(-1)?.replies.push(message);
+    }
+  }
+  const recentUserTexts: string[] = [];
+  const messages: Messages = [];
+  for (const { question, replies } of turns) {
+    if (
+      privateQuestion(question.content) ||
+      replies.some(({ content }) => isAllocationScenarioRequest(content))
+    ) {
+      // Keep turnsSinceFiling aligned and stop "track it" from falling
+      // through to a different issuer in an earlier public turn.
+      recentUserTexts.push("");
+    } else {
+      recentUserTexts.push(question.content);
+      messages.push(question, ...replies);
+    }
+  }
+  return { messages, recentUserTexts };
+}

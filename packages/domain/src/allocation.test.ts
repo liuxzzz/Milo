@@ -8,6 +8,11 @@ import {
 } from "@milo/contracts";
 import { buildAllocation } from "./allocation.js";
 
+const unrelated =
+  /OTHER|SMALL|800|privatebook|otherkey|隐私名称|378968|782386/u;
+const offPage = /X40|X20|X15|X10|X7|X5|outside|privatebook/u;
+const unsafeResult = /privatebook|ABC|隐私名称|目标市值/u;
+
 function row(
   symbol: string,
   marketValue: string | null,
@@ -281,5 +286,176 @@ test("chart and text hide unrelated costs, account labels, unsafe timestamps, cr
     "do-not-publish",
   ]) {
     assert.ok(!JSON.stringify(answer).toLowerCase().includes(field));
+  }
+});
+
+test("H scenarios distinguish same-code stocks, funds and names without changing the displayed snapshot", () => {
+  const data = snapshot(
+    book(
+      "stock:privatebook",
+      { ...row("000001", "40"), name: "同名" },
+      { ...row("OTHER", "20"), name: "000001" },
+      row("SMALL", "10"),
+      row("000001", "800", "USD")
+    ),
+    book("fund:otherkey", { ...row("000001", "30"), name: "同名" })
+  );
+  const saved = structuredClone(data);
+  const sell = read(data, {
+    selected: 1,
+    scenario: { targetPercent: "5", direction: "down" },
+  });
+  const { scenario, ...actual } = sell.chart;
+  assert.deepEqual(actual, read(data, { selected: 1 }).chart);
+  assert.deepEqual(scenario, {
+    targetPercent: "5",
+    targetValue: "5",
+    delta: "-35",
+    cash: "35",
+    topThreeAfter: "60.00",
+  });
+  assert.ok(sell.text.includes("H1 · 股票"));
+  assert.ok(sell.text.includes("90.00% → 60.00%"));
+  assert.ok(sell.text.includes("留存现金 35 CNY"));
+  const buy = read(data, {
+    selected: 2,
+    scenario: { targetPercent: "70", direction: "up" },
+  });
+  assert.deepEqual(buy.chart.scenario, {
+    targetPercent: "70",
+    targetValue: "70",
+    delta: "40",
+    cash: "0",
+    topThreeAfter: "95.71",
+  });
+  for (const part of [
+    "H2 · 基金",
+    "目标市值 70 CNY",
+    "市值变化 +40 CNY",
+    "不含未列出的现金",
+    "固定基数",
+    "按市值比例缩减",
+    "不修改持仓，不下单",
+    "同花顺投资账本",
+    "北京时间",
+  ]) {
+    assert.ok(buy.text.includes(part), part);
+  }
+  assert.doesNotMatch(buy.text, unrelated);
+  assert.deepEqual(data, saved);
+});
+
+test("an absolute H rank on a later page uses every position in the chosen account and currency", () => {
+  const data = snapshot(
+    book("stock:outside", row("X", "500")),
+    book(
+      "stock:privatebook",
+      row("X", "200", "USD"),
+      ...[40, 20, 15, 10, 7, 5, 3].map((value) =>
+        row(`X${value}`, String(value))
+      )
+    )
+  );
+  const { chart, text } = read(
+    { ...data, source: "csv" },
+    {
+      account: 2,
+      currency: "CNY",
+      selected: 7,
+      scenario: { targetPercent: "100.0000" },
+    }
+  );
+  assert.equal(chart.total, "100");
+  assert.equal(chart.offset, 6);
+  assert.equal(chart.selected, 7);
+  assert.equal(chart.items[0]?.marketValue, "3");
+  assert.equal(chart.items[0]?.weightPercent, "3.00");
+  assert.equal(chart.topThreePercent, "75.00");
+  assert.equal(chart.scenario?.delta, "97");
+  assert.equal(chart.scenario?.topThreeAfter, "100.00");
+  assert.ok(text.includes("本地 CSV") && text.includes("H7"));
+  assert.doesNotMatch(text, offPage);
+});
+
+test("direction uses the full market values, including changes beyond the displayed weight precision", () => {
+  const data = snapshot(
+    book("stock:privatebook", row("A", `1.${"0".repeat(69)}1`), row("B", "1"))
+  );
+  const targetPercent = "50.0000";
+  for (const [selected, direction, opposite, delta] of [
+    [1, "down", "up", "-5e-71"],
+    [2, "up", "down", "5e-71"],
+  ] as const) {
+    const { chart } = read(data, {
+      selected,
+      scenario: { targetPercent, direction },
+    });
+    assert.deepEqual(
+      chart.items.map((r) => r.weightPercent),
+      ["50.00", "50.00"]
+    );
+    assert.equal(chart.scenario?.targetValue, `1.${"0".repeat(70)}5`);
+    assert.equal(chart.scenario?.delta, delta);
+    const rejected = buildAllocation(data, {
+      selected,
+      scenario: { targetPercent, direction: opposite },
+    });
+    assert.ok(!rejected.allocationChart && rejected.text.includes("目标比例"));
+  }
+});
+
+test("a scenario cannot bypass missing, invalid, hidden or ambiguous source evidence", () => {
+  const scenario = { targetPercent: "0" };
+  const clean = snapshot(book("stock:privatebook", row("A", "10")));
+  assert.ok(buildAllocation(clean, { scenario }).text.includes("H 编号"));
+  const sale = read(clean, { selected: 1, scenario });
+  assert.equal(sale.chart.scenario?.cash, "10");
+  assert.equal(sale.chart.scenario?.topThreeAfter, "0.00");
+  for (const entries of [
+    [row("A", "10", null)],
+    [row("A", "10", "XYZ")],
+    [row("A", "0")],
+    [row("A", "10"), row("B", null)],
+    [row("A", "10"), row("B", "-1")],
+    [row("A", "10"), row("B", "NaN")],
+    [row("A", "10"), row("B", "1", null)],
+    [row("A", "10"), row("A", "2")],
+    [row("privatebook", "10")],
+    [row("AB\nC", "10"), row("ABC", "2")],
+    [row("A", "1e999"), row("B", "1e-999")],
+  ]) {
+    const result = buildAllocation(
+      snapshot(book("stock:privatebook", ...entries)),
+      {
+        selected: 1,
+        scenario,
+      }
+    );
+    assert.equal(result.allocationChart, undefined, result.text);
+    assert.ok(result.text.length > 0);
+    assert.doesNotMatch(result.text, unsafeResult);
+  }
+});
+
+test("valid source amounts can produce a longer exact sum without weakening the input limits", () => {
+  const data = snapshot(
+    book("stock:test", row("A", "9e999"), row("B", "1e999"))
+  );
+  const query = { selected: 1, scenario: { targetPercent: "100" } };
+  const { chart } = read(data, query);
+  assert.equal(chart.total, "1e+1000");
+  assert.equal(chart.scenario?.delta, "1e+999");
+  const long = read(
+    snapshot(book("stock:test", row("A", "9".repeat(80)), row("B", "1"))),
+    query
+  );
+  assert.equal(long.chart.scenario?.delta, "1");
+  assert.equal(long.chart.total, "1e+80");
+  for (const invalid of ["9e1000", "9".repeat(81)]) {
+    const failed = buildAllocation(
+      snapshot(book("stock:test", row("A", invalid))),
+      query
+    );
+    assert.equal(failed.allocationChart, undefined);
   }
 });

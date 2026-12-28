@@ -72,6 +72,7 @@ export {
   type AllocationChart,
   allocationChartSchema,
   allocationPageSize,
+  allocationTargetSchema,
 } from "./allocation.js";
 export {
   type ChatFiling,

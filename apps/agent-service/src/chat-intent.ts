@@ -1,5 +1,9 @@
 import type { IssuerKey, WatchMetric } from "@milo/contracts";
-import { matchQuestionIssuer, namedIssuer } from "@milo/domain";
+import {
+  isAllocationScenarioRequest,
+  matchQuestionIssuer,
+  namedIssuer,
+} from "@milo/domain";
 
 export interface ChatTurn {
   recentUserTexts?: readonly string[];
@@ -8,9 +12,9 @@ export interface ChatTurn {
 }
 
 function lastTopic(turn: ChatTurn) {
-  return (
-    turn.recentUserTexts?.filter((text) => text !== turn.userText).at(-1) ?? ""
-  );
+  const prior =
+    turn.recentUserTexts?.filter((text) => text !== turn.userText).at(-1) ?? "";
+  return isAllocationScenarioRequest(prior) ? "" : prior;
 }
 
 // The model cannot authorize a persistent edit. Require a first-person command in
@@ -78,6 +82,7 @@ export function requestsWrite(
     .replace(cadencePrefix, "")
     .replace(requestPrefix, "");
   if (
+    isAllocationScenarioRequest(original) ||
     hypothetical.test(original) ||
     hypothetical.test(text) ||
     inquiry.test(text) ||

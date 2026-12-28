@@ -22,12 +22,30 @@ test("model tools hide private questions in mandate lists and historical filing 
   const issuer = { source: "smic", issuerId: "688981" };
   const secret = "每周跟踪中芯国际，按我的投资原则，单只持仓不超过17%";
   const habit = "中芯国际 G17 的操作习惯";
+  const scenario = "试算 H1 调至 13.75%";
   const ordinary = "每周跟踪中芯国际毛利率";
   const filing = {
-    decisions: [],
+    decisions: [
+      {
+        id: randomUUID(),
+        assessment: "keep",
+        note: "调仓试算结果，剩余 1234 元",
+        followUpQuestion: scenario,
+        createdAt: new Date(),
+      },
+    ],
     evidence: { summary: "公开数据" },
     mandate: issuer,
     questionAtReview: habit,
+    followUpSummary: "调仓试算结果，剩余 1234 元",
+    thesisAtReview: {
+      ...issuer,
+      id: randomUUID(),
+      revision: 1,
+      rationale: scenario,
+      reviewQuestion: "继续关注营业收入",
+      createdAt: new Date(),
+    },
   };
   const id = randomUUID();
   const mandate = {
@@ -37,7 +55,13 @@ test("model tools hide private questions in mandate lists and historical filing 
     status: "active",
   };
   t.mock.method(database.db.query.mandates, "findMany", async () => [
-    { ...mandate, id, question: secret, findings: [filing] },
+    {
+      ...mandate,
+      id,
+      question: secret,
+      findings: [{ ...filing, decisions: [] }],
+    },
+    { ...mandate, id: randomUUID(), question: scenario, findings: [] },
     { ...mandate, id: randomUUID(), question: ordinary, findings: [] },
   ]);
   t.mock.method(database.db.query.mandateFindings, "findMany", async () => [
@@ -62,9 +86,63 @@ test("model tools hide private questions in mandate lists and historical filing 
     assert.ok(body.includes("请在本机查看"), body);
     assert.ok(!body.includes("17%"));
     assert.ok(!body.includes("G17"));
+    assert.ok(!body.includes("13.75%"));
+    assert.ok(!body.includes("1234 元"));
     assert.ok(body.includes(index < 2 ? ordinary : "公开数据"));
   }
   assert.equal(filing.questionAtReview, habit);
+  filing.questionAtReview = scenario;
+  const copy = await tools.read_displayed_filing?.execute?.({}, {});
+  assert.ok(JSON.stringify(copy).includes("请在本机查看"));
+  assert.ok(JSON.stringify(copy).includes("继续关注营业收入"));
+  assert.ok(!JSON.stringify(copy).includes("13.75%"));
+});
+
+test("scenario instructions are unavailable to mandate and disclosure tools", async (t) => {
+  const database = createDatabase({
+    connectionString: "postgresql://127.0.0.1:1/unused",
+  });
+  t.after(() => database.close());
+  const writes = t.mock.method(database.db, "transaction", () =>
+    assert.fail("unexpected mandate write")
+  );
+  const scenario = "每周跟踪中芯国际的毛利率，并试算 H1 调至 10%";
+  const requestId = randomUUID();
+  const make = (userText: string, recentUserTexts: string[] = []) =>
+    createChatTools(
+      database.db,
+      () => assert.fail("unexpected disclosure lookup"),
+      false,
+      new AbortController().signal,
+      { userText, requestId, recentUserTexts }
+    );
+  const mixed = make(scenario);
+  const followup = make("每周跟踪它", ["英伟达的收入", scenario]);
+  const ordinary = make("中芯国际毛利率是多少");
+  const results = await Promise.all([
+    mixed.create_mandate.execute?.({}, {}),
+    followup.create_mandate.execute?.({}, {}),
+    mixed.research_public_disclosures.execute?.(
+      { issuer: "中芯国际", question: "毛利率" },
+      {}
+    ),
+    ordinary.research_public_disclosures.execute?.(
+      { issuer: "中芯国际", question: scenario },
+      {}
+    ),
+  ]);
+  assert.deepEqual(
+    results.map(
+      (result) => z.object({ status: z.string() }).parse(result).status
+    ),
+    [
+      "needs_clarification",
+      "issuer_needed",
+      "needs_clarification",
+      "needs_clarification",
+    ]
+  );
+  assert.equal(writes.mock.callCount(), 0);
 });
 
 test("snapshot reads retain missing data and currencies without exporting an account ID or name", () => {

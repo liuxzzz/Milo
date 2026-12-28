@@ -403,7 +403,7 @@ function composerLabels(month: string | null, hasHoldings: boolean) {
   if (month === allocationMode) {
     return {
       label: "本机持仓分布问题",
-      prompt: "问「查看最新持仓分布」「持仓财报」，或输入 H1 看明细",
+      prompt: "输入 H1 看明细，也可以问「试算 H1 调至 10%」或「持仓财报」",
     };
   }
   return month

@@ -10,6 +10,8 @@ export const healthResponseSchema = z.object({
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 export { buildAllocation } from "./allocation.js";
+export { isAllocationScenarioRequest } from "./allocation-intent.js";
+export { findAllocationHolding } from "./allocation-selection.js";
 export { accountConcentration } from "./concentration.js";
 export {
   type ComparisonBasis,

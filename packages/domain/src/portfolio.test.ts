@@ -228,6 +228,10 @@ test("sales leave cash and re-rank the largest positions, increases are funded p
   );
   for (const targetPercent of [
     "-10",
+    "01",
+    "00.10",
+    "1e1",
+    "+10",
     "100.0001",
     "80%",
     "0.00001",
@@ -242,6 +246,36 @@ test("sales leave cash and re-rank the largest positions, increases are funded p
     simulatePortfolio(report, { instrument: "A", targetPercent: "5" }).error
   );
   assert.equal(JSON.stringify(report), before);
+});
+
+test("targeting the exact current weight is neutral and never an increase or a reduction", () => {
+  const report = analyzePortfolio(
+    snapshot(account([row("A", "1"), row("B", "3")]))
+  );
+  const request = { instrument: "A", targetPercent: "25" };
+  const same = simulatePortfolio(report, request);
+  assert.equal(same.error, null);
+  assert.equal(same.delta, "0");
+  assert.equal(same.cash, "0");
+  assert.equal(same.topThreeAfter, "100.00");
+  for (const direction of ["up", "down"] as const) {
+    assert.ok(simulatePortfolio(report, { ...request, direction }).error);
+  }
+});
+
+test("re-ranking retains an exact half-cent percentage even with a recurring funding ratio", () => {
+  const report = analyzePortfolio(
+    snapshot(
+      account([row("A", "28"), row("B", "33"), row("C", "21"), row("D", "18")])
+    )
+  );
+  const adjusted = simulatePortfolio(report, {
+    instrument: "A",
+    targetPercent: "33.34",
+  });
+  // 33.34 + (33 + 21) * 66.66 / 72 = 83.335.
+  assert.equal(adjusted.error, null);
+  assert.equal(adjusted.topThreeAfter, "83.34");
 });
 
 test("long chat responses are bounded and imported Markdown cannot forge a link", () => {

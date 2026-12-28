@@ -251,3 +251,184 @@ test("rejects chart/selection mismatches, mixed chat modes and untrusted chart d
     assert.ok(!allocationChartSchema.safeParse({ ...chart, ...patch }).success);
   }
 });
+
+test("an initial trial request opens a chart without applying an unverified rank", async () => {
+  const replies = await Promise.all([ask("调仓试算"), ask("试算 H1 调至 10%")]);
+  for (const result of replies) {
+    assert.ok(result.text.includes("请在图中"));
+    assert.equal(result.allocationChart?.total, "36");
+    assert.equal(result.allocationChart?.selected, undefined);
+    assert.equal(result.allocationChart?.scenario, undefined);
+  }
+  const named = structuredClone(sample);
+  const stock = named.accounts[0]?.holdings[0];
+  assert.ok(stock);
+  stock.name = "我爱我家";
+  const answer = await ask("我爱我家调到10%", undefined, [named]);
+  assert.equal(answer.allocationChart?.scenario?.cash, "4.4");
+});
+
+test("adjusting an absolute H number on page two never changes the underlying snapshot", async () => {
+  const original = await ask("账户1只看人民币");
+  const up = await ask("试算 Ｈ７ 调至 ５０％", original.review);
+  const chart = up.allocationChart;
+  assert.ok(chart?.scenario, up.text);
+  assert.equal(chart.offset, 6);
+  assert.equal(chart.selected, 7);
+  assert.equal(chart.account, 1);
+  assert.equal(chart.items[0]?.marketValue, "2");
+  assert.deepEqual(chart.scenario, {
+    targetPercent: "50",
+    targetValue: "18",
+    delta: "16",
+    cash: "0",
+    topThreeAfter: "72.06",
+  });
+  const down = await ask("那 1% 呢？", up.review);
+  assert.deepEqual(down.allocationChart?.scenario, {
+    targetPercent: "1",
+    targetValue: "0.36",
+    delta: "-1.64",
+    cash: "1.64",
+    topThreeAfter: "58.33",
+  });
+  const zero = await ask("假设把它的仓位降到0%，会怎么样？", down.review);
+  assert.equal(zero.allocationChart?.scenario?.cash, "2");
+  const back = await ask("返回分布", zero.review);
+  assert.deepEqual(
+    back.allocationChart,
+    (await ask("下一页", original.review)).allocationChart
+  );
+  const fresh = await ask("查看最新持仓分布", up.review);
+  assert.equal(fresh.allocationChart?.total, "36");
+  assert.equal(fresh.allocationChart?.scenario, undefined);
+  assert.equal(fresh.allocationChart?.selected, undefined);
+  assert.ok(!JSON.stringify(up).includes("hidden"));
+  assert.ok(!JSON.stringify(up).includes("隐私"));
+});
+
+test("a full name or exact code resolves only in the selected account and currency", async () => {
+  const first = await ask("假设把演示1降到 10%");
+  assert.equal(first.allocationChart?.selected, 1, first.text);
+  assert.equal(first.allocationChart?.scenario?.cash, "4.4");
+  const more = await ask("再提高到30%", first.review);
+  assert.equal(more.allocationChart?.scenario?.delta, "2.8");
+  const conflict = await ask("把S2调到10%");
+  assert.equal(conflict.allocationChart, undefined);
+  assert.ok(conflict.text.includes("多项"));
+  const usd = await ask("第一个账户只看美元", first.review);
+  const position = await ask("把s2调至10.1234%", usd.review);
+  assert.equal(position.allocationChart?.currency, "USD");
+  assert.equal(position.allocationChart?.account, 1);
+  assert.equal(position.allocationChart?.scenario?.targetValue, "0.708638");
+  const other = await ask("账户2 把S2调至10%", usd.review);
+  assert.equal(other.allocationChart?.currency, "HKD");
+  assert.equal(other.allocationChart?.account, 2);
+  const missing = await ask("把S1调到20%", usd.review);
+  assert.equal(missing.allocationChart, undefined);
+});
+
+test("no guess for ambiguous adjustments, unsupported actions, stale ranks or unconfirmed scope", async () => {
+  const { review } = await ask("持仓分布");
+  const selected = await ask("H1", review);
+  const invalid = [
+    "把H1和H2降至10%",
+    "把H1降至10%，再把H2调到5%",
+    "H1调至3.00001%",
+    "H1调至100.0001%",
+    "把H1调到-1%",
+    "把H1调到01%",
+    "H1调至1e1%",
+    "H1调至10",
+    "把H1调到20%后下单",
+    "取消把H1降到10%",
+    "H0调至10%",
+    "H9调至10%",
+    "把H1降低10%",
+    "调至10%并跟踪中芯国际",
+    "调至10%后再下单",
+    "把H1提高到10%",
+    "把H1降到90%",
+    "账户2 H1调至20%",
+    "把H1调至10股",
+    "把演示调到10%",
+    "把S100调到10%",
+    "如果调到20%会盈利多少",
+  ];
+  const replies = await Promise.all(
+    invalid.map((q) => ask(q, selected.review))
+  );
+  for (const [i, r] of replies.entries()) {
+    assert.equal(r.allocationChart?.scenario, undefined, invalid[i]);
+    assert.ok(!r.text.includes("目标市值"), invalid[i]);
+  }
+  assert.equal(
+    (await ask("试算 H1 调至 10%")).allocationChart?.scenario,
+    undefined
+  );
+  assert.equal(
+    (await ask("那10%呢", review)).allocationChart?.scenario,
+    undefined
+  );
+  const stale = await ask("再调至5%", selected.review, [
+    { ...sample, importedAt: "2026-12-01T00:00:00Z" },
+  ]);
+  assert.ok(stale.text.includes("持仓已更新"));
+  assert.equal(stale.allocationChart, undefined);
+});
+
+test("saved scenarios require a valid selected item, percentages and cash direction, not a new review scope", async () => {
+  const result = await ask("把S1调到10%");
+  const chart = result.allocationChart;
+  assert.ok(chart?.scenario);
+  const turn = {
+    ...mode,
+    id: randomUUID(),
+    question: "把S1调到10%",
+    answer: result.text,
+    review: result.review,
+    allocationChart: chart,
+  };
+  assert.ok(conversationTurnSchema.safeParse(turn).success);
+  assert.ok(
+    !conversationTurnSchema.safeParse({
+      ...turn,
+      local: undefined,
+      allocation: undefined,
+    }).success
+  );
+  for (const changes of [
+    { targetPercent: "-10" },
+    { delta: "+1" },
+    { targetValue: "-10" },
+    { targetValue: "0" },
+    { targetPercent: "0" },
+    { cash: "0" },
+    { topThreeAfter: "101.00" },
+    { account: "private" },
+  ]) {
+    assert.ok(
+      !allocationChartSchema.safeParse({
+        ...chart,
+        scenario: { ...chart.scenario, ...changes },
+      }).success
+    );
+  }
+  assert.ok(
+    !allocationChartSchema.safeParse({ ...chart, selected: undefined }).success
+  );
+  assert.ok(
+    !allocationChartSchema.safeParse({
+      ...chart,
+      currency: "ZZZ",
+      currencies: ["ZZZ"],
+    }).success
+  );
+  assert.ok(
+    !chatRequestSchema.safeParse({
+      ...mode,
+      messages: [{ role: "user", content: "再调到5%" }],
+      review: { ...result.review, scenario: chart.scenario },
+    }).success
+  );
+});

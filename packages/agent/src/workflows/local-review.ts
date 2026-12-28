@@ -12,6 +12,7 @@ import {
   formatPortfolioHolding,
   formatPortfolioReport,
   formatPortfolioScenario,
+  isAllocationScenarioRequest,
   isTradeHabitRequest,
   type PortfolioView,
   simulatePortfolio,
@@ -312,6 +313,13 @@ async function reviewCurrentHoldings(
 ) {
   const [snapshot] = await tools.snapshots();
   signal.throwIfAborted();
+  if (isAllocationScenarioRequest(q)) {
+    return reviewAllocation(
+      snapshot,
+      q,
+      prior?.kind === "allocation" ? prior : undefined
+    );
+  }
   const filing = await reviewHoldingFilings(
     snapshot,
     q,
@@ -408,7 +416,7 @@ export async function localReview(
     };
   }
   let intent = route(q, prior);
-  if (intent === "unknown" && tools.plan) {
+  if (intent === "unknown" && tools.plan && !isAllocationScenarioRequest(q)) {
     intent = await tools.plan(q, signal);
   }
   if (intent === "unknown") {

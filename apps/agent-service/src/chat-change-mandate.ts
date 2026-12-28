@@ -5,7 +5,7 @@ import {
   changeChatMandate,
   type createDatabase,
 } from "@milo/db";
-import { namedIssuer } from "@milo/domain";
+import { isAllocationScenarioRequest, namedIssuer } from "@milo/domain";
 import { z } from "zod";
 import type { ChatTurn } from "./chat-intent.js";
 
@@ -46,6 +46,9 @@ function targetFor(raw: string): ChatMandateTarget | null {
 
 /** The model supplies no action or target. Only an explicit current-turn command can change a mandate. */
 export function parseChatMandateChange(userText: string) {
+  if (isAllocationScenarioRequest(userText)) {
+    return null;
+  }
   const text = userText
     .normalize("NFKC")
     .trim()

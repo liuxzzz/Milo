@@ -393,7 +393,7 @@ function ReviewLinks({
             <ArrowUpRight aria-hidden className="ml-auto" />
           </Button>
           <p className="text-muted-foreground mt-2 text-[13px] leading-5">
-            进入持仓分布后，问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
+            选中持仓可试算目标仓位。问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
           </p>
         </div>
       )}

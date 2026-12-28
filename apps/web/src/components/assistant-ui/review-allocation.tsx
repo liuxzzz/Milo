@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { AllocationScenario } from "./allocation-scenario";
 import {
   type AllocationAction,
   allocationCurrency,
@@ -26,7 +27,7 @@ import {
   allocationWidth,
   latestAllocation,
 } from "./allocation-ui";
-import { allFilings, holdingFilingQuestion } from "./holding-filings-ui";
+import { allFilings } from "./holding-filings-ui";
 
 type Ask = AllocationAction["ask"];
 type Item = AllocationChart["items"][number];
@@ -201,8 +202,6 @@ function Holding({
   ask: Ask | undefined;
 }) {
   const selected = chart.selected === item.rank;
-  const filings = holdingFilingQuestion(item.rank);
-  const openFilings = useCallback(() => ask?.(filings), [ask, filings]);
   const width = allocationWidth(chart, item);
   const select = useCallback(
     () => ask?.(selected ? "返回分布" : `H${item.rank}`),
@@ -268,7 +267,7 @@ function Holding({
     selected && "bg-success/5"
   );
   return (
-    <li>
+    <li data-allocation-selected={selected ? "" : undefined}>
       {ask ? (
         <Button
           aria-expanded={selected}
@@ -282,16 +281,7 @@ function Holding({
       ) : (
         <div className={style}>{content}</div>
       )}
-      {selected === true && ask !== undefined && (
-        <Button
-          className="mb-2 h-11 w-full"
-          onClick={openFilings}
-          type="button"
-          variant="secondary"
-        >
-          {filings}
-        </Button>
-      )}
+      {selected && <AllocationScenario ask={ask} chart={chart} item={item} />}
     </li>
   );
 }
@@ -321,11 +311,15 @@ function AllocationFigure({
       const card = figure.current;
       if (card && card.getBoundingClientRect().top < 0) {
         card.scrollIntoView({ block: "start", behavior: "instant" });
-        card
-          .querySelector('[aria-expanded="true"]')
-          ?.closest("li")
-          ?.scrollIntoView({ block: "nearest", behavior: "instant" });
       }
+      // Include both actions when the row fits. On shorter screens give
+      // the comparison itself priority over the original position details.
+      const selected = card?.querySelector("[data-allocation-selected]");
+      const align = { block: "nearest", behavior: "instant" } as const;
+      selected?.scrollIntoView(align);
+      selected
+        ?.querySelector("[data-allocation-scenario]")
+        ?.scrollIntoView(align);
     });
     return () => cancelAnimationFrame(frame);
   }, [active]);
@@ -337,6 +331,7 @@ function AllocationFigure({
       <figcaption className="flex flex-wrap items-center justify-between gap-x-2">
         <div>
           <span className="font-medium">
+            {chart.scenario !== undefined && "原持仓分布 · "}
             {options.account} · {allocationCurrency(chart.currency)}
           </span>
           <span className="text-muted-foreground ml-2 text-xs">

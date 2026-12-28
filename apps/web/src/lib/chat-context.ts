@@ -3,6 +3,7 @@ import {
   type ConversationTurn as ChatTurn,
   chatBodyLimit,
 } from "@milo/contracts";
+import { isAllocationScenarioRequest } from "@milo/domain";
 import { sameFiling } from "./chat-filing";
 
 const maxQuestionLength = 4000;
@@ -10,7 +11,13 @@ const maxQuestionLength = 4000;
 // Never reuse a narrower security filter or a superseded month revision.
 const freshPeriod =
   /^全部账户，\d{4}-\d{2}-\d{2}(?:到\d{4}-\d{2}-\d{2})?的(?:交易频率|原则偏差|收益归因)$/u;
-function priorReview(last: ChatTurn, turns: ChatTurn[]) {
+function priorReview(last: ChatTurn, turns: ChatTurn[], previous?: ChatTurn) {
+  // Never borrow an H number from an earlier visit to the allocation view.
+  if (last.allocation && isAllocationScenarioRequest(last.question)) {
+    return previous?.allocation && previous.answer
+      ? previous.review
+      : undefined;
+  }
   if (last.historyMonth && freshPeriod.test(last.question)) {
     return;
   }
@@ -47,7 +54,7 @@ export function chatPayload(historyTurns: ChatTurn[]) {
         local: true,
         allocation: last.allocation,
         historyMonth: last.historyMonth,
-        review: priorReview(last, turns),
+        review: priorReview(last, turns, historyTurns.at(-2)),
         messages: [{ role: "user", content: last.question }],
       }),
       shortened: false,

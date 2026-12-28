@@ -13,6 +13,8 @@ import {
   allocationOptions,
   allocationWidth,
   latestAllocation,
+  scenarioLimit,
+  scenarioQuestion,
 } from "../components/assistant-ui/allocation-ui";
 import {
   allocationMode,
@@ -245,4 +247,181 @@ test("subsequent local requests carry the allocation scope only, with no amounts
     messages,
   });
   assert.deepEqual(request(null), { holdingsOnly: true, messages });
+});
+
+test("a scenario can only submit a canonical percentage for the selected holding on the active page", () => {
+  const turn = answer(last);
+  const calls: string[] = [];
+  const action = allocationAction(turn, mode, false, (question, after) => {
+    assert.equal(after, turn.id);
+    calls.push(question);
+  });
+  assert.ok(action);
+  assert.equal(scenarioLimit(last), null);
+  const valid = ["0", "0.0001", "10", "10.50", "99.9999", "100", "100.0000"];
+  for (const value of valid) {
+    const question = scenarioQuestion(last, value);
+    assert.equal(question, `试算 H7 调至 ${value}%`);
+    action.ask(question);
+  }
+  for (const value of [
+    "",
+    " ",
+    "-1",
+    "+1",
+    "01",
+    "100.0001",
+    "101",
+    "0.00001",
+    ".5",
+    "5.",
+    "1e1",
+    "10%",
+    "10%\n账户2",
+    "１０",
+    "NaN",
+    "10 ",
+    "10\n",
+  ]) {
+    assert.equal(scenarioQuestion(last, value), null, value);
+    action.ask(`试算 H7 调至 ${value}%`);
+  }
+  for (const question of [
+    "试算 H1 调至 10%",
+    "试算 H07 调至 10%",
+    "试算 H7 调至 10%\n交易",
+    "试算 H7 调至 10% 账户1",
+    "账户2 试算 H7 调至 10%",
+    "试算 H7 调至 10% USD",
+  ]) {
+    action.ask(question);
+  }
+  assert.deepEqual(
+    calls,
+    valid.map((value) => `试算 H7 调至 ${value}%`)
+  );
+});
+
+test("scenario controls stay unavailable without a safe selected instrument, currency and denominator", () => {
+  const [row] = last.items;
+  assert.ok(row);
+  const missing = {
+    ...last,
+    total: null,
+    topThreePercent: null,
+    largestPercent: null,
+    items: [{ ...row, marketValue: null, weightPercent: null }],
+  };
+  for (const chart of [
+    first,
+    missing,
+    {
+      ...missing,
+      total: "0.00",
+      items: [{ ...row, marketValue: "0", weightPercent: null }],
+    },
+    {
+      ...missing,
+      currency: "unknown",
+      items: [{ ...row, account: 1, weightPercent: null }],
+    },
+    { ...last, currency: "XYZ", currencies: ["XYZ"] },
+    { ...last, items: [{ ...row, symbol: "已隐藏" }] },
+  ]) {
+    assert.ok(scenarioLimit(chart));
+    assert.equal(scenarioQuestion(chart, "10"), null);
+    const action = allocationAction(answer(chart), mode, false, () =>
+      assert.fail("blocked scenario")
+    );
+    assert.ok(action);
+    action.ask(`试算 H${chart.selected ?? 1} 调至 10%`);
+  }
+  const turn = answer({ ...first, selected: 1 });
+  const fail = () => assert.fail("stale scenario");
+  for (const patch of [
+    { selected: 2 },
+    { account: 1 },
+    { currency: "USD" },
+    { importedAt: "2026-12-03T08:00:00Z" },
+  ]) {
+    const allocationChart = { ...first, selected: 1, ...patch };
+    assert.equal(
+      allocationAction({ ...turn, allocationChart }, mode, false, fail),
+      undefined
+    );
+  }
+  assert.equal(allocationAction(turn, mode, true, fail), undefined);
+  assert.equal(allocationAction(turn, null, false, fail), undefined);
+});
+
+test("another trial keeps the original portfolio and local scope without carrying the previous hypothetical values", () => {
+  const chart = {
+    ...first,
+    selected: 1,
+    account: 2,
+    scenario: {
+      targetPercent: "10",
+      targetValue: "10",
+      delta: "-20",
+      cash: "20",
+      topThreeAfter: "47.00",
+    },
+  };
+  const previous = answer(chart);
+  const send: string[] = [];
+  const action = allocationAction(previous, mode, false, (question) =>
+    send.push(question)
+  );
+  assert.ok(action);
+  action.ask("试算 H2 调至 50%");
+  action.ask("试算 H1 调至 50%");
+  assert.deepEqual(send, ["试算 H1 调至 50%"]);
+  const current = {
+    ...chatScope(mode),
+    id: randomUUID(),
+    question: send[0] ?? "",
+    answer: null,
+  };
+  assert.deepEqual(JSON.parse(chatPayload([previous, current]).body), {
+    local: true,
+    allocation: true,
+    review: {
+      kind: "allocation",
+      importedAt: first.importedAt,
+      currency: "CNY",
+      offset: 0,
+      account: 2,
+      selected: 1,
+    },
+    messages: [{ role: "user", content: "试算 H1 调至 50%" }],
+  });
+  assert.deepEqual(previous.allocationChart, chart);
+});
+
+test("typed simulations never borrow an old H number after an unrelated or unfinished turn", () => {
+  const previous = answer(last);
+  const pending = {
+    ...chatScope(mode),
+    id: randomUUID(),
+    question: "再调至10%",
+    answer: null,
+  };
+  const ready = JSON.parse(chatPayload([previous, pending]).body);
+  assert.equal(ready.review.selected, 7);
+  for (const other of [null, "2026-11", mode]) {
+    const interleaved = {
+      id: randomUUID(),
+      ...chatScope(other),
+      question: "普通问题",
+      answer: other === mode ? null : "普通回答",
+    };
+    const value = JSON.parse(
+      chatPayload([previous, interleaved, pending]).body
+    );
+    assert.deepEqual(value, {
+      local: true,
+      allocation: true,
+      messages: [{ role: "user", content: pending.question }],
+    });
+  }
 });

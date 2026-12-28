@@ -28,6 +28,7 @@ import {
 } from "@milo/db";
 import {
   filingSelectionText,
+  isAllocationScenarioRequest,
   isPeriodicRequest,
   isPersonalMemoryRequest,
   issuerName,
@@ -100,6 +101,23 @@ function evidence(filing: StoredFilingEvidence, maxLength = 5000) {
   };
 }
 
+// Older mandates and notes may contain a scenario copied from a prior chat.
+function noteForModel<T extends string | null | undefined>(text: T) {
+  return text && isAllocationScenarioRequest(text)
+    ? "原记录涉及私人持仓，请在本机查看。"
+    : text;
+}
+
+function thesisForModel<
+  T extends { rationale: string; reviewQuestion: string },
+>(entry: T) {
+  return {
+    ...entry,
+    rationale: noteForModel(entry.rationale),
+    reviewQuestion: noteForModel(entry.reviewQuestion),
+  };
+}
+
 function questionForModel(question: string | null | undefined) {
   if (question && isPeriodicRequest(question)) {
     return "原问题涉及定期复盘，请在本机查看。";
@@ -109,7 +127,7 @@ function questionForModel(question: string | null | undefined) {
   }
   return question && isPersonalMemoryRequest(question)
     ? "原问题涉及个人记忆，请在本机查看。"
-    : question;
+    : noteForModel(question);
 }
 
 function mandateSummary(mandate: Mandate) {
@@ -134,6 +152,12 @@ function resolveDisclosureQuestion(
   issuer: string,
   question: string
 ) {
+  if (
+    isAllocationScenarioRequest(ownerQuestion) ||
+    isAllocationScenarioRequest(question)
+  ) {
+    return limitedToRequest;
+  }
   const named = issuerInText(ownerQuestion);
   const key = named ?? issuerInText(issuer);
   if (!key) {
@@ -211,16 +235,22 @@ export function createChatTools(
         execute: () =>
           perform(async () => {
             const row = await readChatFiling(database, displayedFiling);
-            return row
-              ? {
-                  company: issuerName(row),
-                  question: questionForModel(row.filing.questionAtReview),
-                  filing: evidence(row.filing),
-                  thesisAtReview: row.filing.thesisAtReview,
-                  followUp: row.filing.followUpSummary,
-                  decision: row.filing.latestDecision,
-                }
-              : { status: "not_found" };
+            if (!row) {
+              return { status: "not_found" };
+            }
+            const { thesisAtReview, latestDecision } = row.filing;
+            return {
+              company: issuerName(row),
+              question: questionForModel(row.filing.questionAtReview),
+              filing: evidence(row.filing),
+              thesisAtReview: thesisAtReview && thesisForModel(thesisAtReview),
+              followUp: noteForModel(row.filing.followUpSummary),
+              decision: latestDecision && {
+                ...latestDecision,
+                note: noteForModel(latestDecision.note),
+                followUpQuestion: noteForModel(latestDecision.followUpQuestion),
+              },
+            };
           }),
       }),
     }),
@@ -345,8 +375,8 @@ export function createChatTools(
                 company: issuerName(mandate),
                 mandateId: mandate.id,
                 question: questionForModel(filing.questionAtReview),
-                rationale: filing.thesisAtReview?.rationale,
-                followUp: filing.followUpSummary,
+                rationale: noteForModel(filing.thesisAtReview?.rationale),
+                followUp: noteForModel(filing.followUpSummary),
                 filing: evidence(filing, 1600),
               })),
           };
@@ -469,9 +499,11 @@ export function createChatTools(
           if (!key) {
             return unknownIssuer;
           }
+          const page = await researchHistory(database, key, before);
           return {
             company: issuerName(key),
-            ...(await researchHistory(database, key, before)),
+            entries: page.entries.map(thesisForModel),
+            nextCursor: page.nextCursor,
           };
         }),
     }),
@@ -520,8 +552,8 @@ export function createChatTools(
                 filedOn: filing.filedOn,
                 url: filing.url,
                 assessment: decision.assessment,
-                note: decision.note,
-                followUpQuestion: decision.followUpQuestion,
+                note: noteForModel(decision.note),
+                followUpQuestion: noteForModel(decision.followUpQuestion),
                 createdAt: decision.createdAt,
               })) ?? [],
             nextCursor: page?.nextCursor ?? null,

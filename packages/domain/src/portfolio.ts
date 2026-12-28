@@ -1,9 +1,17 @@
-import type { LedgerAccountList, LedgerHolding } from "@milo/contracts";
+import {
+  allocationTargetSchema,
+  type LedgerAccountList,
+  type LedgerHolding,
+} from "@milo/contracts";
 import { Decimal } from "decimal.js";
+import { thsCurrencyCode } from "./ths-cycle.js";
 
 const Value = Decimal.clone({ precision: 64 });
+// An 80-character input can carry an exponent from -999 to +999. Preserve
+// the full sum before checking whether the result fits the chart contract.
+const Exact = Decimal.clone({ precision: 2200 });
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d{1,3})?$/iu;
-const target = /^\d{1,3}(?:\.\d{1,4})?$/u;
+const magnitude = /^\d+(?:\.\d+)?(?:e[+-]?\d{1,4})?$/iu;
 
 function read(value?: string | null) {
   return value && value.length <= 80 && decimal.test(value)
@@ -11,15 +19,23 @@ function read(value?: string | null) {
     : null;
 }
 
+// Aggregated and reformatted values can exceed the raw input limit, e.g.
+// 9e999 + 1e999 = 1e+1000. Use the chart limits only after reading the lots.
+function marketAmount(value: string | null) {
+  return value && value.length <= 120 && magnitude.test(value)
+    ? new Value(value)
+    : null;
+}
+
 function sum(values: (Decimal | null)[]) {
-  let result = new Value(0);
+  let result = new Exact(0);
   for (const value of values) {
     if (!value) {
       return null;
     }
     result = result.plus(value);
   }
-  return result;
+  return result.toString().length <= 120 ? new Value(result) : null;
 }
 
 function percent(part: Decimal | null, total: Decimal | null) {
@@ -130,15 +146,15 @@ function summarize(
         a.symbol.localeCompare(b.symbol)
     );
   const total = complete
-    ? sum(holdings.map((item) => read(item.marketValue)))
+    ? sum(holdings.map((item) => marketAmount(item.marketValue)))
     : null;
   const cost = sum(holdings.map((item) => read(item.costBasis)));
   const largest = sum(
-    holdings.slice(0, 3).map((item) => read(item.marketValue))
+    holdings.slice(0, 3).map((item) => marketAmount(item.marketValue))
   );
   const positions = holdings.map((item) => ({
     ...item,
-    weightPercent: percent(read(item.marketValue), total),
+    weightPercent: percent(marketAmount(item.marketValue), total),
   }));
   const ranked = positions
     .filter((item) => item.profit !== null)
@@ -312,10 +328,60 @@ export function analyzePortfolio(
 
 export type PortfolioReport = ReturnType<typeof analyzePortfolio>;
 
-export interface PortfolioTarget {
+export interface PortfolioAdjustment {
+  direction?: "up" | "down" | undefined;
+  targetPercent: string;
+}
+
+export interface PortfolioTarget extends PortfolioAdjustment {
   currency?: string | undefined;
   instrument: string;
-  targetPercent: string;
+  selected?: number | undefined;
+}
+
+function matchesTarget(row: Position, index: number, request: PortfolioTarget) {
+  if (request.selected !== undefined) {
+    // A chart rank is absolute within this currency. Require the actual
+    // symbol too, so a redacted or truncated label cannot select a position.
+    return index + 1 === request.selected && row.symbol === request.instrument;
+  }
+  const code = request.instrument.trim().toUpperCase();
+  return row.symbol === code || row.name?.trim().toUpperCase() === code;
+}
+
+function adjustedLeaders(
+  group: Group,
+  item: Position,
+  total: Decimal,
+  current: Decimal,
+  next: Decimal
+) {
+  // Other holdings keep their order. Compare the top three and the selected
+  // row over a common denominator, without rounding the funding ratio.
+  const raising = next.gt(current);
+  const divisor = raising ? total.minus(current) : new Exact(1);
+  const factor = raising ? total.minus(next) : new Exact(1);
+  const values = group.positions
+    .filter((row) => row !== item)
+    .slice(0, 3)
+    .map((row) => factor.times(row.marketValue ?? 0));
+  values.push(next.times(divisor));
+  values.sort((a, b) => b.cmp(a));
+  const leaders = Exact.sum(...values.slice(0, 3));
+  return leaders.times(100).div(total.times(divisor)).toFixed(2);
+}
+
+function directionError(
+  direction: PortfolioAdjustment["direction"],
+  delta: Decimal
+): string | undefined {
+  if (direction === "up" && !delta.gt(0)) {
+    return "按未舍入的市值核对，目标比例不高于当前仓位，无法上调。请核对目标或改用「调到」。";
+  }
+  if (direction === "down" && !delta.lt(0)) {
+    return "按未舍入的市值核对，目标比例不低于当前仓位，无法下调。请核对目标或改用「调到」。";
+  }
+  return undefined;
 }
 
 /** Fix the same-currency denominator. Sales stay in cash, increases are funded
@@ -324,14 +390,13 @@ export function simulatePortfolio(
   report: PortfolioReport,
   request: PortfolioTarget
 ) {
-  const code = request.instrument.trim().toUpperCase();
   const currency = request.currency?.trim().toUpperCase();
   const candidates = report.groups.flatMap((bucket) =>
     bucket.positions
       .filter(
-        (row) =>
+        (row, index) =>
           (!currency || currency === bucket.currency) &&
-          (row.symbol === code || row.name?.trim().toUpperCase() === code)
+          matchesTarget(row, index, request)
       )
       .map((row) => ({ group: bucket, item: row }))
   );
@@ -341,37 +406,38 @@ export function simulatePortfolio(
     sourceTimes: report.sourceTimes,
   };
   const [match] = candidates;
-  if (!(match && report.importedAt && code)) {
+  if (!(match && report.importedAt && request.instrument.trim())) {
     return { ...base, error: "未匹配持仓，请核对导入记录、证券代码和币种。" };
   }
   if (candidates.length !== 1) {
     return { ...base, error: "匹配到多项持仓，请指定唯一的证券代码和币种。" };
   }
-  if (
-    !target.test(request.targetPercent) ||
-    new Value(request.targetPercent).gt(100)
-  ) {
+  if (!allocationTargetSchema.safeParse(request.targetPercent).success) {
     return {
       ...base,
-      error: "目标比例应在 0% 到 100% 之间，最多保留四位小数。",
+      error:
+        "目标比例应在 0% 到 100% 之间，最多保留四位小数，请去掉多余的前导零。",
     };
   }
   const { group, item } = match;
-  const total = read(group.total);
-  const current = read(item.marketValue);
-  if (!(total?.gt(0) && current)) {
+  if (!thsCurrencyCode(group.currency)) {
+    return { ...base, error: "无法核实持仓币种，请核对币种后再试算。" };
+  }
+  const basis = marketAmount(group.total);
+  const current = marketAmount(item.marketValue);
+  if (!(basis?.gt(0) && current?.gte(0) && current.lte(basis))) {
     return { ...base, error: "可用市值不完整或合计为零，暂时无法试算。" };
   }
+  const total = new Exact(basis);
   const next = total.times(request.targetPercent).div(100);
   const delta = next.minus(current);
-  const ratio = delta.gt(0)
-    ? total.minus(next).div(total.minus(current))
-    : new Value(1);
-  const adjusted = group.positions
-    .map((row) =>
-      row === item ? next : new Value(row.marketValue ?? 0).times(ratio)
-    )
-    .sort((a, b) => b.cmp(a));
+  const error = directionError(request.direction, delta);
+  if (error) {
+    return { ...base, error };
+  }
+  if (next.toString().length > 120 || delta.toString().length > 120) {
+    return { ...base, error: "市值精度超出可展示范围，无法准确试算。" };
+  }
   return {
     ...base,
     error: null,
@@ -383,7 +449,7 @@ export function simulatePortfolio(
     delta: delta.toString(),
     cash: delta.lt(0) ? delta.neg().toString() : "0",
     topThreeBefore: group.topThreePercent,
-    topThreeAfter: percent(sum(adjusted.slice(0, 3)), total),
+    topThreeAfter: adjustedLeaders(group, item, total, current, next),
   };
 }
 

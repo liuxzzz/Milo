@@ -4,6 +4,7 @@ import test, { type TestContext } from "node:test";
 import { createDeepSeekChat } from "@milo/agent";
 import { type ChatRequest, chatRequestSchema } from "@milo/contracts";
 import { createDatabase } from "@milo/db";
+import { reviewEntryHint } from "./chat-privacy.js";
 import { replyToResearch } from "./research-reply.js";
 
 const user = (content: string) => ({ role: "user" as const, content });
@@ -18,6 +19,12 @@ function session(t: TestContext) {
     connectionString: "postgresql://127.0.0.1:1/unused",
   });
   t.after(() => database.close());
+  t.mock.method(database.db, "transaction", () =>
+    assert.fail("unexpected write transaction")
+  );
+  t.mock.method(database.db.query.chatResearchDrafts, "findFirst", () =>
+    assert.fail("unexpected draft lookup")
+  );
   const requests: string[] = [];
   const conversation = createDeepSeekChat(
     { apiKey: "fixture", model: "fixture" },
@@ -105,6 +112,91 @@ test("habit questions cannot trigger research, draft extraction or a tracking co
     })
   );
   assert.deepEqual(requests, []);
+});
+
+test("scenario routing preserves local holdings, CSV and monthly workflows", () => {
+  const messages = [user("试算 H1 调至 10%")];
+  for (const mode of [
+    { local: true, allocation: true },
+    { local: true },
+    { local: true, historyMonth: "2026-10" },
+  ]) {
+    const request = chatRequestSchema.parse({ ...mode, messages });
+    assert.equal(reviewEntryHint(request), undefined);
+  }
+  for (const mode of [{}, { holdingsOnly: true }]) {
+    const hint = reviewEntryHint(
+      chatRequestSchema.parse({ ...mode, messages })
+    );
+    assert.ok(hint?.includes("「本机复盘」→「查看持仓分布」"));
+  }
+  assert.equal(
+    reviewEntryHint({ messages: [user("中芯国际毛利率是否降到10%")] }),
+    undefined
+  );
+});
+
+test("allocation scenarios bypass research, notes and issuer commands", async (t) => {
+  const { send, requests } = session(t);
+  const questions = [
+    "试算 H1 调至 10%",
+    "假设把中芯国际降到10%",
+    "再调至5%",
+    "调仓试算",
+    "记录中芯国际的投资理由，假设把中芯国际降到10%",
+    "每周跟踪中芯国际的毛利率，并试算 H1 调至 10%",
+    "每周跟踪中芯国际毛利率，假设把中芯国际降到10%",
+    "每周跟踪中芯国际毛利率同时假设把持仓降到10%",
+    "每周跟踪中芯国际，假设我的持仓目标10%",
+    "每周跟踪中芯国际，试算 H1",
+    "记住我的投资原则，试算 H1 调至 10%",
+  ];
+  const answers = await Promise.all(
+    questions.map((q) => send([user(q)], randomUUID()))
+  );
+  for (const { text } of answers) {
+    assert.ok(text.includes("「本机复盘」→「查看持仓分布」"));
+    assert.ok(!text.includes("10%"));
+  }
+  const subsequent = await send(
+    [
+      user("英伟达的营收怎样"),
+      assistant("公开研究回答"),
+      user("假设把中芯国际降到10%"),
+      assistant("本机提示"),
+      user("每周跟踪它"),
+    ],
+    randomUUID()
+  );
+  assert.ok(subsequent.text.includes("明确的公司名称"));
+  assert.deepEqual(requests, []);
+});
+
+test("research removes a whole scenario exchange even if only the answer identifies it", async (t) => {
+  const { send, requests } = session(t);
+  const prior = [user("中芯国际毛利率是否降到10%"), assistant("公司公开指标")];
+  const latest = user("继续看毛利率");
+  await send([
+    ...prior,
+    user("试算 H1 调至 10%"),
+    assistant("预计余额 3700 元"),
+    user("那 13.75% 呢"),
+    assistant("调仓试算结果，余额 2560 元"),
+    user("再调至5%"),
+    assistant("余额 1500 元"),
+    user("假设中芯国际仓位为10%"),
+    assistant("已保留 5200 元"),
+    latest,
+  ]);
+  assert.equal(requests.length, 1);
+  const [body] = requests;
+  assert.ok(body);
+  assert.deepEqual(
+    JSON.parse(body).messages.filter(
+      ({ role }: { role: string }) => role !== "system"
+    ),
+    [...prior, latest]
+  );
 });
 
 test("research retains ordinary exchanges and tools without private memory history or capabilities", async (t) => {
