@@ -1,7 +1,7 @@
 import type { ThsHistoryAccount } from "@milo/contracts";
 import type { Decimal } from "decimal.js";
 import { z } from "zod";
-import { Money, money } from "./ths-attribution.js";
+import { Money, money, same } from "./ths-attribution.js";
 import { thsCurrencyCode } from "./ths-cycle.js";
 import { monthProfitIssue, periodProfitIssues } from "./ths-profit-check.js";
 
@@ -26,10 +26,15 @@ interface CashMonth extends Amounts {
   rawMoneyOut: Amount;
   reconciled: boolean;
 }
+interface MonthPeak {
+  months: string[];
+  profit: Decimal;
+}
 interface CashAnalysis extends Amounts {
   currency: string | null;
   dayProfit: Amount;
   days: number;
+  extremes?: ReturnType<typeof monthlyExtremes>;
   kind: "monthly" | "daily" | "unavailable";
   months: CashMonth[];
   notes: string[];
@@ -234,6 +239,27 @@ function outflow(row: CashMonth) {
   return null;
 }
 
+function profitEvidence(
+  book: ThsHistoryAccount,
+  profit: Amount,
+  cashProfit: Amount
+) {
+  const issue = monthProfitIssue(book);
+  if (issue) {
+    return issue;
+  }
+  const total = book.attribution?.total;
+  if (typeof total === "string") {
+    const calendar = read(total);
+    if (!(profit && calendar && same(calendar, profit))) {
+      return "无法核对盈亏日历总额与账户月盈亏。";
+    }
+  }
+  if (typeof book.cash?.profit === "string" && !cashProfit) {
+    return "资金汇总盈亏金额无效。";
+  }
+}
+
 function analyzeMonth(
   book: ThsHistoryAccount,
   month: string,
@@ -245,6 +271,8 @@ function analyzeMonth(
   const startAsset = read(cash?.startAsset);
   const endAsset = assetAtEnd(book, end, notes);
   const moneyIn = read(cash?.moneyIn);
+  const profit = read(book.profit);
+  const cashProfit = read(cash?.profit);
   const row: CashMonth = {
     ...empty,
     month,
@@ -253,9 +281,9 @@ function analyzeMonth(
     change: difference(endAsset, startAsset),
     moneyIn: moneyIn?.gte(0) ? moneyIn : null,
     rawMoneyOut: read(cash?.moneyOut),
-    profitIssue: monthProfitIssue(book),
-    profit: read(book.profit),
-    cashProfit: read(cash?.profit),
+    profitIssue: profitEvidence(book, profit, cashProfit),
+    profit,
+    cashProfit,
     bonus: read(cash?.bonus),
     reconciled: false,
     notes,
@@ -271,7 +299,6 @@ function analyzeMonth(
   if (!(startAsset && endAsset && row.moneyIn && row.rawMoneyOut)) {
     notes.push("期初、期末资产或转入转出金额缺失或无效，不按零处理。");
   }
-  const { profit, cashProfit } = row;
   if (!(profit && cashProfit)) {
     notes.push("账户盈亏或资金汇总盈亏缺失或无效。");
   } else if (!profit.eq(cashProfit)) {
@@ -344,6 +371,38 @@ function monthlyRange(months: CashMonth[], notes: string[]) {
   };
 }
 
+function includePeak(
+  current: MonthPeak | undefined,
+  month: string,
+  profit: Decimal
+) {
+  if (!current || profit.abs().gt(current.profit.abs())) {
+    return { months: [month], profit };
+  }
+  if (profit.eq(current.profit)) {
+    current.months.push(month);
+  }
+  return current;
+}
+
+// Compare the reported account P&L, never the change in assets. Missing
+// transfer data cannot change the ordering, but conflicting P&L can.
+function monthlyExtremes(months: CashMonth[]) {
+  let gain: MonthPeak | undefined;
+  let loss: MonthPeak | undefined;
+  const blocked: string[] = [];
+  for (const { month, profit, cashProfit, profitIssue } of months) {
+    if (!profit || profitIssue || (cashProfit && !cashProfit.eq(profit))) {
+      blocked.push(month);
+    } else if (profit.gt(0)) {
+      gain = includePeak(gain, month, profit);
+    } else if (profit.lt(0)) {
+      loss = includePeak(loss, month, profit);
+    }
+  }
+  return blocked.length ? { blocked } : { gain, loss };
+}
+
 /** The caller supplies exactly one account in chronological month order
  * and verifies each stored revision and its coverage before the last month.
  * through is the last report's actual cutoff, not the requested end date. */
@@ -385,5 +444,9 @@ export function analyzeThsCash(
       index === books.length - 1 ? end : previousDay(`${monthKey(key + 1)}-01`);
     return analyzeMonth(book, monthKey(key), last, currency);
   });
-  return { ...result, ...monthlyRange(months, result.notes) };
+  const report = { ...result, ...monthlyRange(months, result.notes) };
+  if (currency && months.length > 1) {
+    report.extremes = monthlyExtremes(months);
+  }
+  return report;
 }

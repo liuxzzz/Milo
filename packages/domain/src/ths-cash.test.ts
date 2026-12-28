@@ -337,3 +337,58 @@ test("partial ranges accept only matching monthly edges and suppress conflicting
     assert.ok(!result.reconciled && result.notes.join("").includes("同日"));
   }
 });
+
+test("monthly extremes compare unrounded P&L even without transfer totals and never call a flat month a gain or loss", () => {
+  function peaks(a: string, b: string) {
+    return analyze(
+      [
+        { ...book, cash: null, profit: a },
+        { ...january, cash: null, profit: b },
+      ],
+      start,
+      last
+    ).extremes;
+  }
+  const positive = peaks("1.00001", "1.00002");
+  assert.deepEqual(positive?.gain?.months, ["2026-01"]);
+  assert.equal(positive?.gain?.profit.toString(), "1.00002");
+  assert.equal(positive?.loss, undefined);
+  const losses = peaks("-2", "-2.00");
+  assert.deepEqual(losses?.loss?.months, ["2025-12", "2026-01"]);
+  assert.equal(losses?.gain, undefined);
+  assert.deepEqual(peaks("0", "-0"), { gain: undefined, loss: undefined });
+  assert.equal(analyze().extremes, undefined);
+  assert.equal(
+    analyze([book, january], "2025-12-15", last).extremes,
+    undefined
+  );
+  assert.equal(
+    analyze(
+      [book, january].map((b) => ({ ...b, currency: null })),
+      start,
+      last
+    ).extremes,
+    undefined
+  );
+});
+test("one missing or conflicting monthly profit blocks the entire ranking, even when discrepancies cancel", () => {
+  for (const first of [
+    { ...book, profit: null },
+    { ...book, cash: { ...cash, profit: "21" } },
+    { ...book, attribution: { total: "21", items: [], days: [] } },
+    { ...book, daily: [day(end, null, null)] },
+  ]) {
+    assert.deepEqual(analyze([first, january], start, last).extremes, {
+      blocked: ["2025-12"],
+    });
+  }
+  const pair = analyze(
+    [
+      { ...book, daily: [day(end, "1020", null)] },
+      { ...january, daily: [day(last, "-1020", null)] },
+    ],
+    start,
+    last
+  );
+  assert.deepEqual(pair.extremes, { blocked: ["2025-12", "2026-01"] });
+});

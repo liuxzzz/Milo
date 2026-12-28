@@ -16,6 +16,12 @@ const stock = /股票(?:账户|账号)/u;
 const fund = /基金(?:账户|账号)/u;
 const detail = /按月|逐月|每个月|每月|分月|月份明细/u;
 const whichMonth = /哪(?:一?个|些|几(?:个)?)?月(?:份)?/u;
+const monthPeak =
+  /哪(?:一?个)?月份?的?(?:投资)?(?:盈利|亏损|赚|亏|赔)(?:的?钱|得|的|了)?(?:最多|最高|最大)/gu;
+const peakWords =
+  /同花顺|投资账本|只看|查看|查询|看看|请问|帮我|一下|多少|[请问我想查看的呢吗啊是在和与及,。?!、:\s]/gu;
+const peakHint =
+  "请按账户指定至少两个月，从月初查到末月月报截止日，例如「去年账户1哪月赚得最多」。";
 const summary = /返回|汇总|回到|切回|合计|总共|一共/u;
 const follow =
   /实际赚|实际亏|差额|投资盈亏|投资收益|^(?:明细|净赚|净亏|赚|亏)(?:了|多少|钱|[呢。?!])*$/u;
@@ -65,6 +71,29 @@ function details(text: string, prior?: Scope) {
     return true as const;
   }
   return summary.test(text) ? undefined : prior?.cashDetail;
+}
+
+// “哪月” asks for a result here. Remove only the complete question phrase
+// before parsing dates, and never use a selected month as a comparison.
+function peakQuery({ today, prior }: PeriodTurn, input: string) {
+  const range = continuousDates(input, today);
+  if (typeof range === "string") {
+    return range;
+  }
+  const text = range?.text ?? input;
+  const period = range ?? prior?.period;
+  if (
+    !period ||
+    (!range && needDates(prior)) ||
+    !period.start.endsWith("-01") ||
+    period.start.slice(0, 7) === period.end.slice(0, 7)
+  ) {
+    return peakHint;
+  }
+  if ((prior?.symbol || prior?.instrument) && !account.test(text)) {
+    return "按月盈亏比较只支持整个账户。请明确指定账户序号或全部账户。";
+  }
+  return { text, period, prior, offset: 0, cashDetail: undefined };
 }
 
 function query({ today, prior }: PeriodTurn, q: string) {
@@ -143,7 +172,9 @@ export async function reviewThsCash(
     .trim()
     .replaceAll(/\s+/gu, " ")
     .replaceAll(/(?<!\d) | (?!\d)/gu, "");
-  const request = query(turn, q);
+  const input = q.replace(monthPeak, " ");
+  const comparing = input !== q;
+  const request = comparing ? peakQuery(turn, input) : query(turn, q);
   if (!request) {
     return;
   }
@@ -169,12 +200,19 @@ export async function reviewThsCash(
     return context;
   }
   const { current, period, inherited } = context;
+  if (comparing && period.end !== context.months.at(-1)?.through) {
+    return { text: peakHint, review: prior };
+  }
   const parsed = readAccount(text, current.lookup, "该区间");
   if (typeof parsed === "string") {
     return { text: parsed, review: prior };
   }
   // A new dated question about a security still belongs to attribution.
-  if (parsed.input.replace(accountWords, "").replace(words, "")) {
+  const rest = parsed.input.replace(accountWords, "");
+  if (comparing && rest.replace(peakWords, "")) {
+    return { text: peakHint, review: prior };
+  }
+  if (!comparing && rest.replace(words, "")) {
     return topic.test(q) || q.includes("差额")
       ? { text: hint, review: prior }
       : undefined;

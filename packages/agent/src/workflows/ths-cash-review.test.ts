@@ -371,3 +371,116 @@ test("explain which months have residuals even when their sum vanishes", async (
   );
   assert.equal(trades.review.symbol, "001234");
 });
+
+function yearOfProfits() {
+  let balance = 5000;
+  return [0, -15, 5, 50, 5, 5, 5, 50, 5, -15, 5, 5].map((value, i) => {
+    const date = new Date(Date.UTC(2025, i + 1, 0)).toISOString().slice(0, 10);
+    const start = balance;
+    const transfer = i === 1 ? 10_000 : 0;
+    balance += transfer + value;
+    const account = stock(date, start, balance, transfer, 0, value);
+    const other = fund(date, 2000 + 120 * i);
+    return month(date, i % 2 ? [account, other] : [other, account]);
+  });
+}
+
+test("annual monthly profit leaders include every tie, independent of deposits and the current detail page", async () => {
+  const months = yearOfProfits();
+  const query = (q: string, prior?: ChatResponse) => ask(q, prior, months);
+  const report = await query("去年账户1哪月赚得最多");
+  const scope = cash(report);
+  assert.equal(scope.account, 1);
+  assert.equal(scope.period?.versions.length, 12);
+  has(
+    report,
+    "盈利最多",
+    "2025-04、2025-08",
+    "+50.00",
+    "亏损最多",
+    "2025-02、2025-10",
+    "-15.00"
+  );
+  assert.ok(!report.text.includes("USD"));
+  const details = await query("按月明细", report);
+  const page = await query("下一页", details);
+  assert.equal(cash(page).offset, 1);
+  const again = await query("哪个月亏损最大？", page);
+  assert.equal(again.text, report.text);
+  assert.equal(cash(again).cashDetail, undefined);
+  assert.deepEqual(cash(again).period, scope.period);
+  const contribution = await query("收益归因", again);
+  const back = await query("哪一个月赚得最多", contribution);
+  assert.equal(back.text, report.text);
+  const changed = months.map((m, i) =>
+    i === 6 ? { ...m, revision: randomUUID() } : m
+  );
+  const stale = await ask("哪月亏得最多", back, changed);
+  has(stale, "已更新");
+  assert.equal(stale.review, undefined);
+  const other = await query("2025年度账户2哪个月亏得最多");
+  has(other, "USD", "没有亏损月份", "2025-01、2025-02", "2025-11、2025-12");
+});
+
+test("monthly profit questions reject ambiguous periods, mixed topics and implicit security expansion", async () => {
+  const months = yearOfProfits();
+  const focused = await ask("去年账户1青山制造的收益", undefined, months);
+  const invalid = await Promise.all([
+    ask("哪个月赚得最多"),
+    ask("去年哪个月亏得最多", focused, months),
+    ask("去年账户1青山制造哪月赚得最多", undefined, months),
+    ask("去年哪个月转入最多", undefined, months),
+    ask("去年哪个月收益率最高", undefined, months),
+    ask("去年账户1哪个月赚得最多，净转入最多", undefined, months),
+    ask("10月15日到11月30日哪月盈利最多"),
+    ask("11月哪个月赚得最多"),
+    ask("10月和11月哪个月赚得最多"),
+  ]);
+  for (const r of invalid) {
+    assert.ok(
+      !(
+        r.text.includes("盈利最多") ||
+        r.text.includes("投资盈亏 +") ||
+        r.charts
+      ),
+      r.text
+    );
+  }
+  const absent = await ask("去年哪个月赚得最多", undefined, months.slice(1));
+  has(absent, "缺少完整月报", "2025-01");
+  const noAccount = await ask(
+    "去年账户1哪月赚得最多",
+    undefined,
+    months.map((m, i) =>
+      i === 0 ? { ...m, accounts: m.accounts.slice(0, 1) } : m
+    )
+  );
+  has(noAccount, "2025-01", "没有该账户记录");
+  assert.ok(!noAccount.text.includes("盈利最多"));
+});
+
+test("monthly leaders disclose a month-to-date cutoff and suppress unresolved profit differences", async () => {
+  const current = month(today, [stock(today, 16_605, 16_505, 0, 0, -100)]);
+  const report = await ask(
+    "账户1最近三个月哪月亏得最多",
+    undefined,
+    [...source, current],
+    current
+  );
+  has(
+    report,
+    "没有盈利月份",
+    "亏损最多",
+    "2026-10",
+    "-300.00",
+    "末月仅截至 2026-12-13",
+    "未完全核对"
+  );
+  const months = yearOfProfits();
+  const record = months[1]?.accounts[0]?.daily[0];
+  assert.ok(record);
+  record.profit = "100";
+  const conflict = await ask("账户1去年哪个月赚得最多", undefined, months);
+  has(conflict, "2025-02", "日盈亏小计 100.00", "无法比较");
+  assert.ok(!conflict.text.includes("盈利最多"));
+});

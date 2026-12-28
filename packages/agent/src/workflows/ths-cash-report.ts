@@ -4,6 +4,7 @@ import type {
   ThsHistoryAccount,
 } from "@milo/contracts";
 import { analyzeThsCash, type Decimal } from "@milo/domain";
+import { endDay } from "./ths-cycle-evidence.js";
 import {
   accountsInRange,
   missingAccountRecords,
@@ -92,6 +93,40 @@ function profitIssues(months: Month[]) {
   return issues.slice(0, 3).join("") + more;
 }
 
+function monthList(months: string[]) {
+  const more = months.length > 12 ? `等 ${months.length} 个月` : "";
+  return months.slice(0, 12).join("、") + more;
+}
+
+function peak(
+  label: "盈利" | "亏损",
+  row: NonNullable<Report["extremes"]>["gain"]
+) {
+  if (!row) {
+    return `没有${label}月份`;
+  }
+  const { profit, months } = row;
+  const value =
+    profit.decimalPlaces() > 2 ? profit.toString() : amount(profit, true);
+  return months.length > 1
+    ? `${monthList(months)} 并列${label}最多，各 ${value}`
+    : `${monthList(months)} ${label}最多，${value}`;
+}
+
+function extremes(report: Report) {
+  if (report.months.length < 2) {
+    return "";
+  }
+  const data = report.extremes;
+  if (!data) {
+    return "币种未知，无法比较各月盈亏。";
+  }
+  if (data.blocked) {
+    return `${monthList(data.blocked)} 的月盈亏缺失或与其他记录不一致，无法比较各月盈亏。`;
+  }
+  return `${peak("盈利", data.gain)}。${peak("亏损", data.loss)}。`;
+}
+
 function summary(report: Report) {
   if (report.kind === "unavailable") {
     return report.notes.join("");
@@ -104,13 +139,16 @@ function summary(report: Report) {
   const limit = report.months.length === 1 ? report.notes.length : 2;
   const more = report.notes.length > limit ? "其余说明见「按月明细」。" : "";
   return [
+    extremes(report),
     monthly(report, raw),
     status +
       profitIssues(report.months) +
       residuals(report.months) +
       report.notes.slice(0, limit).join("") +
       more,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function detail(report: Report, row: Month) {
@@ -237,12 +275,18 @@ export function renderCashReport(
     };
   }
   const { start, end } = context.period;
+  const partial =
+    hasMonthly &&
+    !scope.cashDetail &&
+    context.months.length > 1 &&
+    end !== endDay(end.slice(0, 7));
   const title =
     scope.cashDetail && hasMonthly ? "资产变动 · 按月明细" : "账户资产变动";
   return {
     review: { ...scope, offset },
     text: [
       `**${title}** · ${start} 至 ${end}`,
+      partial && `末月仅截至 ${end}，盈亏为本月至该日的累计值。`,
       ...entries,
       hasMonthly &&
         "投资盈亏取自账户月报，分红单列，不重复计入。未解释差额为资产变化减去净转入和投资盈亏。",
