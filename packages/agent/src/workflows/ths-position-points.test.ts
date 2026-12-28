@@ -318,3 +318,32 @@ test("snapshot-only securities also reject a conflicting name or code at the oth
     null
   );
 });
+
+test("repeated closing balances compare units and value exactly while preserving cost precision", () => {
+  const duplicate = (changes: Partial<LedgerHolding>) =>
+    snapshot({ holdings: [{ ...holding, ...changes }] });
+  const equivalent = duplicate({ quantity: "80.00", marketValue: "7.770e2" });
+  for (const snapshots of [
+    [snapshot(), equivalent],
+    [equivalent, snapshot()],
+  ]) {
+    const points = selectPositionPoints({ ...input, snapshots });
+    assert.deepEqual(points.closing, points.latest);
+    assert.ok(points.closing);
+  }
+  for (const changes of [
+    { quantity: "80.00000000000000001" },
+    { marketValue: "777.00000000000000001" },
+    { quantity: null },
+    { marketValue: "invalid" },
+    { costPrice: "9.8120" },
+    { costBasis: "784.96" },
+    { currency: "HKD" },
+  ]) {
+    const result = selectPositionPoints({
+      ...input,
+      snapshots: [snapshot(), duplicate(changes)],
+    });
+    assert.equal(result.closing, undefined, JSON.stringify(changes));
+  }
+});

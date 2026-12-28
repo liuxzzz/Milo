@@ -136,7 +136,7 @@ const past = [
 const never = () =>
   assert.fail("Unexpected planner, journal or portfolio read");
 
-function session(history = months, snapshotAt = importedAt) {
+function session(history = months, snapshotAt = importedAt, previous = past) {
   const reads: string[][] = [];
   async function ask(content: string, prior?: ChatResponse) {
     const request = chatRequestSchema.parse({
@@ -156,7 +156,7 @@ function session(history = months, snapshotAt = importedAt) {
           const before = new Date(Date.parse(start) - 86_400_000)
             .toISOString()
             .slice(0, 10);
-          const boundaries = past.filter((snapshot) => {
+          const boundaries = previous.filter((snapshot) => {
             const day = snapshot.accounts[0]?.sourceAsOf?.slice(0, 10);
             return day === before || day === end;
           });
@@ -306,4 +306,22 @@ test("an existing legacy closing without its cycle count blocks the snapshot fal
   assert.ok(!answer.text.includes("分摊成本"), answer.text);
   assert.equal(page(answer).saleSnapshotAt, undefined);
   assert.deepEqual(reads, []);
+});
+
+test("repeated closing imports with equivalent balances preserve cross-month cost and sale evidence", async () => {
+  const prior = point(november.through, 10_395, "11.01", 1300);
+  const holding = prior.accounts[0]?.holdings[0];
+  assert.ok(holding);
+  holding.quantity = "100.00";
+  holding.marketValue = "1300.00";
+  const { ask } = session(months, importedAt, [prior, ...past]);
+  const position = await ask("10月1日到11月30日账户1青山制造的仓位变化");
+  assert.ok(position.positionChart?.items[0]?.data?.reconciled, position.text);
+  assert.ok(position.text.includes("期末剩余成本 1101.00"), position.text);
+  const list = await ask(range);
+  sale(await ask("L1 赚了多少", list), 1, 1101, 298);
+  holding.costPrice = "11.010";
+  const conflict = await ask("L1 赚了多少", list);
+  assert.ok(conflict.text.includes("缺少可核对的期末"), conflict.text);
+  assert.ok(!conflict.text.includes("298.00"));
 });

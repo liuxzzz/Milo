@@ -176,6 +176,24 @@ function sameAsset(total: string | undefined, evidence: string[]) {
   );
 }
 
+function normalizedAmount(raw: string | null) {
+  return raw && ledgerAccountSchema.shape.totalAsset.safeParse(raw).success
+    ? new Decimal(raw).toString()
+    : raw;
+}
+
+// Only quantity and market value are scale-independent. The number of
+// decimal places in a quoted cost determines how the replay is rounded.
+function comparableHolding(holding: LedgerHolding | null) {
+  return (
+    holding && {
+      ...holding,
+      quantity: normalizedAmount(holding.quantity),
+      marketValue: normalizedAmount(holding.marketValue),
+    }
+  );
+}
+
 function boundary(
   snapshots: ReturnType<typeof readSnapshot>[],
   book: ThsHistoryAccount,
@@ -207,7 +225,11 @@ function boundary(
     // closing balance supplies contradictory security identities.
     if (
       snapshot.ambiguous ||
-      (found && !isDeepStrictEqual(found.point.holding, value.point.holding))
+      (found &&
+        !isDeepStrictEqual(
+          comparableHolding(found.point.holding),
+          comparableHolding(value.point.holding)
+        ))
     ) {
       return;
     }
