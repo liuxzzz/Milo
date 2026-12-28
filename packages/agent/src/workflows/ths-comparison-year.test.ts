@@ -123,3 +123,21 @@ test("named companion views accept two explicit dates without inferring a year-o
     "string"
   );
 });
+
+test("each whole-year expression retains its own bounds and the comparison topic", () => {
+  for (const [q, text] of [
+    ["2025年全年和2026年全年", ""],
+    ["今年全年对比去年整年的收益归因", "收益归因"],
+    ["对比2025年度和2026年度的交易时间线", "交易时间线"],
+  ] as const) {
+    assert.deepEqual(
+      parseComparisonDates(q, today),
+      {
+        earlier: { start: "2025-01-01", end: "2025-12-31" },
+        later: { start: "2026-01-01", end: today },
+        text,
+      },
+      q
+    );
+  }
+});

@@ -254,8 +254,8 @@ test("only unambiguous requests can yield a scoped chart", async () => {
   assert.equal(conflict.charts, undefined);
   assert.ok(conflict.text.includes("多个市场"));
 });
-test("a full year uses the twelve ordered revisions, not the anchor's account ordering or amounts", async () => {
-  const history = Array.from({ length: 12 }, (_, i) => {
+function annualHistory() {
+  return Array.from({ length: 12 }, (_, i) => {
     const through = new Date(Date.UTC(2025, i + 1, 0))
       .toISOString()
       .slice(0, 10);
@@ -264,10 +264,63 @@ test("a full year uses the twelve ordered revisions, not the anchor's account or
       book("A", [day(through, 4, 5)]),
     ]);
   });
+}
+test("a full year uses the twelve ordered revisions, not the anchor's account ordering or amounts", async () => {
+  const history = annualHistory();
   const report = await ask("去年第一个账户的收益归因", undefined, history);
   assert.deepEqual(amounts(report), [["60", "48"]]);
   assert.equal(scope(report).period?.versions.length, 12);
   assert.equal(report.charts?.[0]?.currency, "账户 1 · CNY");
+});
+test("annual net amounts include both gains and losses on the requested account", async () => {
+  const history = annualHistory();
+  const questions = [
+    "去年账户2的总收益是多少",
+    "账户2去年净赚了多少钱",
+    "去年一整年账户2净亏了多少",
+    "2025年度账户2累计盈亏",
+    "账户2去年全年一共赚了多少",
+    "去年账户2总共赚了多少钱",
+    "去年账户二一共净赚了多少钱",
+  ];
+  await Promise.all(
+    questions.map(async (q) => {
+      const report = await ask(q, undefined, history);
+      assert.deepEqual(amounts(report), [["12", "-24"]], q + report.text);
+      assert.equal(scope(report).direction, undefined);
+      assert.equal(scope(report).account, 2);
+      assert.equal(scope(report).period?.versions.length, 12);
+      assert.ok(report.text.includes("-12.00"));
+    })
+  );
+});
+test("whole-year questions retain instrument names and reject missing or ambiguous evidence", async () => {
+  const history = annualHistory();
+  const review = await ask("去年全年复盘", undefined, history);
+  assert.deepEqual(amounts(review), [
+    ["60", "48"],
+    ["12", "-24"],
+  ]);
+  const one = await ask("2025年度账户2青山工业的总收益", review, history);
+  assert.equal(scope(one).symbol, first.symbol);
+  assert.deepEqual(amounts(one), [["12"]]);
+  const invalid = [
+    "去年全年的未知证券总收益",
+    "去年净赚了多少收益率",
+    "2025年度总收益率",
+    "2025年度下半年总收益",
+    "全年复盘",
+  ];
+  await Promise.all(
+    invalid.map(async (q) => {
+      const answer = await ask(q, undefined, history);
+      assert.equal(answer.charts, undefined, q);
+      assert.equal(answer.review, undefined, q);
+    })
+  );
+  const missing = await ask("今年净赚了多少");
+  assert.equal(missing.charts, undefined);
+  assert.ok(missing.text.includes("2026-01") && missing.text.includes("同步"));
 });
 test("a paginated answer only reads daily rows in the pinned period", async () => {
   const source = structuredClone(december);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseThsPeriod } from "./ths-period.js";
+import { dateLikeSecurityNames, parseThsPeriod } from "./ths-period.js";
 
 const today = "2026-12-16"; // Wednesday in Shanghai.
 const ask = (question: string) => parseThsPeriod(question, today);
@@ -166,5 +166,98 @@ test("a future day or explicit end date is rejected instead of silently trimming
     "12月1日到17日",
   ]) {
     assert.equal(typeof ask(question), "string", question);
+  }
+});
+
+test("whole-year qualifiers belong only to an explicit calendar year", () => {
+  for (const [q, text] of [
+    ["去年全年收益归因", "收益归因"],
+    ["2025年全年交易时间线", "交易时间线"],
+    ["2025年度收益归因", "收益归因"],
+    ["去年整年", ""],
+    ["去年一整年", ""],
+    ["去年全年的收益", "收益"],
+    ["2025 年 全年 的交易流水", "交易流水"],
+    ["账户1在2025年全年000101的收益", "账户1 000101的收益"],
+  ] as const) {
+    assert.deepEqual(
+      ask(q),
+      { start: "2025-01-01", end: "2025-12-31", text },
+      q
+    );
+  }
+  assert.deepEqual(ask("今年全年的收益曲线"), {
+    start: "2026-01-01",
+    end: today,
+    text: "收益曲线",
+  });
+  assert.deepEqual(ask("从2024年全年到2025年全年的收益"), {
+    start: "2024-01-01",
+    end: "2025-12-31",
+    text: "收益",
+  });
+});
+
+test("year qualifiers cannot hide unsupported, conflicting, or future dates", () => {
+  for (const q of ["全年", "全年复盘", "整年", "一整年", "年度收益"]) {
+    assert.equal(ask(q), undefined, q);
+  }
+  for (const q of [
+    "去年上半年",
+    "2025年度下半年",
+    "去年全年11月",
+    "2025年度2月",
+    "去年全年和今年全年",
+    "去年全年以来",
+    "2027年全年",
+    "2025年全年到2024年全年",
+  ]) {
+    assert.equal(typeof ask(q), "string", q);
+  }
+});
+
+test("an annual date preserves a known instrument's complete name", () => {
+  for (const [q, name] of [
+    ["去年全年成长基金a收益", "全年成长基金a"],
+    ["2025年度量科技收益", "度量科技"],
+    ["去年全年的明月基金收益", "明月基金"],
+    ["去年全年的远山2025年度基金收益", "远山2025年度基金"],
+  ] as const) {
+    const names = dateLikeSecurityNames(q, [
+      {
+        name: "模拟账户",
+        kind: "stock",
+        currency: "CNY",
+        externalId: "sample",
+        cash: null,
+        sourceAsOf: null,
+        transactions: [],
+        daily: [],
+        cleared: [],
+        profit: null,
+        attribution: {
+          total: null,
+          days: [],
+          items: [
+            {
+              name: name.toUpperCase(),
+              type: "stock",
+              market: "SZ",
+              symbol: "000123",
+              profit: null,
+            },
+          ],
+        },
+      },
+    ]);
+    assert.deepEqual(
+      parseThsPeriod(q, today, names),
+      {
+        start: "2025-01-01",
+        end: "2025-12-31",
+        text: `${name}收益`,
+      },
+      q
+    );
   }
 });

@@ -5,7 +5,7 @@ import { type Period, reviewPeriod } from "./review-period.js";
 // Match only the time expression. Passing the entire question to reviewPeriod
 // would conflate two dates joined by “和” with one continuous date range.
 const term =
-  /(?<![#\w.])(?:\d{4}[-/]\d{1,2}(?:[-/]\d{1,2}[日号]?)?(?!\d)|(?:\d{4}年|今年|去年)?\d{1,2}月(?:\d{1,2}(?:[日号]|(?!\d)))?|(?:\d{4}年?|今年|去年)?(?:第?[一二三四1-4]季度|Q[1-4](?!\w))|\d{4}年)|(?:过去|最近|近)\s*\d{1,4}\s*天|年初至今|今年|去年|上[上一]?个?(?:周|星期|月|季度?)|本季度?|这个?季度|本月|这个?月|本周|这周|这个星期|今天|今日|昨天|昨日/iu;
+  /(?<![#\w.])(?:\d{4}[-/]\d{1,2}(?:[-/]\d{1,2}[日号]?)?(?!\d)|(?:\d{4}年|今年|去年)?\d{1,2}月(?:\d{1,2}(?:[日号]|(?!\d)))?|(?:\d{4}年?|今年|去年)?(?:第?[一二三四1-4]季度|Q[1-4](?!\w)))|(?:过去|最近|近)\s*\d{1,4}\s*天|年初至今|(?:(?<![#\w.])\d{4}年|今年|去年)(?:度|\s*(?:的\s*)?(?:全年|一?整年))?|上[上一]?个?(?:周|星期|月|季度?)|本季度?|这个?季度|本月|这个?月|本周|这周|这个星期|今天|今日|昨天|昨日/iu;
 const malformedPrevious =
   /上\s*上\s*[上一]\s*个?(?:周|星期|月|季)|上\s+[上一]个?(?:周|星期|月|季)/u;
 const unsupported =
@@ -34,27 +34,33 @@ const hint =
   "请指定一个明确的日期或连续区间，例如「上周」或「2026-11-28 到 2026-12-07」。";
 const future = "无法查询未来日期，请选截至今天的期间。";
 
-// Only the unsupported-date check needs help with names like 明月基金.
-// Keep the full question for date extraction and later security validation.
+// 年度 can be a year suffix or part of a security label, as in 度量科技
+// following "2025年". Keep the original question for later name lookup.
+const wholeYear = /年度|全年|一?整年/u;
+const yearName = /年度|全年|一?整年|^度/u;
+const asciiLower = /[a-z]/gu;
 const namePart = /[\p{L}\p{N}]{2}/u;
 export function dateLikeSecurityNames(
   question: string,
   books: ThsHistoryAccount[]
 ) {
-  if (!unsupported.test(question)) {
+  const annual = wholeYear.test(question);
+  if (!(annual || unsupported.test(question))) {
     return [];
   }
   const names = new Set<string>();
   const input = question.toUpperCase();
   function collect(rows: { name: string | null }[]) {
     for (const { name } of rows) {
-      if (!(name && unsupported.test(name))) {
+      if (
+        !(name && (unsupported.test(name) || (annual && yearName.test(name))))
+      ) {
         continue;
       }
       const label = name.toUpperCase();
       if (
         input.includes(label) &&
-        namePart.test(label.replace(unsupported, " "))
+        namePart.test(label.replace(unsupported, " ").replace(yearName, " "))
       ) {
         names.add(label);
       }
@@ -143,10 +149,19 @@ export const specifyYears = "请写明两个年份，例如「2025年12月和202
 const explicitYear = /^(?:今年|去年|\d{4}(?:年|[-/]|Q))/iu;
 const january = /^0?1月/u;
 
-function expression(question: string) {
+function expression(question: string, names: readonly string[] = []) {
   const input = question.replace(dateSpaces, "");
   // Keep offsets into input while ignoring references such as #2026-12.
-  const masked = input.replace(reference, (ref) => "_".repeat(ref.length));
+  // The directory stores uppercase labels. Fold ASCII without changing offsets.
+  let masked = names.length
+    ? input.replace(asciiLower, (c) => c.toUpperCase())
+    : input;
+  for (const name of names) {
+    if (yearName.test(name)) {
+      masked = masked.replaceAll(name, "·".repeat(name.length));
+    }
+  }
+  masked = masked.replace(reference, (ref) => "_".repeat(ref.length));
   return { input, masked, match: term.exec(masked) };
 }
 
@@ -160,7 +175,7 @@ export function parseThsPeriod(
   names: readonly string[] = [],
   preceding?: Period
 ): (Period & { text: string }) | string | undefined {
-  const { input, masked, match } = expression(question);
+  const { input, masked, match } = expression(question, names);
   if (!match) {
     return unsupportedPeriod(masked, names) ? hint : undefined;
   }
@@ -201,7 +216,7 @@ export function parseThsPeriod(
     }
     offset += range.length;
     ({ end } = range);
-  } else if (tail.startsWith("以来")) {
+  } else if (tail.startsWith("以来") && !wholeYear.test(match[0])) {
     end = today;
     offset += 2;
   } else if (before.test(left)) {

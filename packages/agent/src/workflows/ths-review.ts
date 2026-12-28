@@ -58,9 +58,11 @@ const follows =
 const accountReference = /这个账户|那个账户|该账户/u;
 const symbolReference = /这只|那只|它/u;
 const accountIndex =
-  /(?:账户|账号)\s*(?<after>[0-9一二两三四五六七八九十]+)|第\s*(?<before>[0-9一二两三四五六七八九十]+)\s*个?(?:账户|账号)/gu;
+  /(?:账户|账号)\s*(?<after>(?:(?!一共)[0-9一二两三四五六七八九十])+)|第\s*(?<before>[0-9一二两三四五六七八九十]+)\s*个?(?:账户|账号)/gu;
 const unsupported =
   /收益率|回撤|年化|成本|胜率|仓位|持仓|实时|备注|这笔|那笔|第.{1,3}笔|推荐|买入|卖出|申购|赎回|加仓|减仓|合计|总共|最少|最小/u;
+const amountPrefix =
+  /(?:一共|总共|累计|总)(?=净?[赚亏]了?多少|收益|盈亏|损益)|净(?=赚|亏|盈亏|收益)/gu;
 const refToken = /#\d+-\d+/gu;
 const codeToken = /^(?:#\d+-\d+|\d{4}-\d{2})$/u;
 const protectedParts = /(?<token>#\d+-\d+|\d{4}-\d{2})/gu;
@@ -497,11 +499,14 @@ export function periodSelection(
   if (issue) {
     return issue;
   }
-  const view = viewOf(selected.text);
-  if (unsupported.test(selected.text) || (view && view !== "summary")) {
+  // Strip amount qualifiers only after matching full security names. Keep
+  // 净赚 and 净亏 intact for direction selection so both signs are included.
+  const request = selected.text.replace(amountPrefix, " ");
+  const view = viewOf(request);
+  if (unsupported.test(request) || (view && view !== "summary")) {
     return "区间归因支持查询账户与品种盈亏，暂不能核实这项指标。";
   }
-  if (unknownFilter(selected.text, "contribution")) {
+  if (unknownFilter(request, "contribution")) {
     return unknownSecurity;
   }
   scope.direction = contributionDirection(
