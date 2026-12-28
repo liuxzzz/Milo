@@ -415,7 +415,11 @@ test("narrowing tied fund redemptions keeps the day, operation and original refe
     },
   };
   const pinned = month(
-    { ...fund, externalId: "another-fund", transactions: [sale] },
+    {
+      ...fund,
+      externalId: "another-fund",
+      transactions: [{ ...sale, name: "其他基金", symbol: "008765" }],
+    },
     target
   );
   const query = (q: string, prior?: ChatResponse) => ask(q, prior, pinned);
@@ -424,17 +428,48 @@ test("narrowing tied fund redemptions keeps the day, operation and original refe
   const first = await query("只看账户2", all);
   assert.equal(chart(first).count, 7);
   assert.equal(chart(first).items[0]?.ref, "#2-2");
+  const other = await query("#1-1", all);
+  const narrowed = await query("只看账户2", other);
+  assert.deepEqual(chart(narrowed), chart(first));
+  assert.equal((await query("只看账户2的这只", other)).timeline, undefined);
   const last = await query("下一页", first);
   assert.deepEqual(
     chart(last).items.map((r) => r.ref),
     ["#2-9"]
   );
+  assert.deepEqual(chart(await query("下一页", narrowed)), chart(last));
   const selected = await query("本页的第一笔", last);
   assert.equal(chart(selected).selected, "#2-9");
   assert.equal(chart(selected).redemptionBlocked, true);
   assert.deepEqual(chart(await query("返回时间线", selected)), chart(last));
-  assert.equal(chart(await query("只看账户1", last)).count, 1);
+  const one = await query("只看账户1", last);
+  assert.equal(chart(one).count, 1);
+  assert.deepEqual(chart(await query("只看账户1", selected)), chart(one));
   assert.equal(chart(await query("所选月交易流水", last)).count, 10);
+});
+
+test("account changes from a tied detail keep a security requested on the original list", async () => {
+  const sale = { ...buy, date: day(9), operation: "赎回" };
+  const pinned = month(
+    { ...fund, externalId: "another-fund", transactions: [sale] },
+    {
+      ...fund,
+      transactions: [{ ...sale, symbol: "008765", name: "其他基金" }, sale],
+    }
+  );
+  const all = await ask("000012最近一笔赎回", undefined, pinned);
+  assert.equal(chart(all).count, 2);
+  const item = await ask("#1-1", all, pinned);
+  const filtered = await ask("只看第二个账户", item, pinned);
+  assert.deepEqual(
+    chart(filtered).items.map((r) => r.ref),
+    ["#2-2"]
+  );
+  const stale = await ask("只看账户2", item, {
+    ...pinned,
+    revision: randomUUID(),
+  });
+  assert.ok(stale.text.includes("已更新") && !stale.timeline && !stale.review);
 });
 
 test("a monthly candidate page rejects a conflicting action or type", async () => {

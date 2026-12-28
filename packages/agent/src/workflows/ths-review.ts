@@ -55,6 +55,7 @@ const acrossAccounts = /(?:全部|所有)账[户号]/u;
 const allSymbols = /全部标的|所有标的|所有证券|全部证券|全部流水/u;
 const follows =
   /呢|刚才|只看|再看|继续|这只|那只|它|该证券|这个账户|那个账户|该账户/u;
+const accountOnly = /^(?:只看|再看|单看|仅看|查看|[请看的呢吧，。？！!?\s])*$/u;
 const accountReference = /这个账户|那个账户|该账户/u;
 const symbolReference = /这只|那只|它/u;
 const accountIndex =
@@ -801,7 +802,13 @@ function listScope(prior: Scope): Scope {
 
 function questionScope(question: string, prior?: Scope) {
   const onPage = question.includes("#") || tradePosition(question) === "page";
-  return prior && onPage ? listScope(prior) : prior;
+  // Narrow the tied list by account without inheriting a symbol that
+  // came only from opening an individual trade.
+  const tiedFilter =
+    prior?.timelineOrigin?.tradeDay &&
+    question.search(accountIndex) !== -1 &&
+    accountOnly.test(question.replace(accountIndex, " "));
+  return prior && (onPage || tiedFilter) ? listScope(prior) : prior;
 }
 
 function withMonthlyDetail(
