@@ -406,17 +406,24 @@ export async function reviewThsCurve(
   if (typeof months === "string") {
     return { text: months.includes("已更新") ? stale : months };
   }
-  // Returning from a drill-down uses the original curve's account numbers.
+  // Explicit numbers must match the directory the owner just saw. An
+  // implicit return instead uses the original ordinal saved in curveOrigin.
   const context = await periodAccounts(
-    request.anchor ? { ...turn, prior: undefined } : turn,
+    turn,
     request.range,
     months,
     request.text,
-    !resetAccounts.test(request.text) &&
+    !(request.anchor || resetAccounts.test(request.text)) &&
       (request.inherit || relative.test(request.text))
   );
   if ("text" in context) {
-    return context;
+    if (request.anchor && turn.prior?.curveOrigin && context.numberChanged) {
+      return {
+        text: "明细和原曲线的账户序号发生变化，无法按这个序号查询。可问「这个账户的最大回撤」，或回复「返回曲线」核对序号。",
+        review: turn.prior,
+      };
+    }
+    return { text: context.text };
   }
   const page = selection(turn, request, context);
   if (typeof page === "string") {

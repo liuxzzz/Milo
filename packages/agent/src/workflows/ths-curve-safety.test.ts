@@ -664,3 +664,69 @@ test("rebuild day references from the original curve and invalidate all follow-u
     assert.equal(reply.review, undefined);
   }
 });
+
+// December C reserves #1. The original curve lists A then B, but its
+// November-only calendar and single-day directory list B then A.
+const selected = month(today, {
+  ...book("A", [novemberClose, "100"], [today, "105", 5]),
+  externalId: "manual_id:private-C",
+});
+const reordered = [october, november, selected];
+
+test("a curve follow-up cannot reuse a changed account number from a shorter period or calendar", async () => {
+  const lookup = (q: string, prior?: ChatResponse) => ask(q, prior, reordered);
+  const original = await lookup("10月到11月的收益曲线");
+  const [a, b] = original.curves ?? [];
+  assert.ok(a && b, original.text);
+  assert.deepEqual([a.account, b.account], [2, 3]);
+  assert.deepEqual([a.maxDrawdownPct, b.maxDrawdownPct], ["25", "20"]);
+  const day = await lookup("账户2 谷底当天的收益归因", original);
+  const cal = await lookup("账户2 谷底当天的盈亏日历", original);
+  await Promise.all(
+    [day, cal].map(async (prior) => {
+      assert.ok(prior.review?.kind === "ths", prior.text);
+      assert.equal(prior.review.account, 3);
+      assert.equal(prior.review.curveOrigin?.account, 2);
+      const questions = [
+        "账户3 回撤期间的交易流水",
+        "账户3 最大回撤",
+        "账户2 回撤期间的逐日归因",
+      ];
+      const replies = await Promise.all(
+        questions.map((question) => lookup(question, prior))
+      );
+      for (const blocked of replies) {
+        noData(blocked);
+        assert.equal(blocked.drawdownDays, undefined);
+        assert.ok(blocked.text.includes("序号发生变化"), blocked.text);
+        assert.deepEqual(blocked.review, prior.review);
+      }
+      const [blocked] = replies;
+      assert.ok(blocked);
+      const relativeMaximum = await lookup("这个账户的最大回撤", blocked);
+      assert.deepEqual(relativeMaximum.curves, [a], relativeMaximum.text);
+      const restored = await lookup(back, blocked);
+      assert.deepEqual(restored.curves, [a], restored.text);
+      const same = await lookup("这个账户 回撤期间的交易流水", blocked);
+      assert.ok(
+        same.text.includes("921") && !same.text.includes("862"),
+        same.text
+      );
+      assert.deepEqual((await lookup(back, same)).curves, [a]);
+    })
+  );
+});
+
+test("unambiguous numbers from a shortened calendar still reopen the correct account", async () => {
+  const original = await ask(query);
+  const cal = await ask(calendar, original);
+  const rows = await ask(trades, cal);
+  assert.ok(rows.text.includes("921") && !rows.text.includes("862"), rows.text);
+  assert.deepEqual(scope(rows).period, decline);
+  assert.deepEqual(
+    (await ask(back, rows)).curves,
+    original.curves?.slice(0, 1)
+  );
+  const other = await ask("账户2 最大回撤", cal);
+  assert.deepEqual(other.curves, original.curves?.slice(1));
+});

@@ -97,6 +97,10 @@ function periodGroup(
 }
 
 type Directory = ReturnType<typeof periodDirectory>;
+interface AccountIssue {
+  numberChanged?: boolean;
+  text: string;
+}
 
 // An ordinal in a date-switching follow-up refers to the last visible
 // directory. Do not silently assign a historical account number to a new ID.
@@ -105,7 +109,7 @@ function periodContext(
   previous: Directory,
   current: Directory,
   explicit: number | undefined
-): Scope | string | undefined {
+): Scope | AccountIssue | undefined {
   if (explicit && previous !== current) {
     const before = previous.lookup.accounts[explicit - 1];
     const after = current.lookup.accounts[explicit - 1];
@@ -113,7 +117,10 @@ function periodContext(
       before?.externalId !== after?.externalId ||
       before?.kind !== after?.kind
     ) {
-      return "切换区间后账户序号发生变化。请先查询新区间的全部账户，再按序号选择。";
+      return {
+        numberChanged: true,
+        text: "切换区间后账户序号发生变化。请先查询新区间的全部账户，再按序号选择。",
+      };
     }
   }
   if (!prior?.account || explicit || previous === current) {
@@ -124,7 +131,7 @@ function periodContext(
     (a) => a.externalId === anchor?.externalId && a.kind === anchor.kind
   );
   if (!anchor || index < 0 || !current.sources.has(anchor.externalId)) {
-    return "新区间内没有原账户，请重新指定账户。";
+    return { text: "新区间内没有原账户，请重新指定账户。" };
   }
   return { ...prior, account: index + 1 };
 }
@@ -154,7 +161,7 @@ export async function periodAccounts(
   months: StoredThsMonth[],
   question: string,
   keep: boolean
-): Promise<PeriodAccounts | { text: string }> {
+): Promise<PeriodAccounts | AccountIssue> {
   const directory = periodDirectory(turn.data, months, range);
   return await selectPeriodAccounts(
     turn,
@@ -172,7 +179,7 @@ export async function selectPeriodAccounts(
   keep: boolean,
   range?: Period,
   resolved?: PeriodEvidence
-): Promise<PeriodAccounts | { text: string }> {
+): Promise<PeriodAccounts | AccountIssue> {
   const { directory: current } = evidence;
   const selection = readAccount(question, current.lookup, "该区间");
   if (typeof selection === "string") {
@@ -192,8 +199,8 @@ export async function selectPeriodAccounts(
     current,
     selection.explicit
   );
-  if (typeof inherited === "string") {
-    return { text: inherited };
+  if (inherited && "text" in inherited) {
+    return inherited;
   }
   return { current, previous, inherited, selection };
 }
@@ -233,7 +240,7 @@ export async function readPeriodContext(
     inheritsPeriod(question, prior)
   );
   if ("text" in accounts) {
-    return accounts;
+    return { text: accounts.text };
   }
   const { current, previous, inherited } = accounts;
   const period = {
