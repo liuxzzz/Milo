@@ -8,7 +8,11 @@ import { comparisonGroups } from "./ths-comparison-report.js";
 import { visibleSecurity } from "./ths-comparison-review.js";
 import { comparisonTag, wantsOne } from "./ths-comparison-selection.js";
 import { parseThsPeriod } from "./ths-period.js";
-import { type PeriodTurn, readPeriodContext } from "./ths-period-review.js";
+import {
+  changedInstrument,
+  type PeriodTurn,
+  readPeriodContext,
+} from "./ths-period-review.js";
 import {
   type ReadPositionSnapshots,
   reviewThsPositions,
@@ -173,6 +177,14 @@ async function single(
   } else if (wantsOne(q) && context.inherited?.symbol) {
     const { account, asset, instrument, symbol } = context.inherited;
     scope = { ...scope, account, asset, instrument, symbol };
+    if (changedInstrument(context, scope, turn.prior)) {
+      return {
+        text: "同一证券代码在两个区间对应不同市场或品种，请核对后重新指定。",
+      };
+    }
+  } else if (accountRef.test(q) && context.inherited?.account) {
+    scope.account = context.inherited.account;
+    scope.asset = context.inherited.asset;
   }
   return {
     scope,

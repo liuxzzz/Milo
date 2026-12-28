@@ -1,11 +1,10 @@
 import type { ReviewScope, StoredThsMonth } from "@milo/contracts";
 import type { Period } from "./review-period.js";
-import { rangeMonths } from "./ths-cycle-evidence.js";
 import {
   type PeriodTurn,
   periodDirectory,
-  readPeriodHistory,
-} from "./ths-period-review.js";
+  readPeriodWindows,
+} from "./ths-period-evidence.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 export type Comparison = NonNullable<Scope["comparison"]>;
@@ -38,69 +37,19 @@ export interface ComparisonEvidence {
   later: ReturnType<typeof side>;
 }
 
-function same(a: Period, b: Period) {
-  return a.start === b.start && a.end === b.end;
-}
-
-// Read a single consistent snapshot. Only the requested windows supply
-// evidence and security labels, even when intervening months are present.
 export async function periodSeries(
   turn: PeriodTurn,
   ranges: Period[],
   expected?: Comparison["earlier"][]
 ) {
-  const { data, readRange, signal } = turn;
-  const [start, ...rest] = ranges;
-  const end = ranges.at(-1);
-  if (!(start && end)) {
-    return "请指定比较日期。";
+  const result = await readPeriodWindows(turn, ranges, expected);
+  if (typeof result === "string") {
+    return result;
   }
-  const first = start.start.slice(0, 7);
-  const last = end.end.slice(0, 7);
-  const total = ranges.reduce(
-    (count, p) =>
-      count + rangeMonths(p.start.slice(0, 7), p.end.slice(0, 7)).length,
-    0
-  );
-  if (total > 1200) {
-    return "比较区间合计过长，请缩短日期范围。";
-  }
-  const all =
-    first === last && first === data.month
-      ? [data]
-      : ((await readRange?.(first, last)) ?? []);
-  signal.throwIfAborted();
-  if (all.some((m) => m.month === data.month && m.revision !== data.revision)) {
-    return "相关月报已更新，请重新比较。";
-  }
-  const cached = {
-    ...turn,
-    readRange: (a: string, b: string) =>
-      Promise.resolve(all.filter((m) => m.month >= a && m.month <= b)),
-  };
-  const prior = turn.prior?.period;
-  const results = await Promise.all(
-    ranges.map((period, i) =>
-      readPeriodHistory(
-        cached,
-        period,
-        expected?.[i] ?? (prior && same(prior, period) ? prior : undefined)
-      )
-    )
-  );
-  const problems = results.flatMap((result, i) => {
-    if (typeof result !== "string") {
-      return [];
-    }
-    const label = ranges.length === 2 ? ["前期", "后期"][i] : `第${i + 1}期`;
-    return [`${label} · ${result}`];
-  });
-  if (problems.length) {
-    return problems.join("\n\n");
-  }
-  const windows = results.filter((result) => typeof result !== "string");
-  const months = [...new Map(windows.flat().map((m) => [m.month, m])).values()];
-  const combined = periodDirectory(data, months, start, ...rest).lookup;
+  const {
+    directory: { lookup: combined },
+    windows,
+  } = result;
   return {
     data: combined,
     windows: ranges.map((range, i) => side(combined, windows[i] ?? [], range)),

@@ -116,8 +116,14 @@ function rangeQuery(
   if (reset ? period : !period && needDates(prior)) {
     return unavailablePeriod;
   }
+  const crossPeriod =
+    period &&
+    account.test(text) &&
+    (prior?.comparison || prior?.trend || prior?.curve || prior?.calendar);
   const previous =
-    reset || !(prior?.period || prior?.view === "cash") ? undefined : prior;
+    reset || !(prior?.period || prior?.view === "cash" || crossPeriod)
+      ? undefined
+      : prior;
   return {
     prior: previous,
     text,

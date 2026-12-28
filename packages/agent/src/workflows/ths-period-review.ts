@@ -13,12 +13,14 @@ import {
   rankGroup,
   renderGroups,
 } from "./ths-contribution.js";
-import {
-  endDay,
-  type ReadThsRange,
-  rangeMonths,
-} from "./ths-cycle-evidence.js";
 import { parseThsPeriod } from "./ths-period.js";
+import {
+  type PeriodTurn,
+  periodDirectory,
+  priorDirectory,
+  readPeriodHistory,
+  sameRange,
+} from "./ths-period-evidence.js";
 import {
   inheritsPeriod,
   nextPage,
@@ -28,14 +30,12 @@ import {
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Snapshot = NonNullable<Scope["period"]>;
-export interface PeriodTurn {
-  data: StoredThsMonth;
-  dateLikeNames?: readonly string[];
-  prior: Scope | undefined;
-  readRange: ReadThsRange | undefined;
-  signal: AbortSignal;
-  today: string;
-}
+
+export {
+  type PeriodTurn,
+  periodDirectory,
+  readPeriodHistory,
+} from "./ths-period-evidence.js";
 
 const monthlyView =
   /清仓|流水|平仓|交易|成交|手续费|买入|卖出|卖掉|买卖|申购|赎回|转入|转出|资产变动|资金|现金|分红|日历|每日|每天|逐日|按日|净值|单笔|这笔|那笔|备注|#|费用/u;
@@ -46,108 +46,6 @@ const nameMonth = /上个?月|这个?月|本月|\d{1,2}月(?!\d)|\d{4}-\d{2}(?!-
 const onlyFollow =
   /^(?:那|再看|换成|看看|改成|呢|如何|怎么样|[？?，。！!\s])*$/u;
 const currency = /^[A-Z]{3}$/iu;
-const stale = "相关月报已更新，请重新指定日期和查询范围。";
-const monthLimit = 1200;
-
-function sameRange(a: Period, b: Period) {
-  return a.start === b.start && a.end === b.end;
-}
-
-export async function readPeriodHistory(
-  turn: PeriodTurn,
-  range: Period,
-  expected?: Snapshot
-) {
-  const { data, readRange, signal } = turn;
-  const first = range.start.slice(0, 7);
-  const last = range.end.slice(0, 7);
-  const keys = rangeMonths(first, last);
-  if (keys.length > monthLimit) {
-    return "查询跨度过长，请缩短日期范围。";
-  }
-  const months =
-    first === data.month && first === last
-      ? [data]
-      : ((await readRange?.(first, last)) ?? []);
-  signal.throwIfAborted();
-  const saved = new Map(months.map((m) => [m.month, m]));
-  if (months.length !== saved.size) {
-    return "同一月份存在重复月报，请重新同步后查询。";
-  }
-  if (
-    data.month >= first &&
-    data.month <= last &&
-    saved.get(data.month)?.revision !== data.revision
-  ) {
-    return stale;
-  }
-  if (
-    expected &&
-    keys.some((key, i) => saved.get(key)?.revision !== expected.versions[i])
-  ) {
-    return stale;
-  }
-  const missing = keys.filter((key) => {
-    const through = saved.get(key)?.through;
-    return !through || through < (key === last ? range.end : endDay(key));
-  });
-  if (missing.length) {
-    const list = missing.slice(0, 12).join("、");
-    return `缺少完整月报（${list}${missing.length > 12 ? " 等" : ""}）。请在「本机复盘」中按月同步，再查询 ${range.start} 至 ${range.end}。`;
-  }
-  return keys.flatMap((key) => saved.get(key) ?? []);
-}
-
-// Keep the selected month's account numbers stable. Historical accounts not
-// present in its directory follow them and have a period-specific number.
-export function periodDirectory(
-  data: StoredThsMonth,
-  months: StoredThsMonth[],
-  range: Period,
-  ...others: Period[]
-) {
-  const within = (date: string) =>
-    (date >= range.start && date <= range.end) ||
-    others.some((other) => date >= other.start && date <= other.end);
-  const ordered = new Map(
-    data.accounts.map((account) => [account.externalId, account])
-  );
-  const sources = new Map<string, ThsHistoryAccount[]>();
-  for (const month of months) {
-    for (const account of month.accounts) {
-      const id = account.externalId;
-      ordered.set(id, account);
-      const books = sources.get(id) ?? [];
-      books.push(account);
-      sources.set(id, books);
-    }
-  }
-  // This index is used only for name resolution and ambiguity checks. All
-  // arithmetic reads the original per-month books from sources.
-  const accounts = [...ordered.values()].map((book) => {
-    const books = sources.get(book.externalId) ?? [];
-    const items = books.flatMap((b) => {
-      const days = b.attribution?.days.filter((d) => within(d.date)) ?? [];
-      // For legacy reports retain the monthly identifiers only to explain
-      // why the selected security needs a new import. Never sum these values.
-      if (days.some((d) => !d.items)) {
-        return b.attribution?.items ?? [];
-      }
-      return days.flatMap((d) => d.items ?? []);
-    });
-    return {
-      ...book,
-      transactions: books.flatMap((b) =>
-        b.transactions.filter((r) => within(r.date))
-      ),
-      cleared: books.flatMap(
-        (b) => b.cleared?.filter((r) => within(r.closeDate)) ?? []
-      ),
-      attribution: { days: [], items, total: null },
-    };
-  });
-  return { lookup: { ...data, accounts }, sources };
-}
 
 function periodGroup(
   books: ThsHistoryAccount[],
@@ -183,35 +81,26 @@ function periodContext(
   prior: Scope | undefined,
   previous: Directory,
   current: Directory,
-  text: string
+  explicit: number | undefined
 ): Scope | string | undefined {
-  if (!prior) {
-    return;
+  if (explicit && previous !== current) {
+    const before = previous.lookup.accounts[explicit - 1];
+    const after = current.lookup.accounts[explicit - 1];
+    if (
+      before?.externalId !== after?.externalId ||
+      before?.kind !== after?.kind
+    ) {
+      return "切换区间后账户序号发生变化。请先查询新区间的全部账户，再按序号选择。";
+    }
   }
-  const parsed = readAccount(text, current.lookup);
-  if (typeof parsed === "string") {
-    return parsed;
-  }
-  const { explicit } = parsed;
-  if (
-    explicit &&
-    previous !== current &&
-    previous.lookup.accounts[explicit - 1]?.externalId !==
-      current.lookup.accounts[explicit - 1]?.externalId
-  ) {
-    return "切换区间后账户序号发生变化。请先查询新区间的全部账户，再按序号选择。";
-  }
-  if (!inheritsPeriod(text, prior)) {
-    return;
-  }
-  if (!prior.account || explicit) {
+  if (!prior?.account || explicit || previous === current) {
     return prior;
   }
   const anchor = previous.lookup.accounts[prior.account - 1];
   const index = current.lookup.accounts.findIndex(
     (a) => a.externalId === anchor?.externalId && a.kind === anchor.kind
   );
-  if (index < 0) {
+  if (!anchor || index < 0 || !current.sources.has(anchor.externalId)) {
     return "新区间内没有原账户，请重新指定账户。";
   }
   return { ...prior, account: index + 1 };
@@ -234,19 +123,43 @@ function instruments(view: Directory, scope: Scope) {
   return keys;
 }
 
-async function priorDirectory(
+// Reports share account identity and revision checks, but each view decides
+// when a question implicitly refers to the previous selection.
+export async function periodAccounts(
   turn: PeriodTurn,
   range: Period,
-  current: Directory
-) {
-  const prior = turn.prior?.period;
-  if (!prior || sameRange(range, prior)) {
-    return current;
+  months: StoredThsMonth[],
+  question: string,
+  keep: boolean
+): Promise<PeriodAccounts | { text: string }> {
+  const current = periodDirectory(turn.data, months, range);
+  const selection = readAccount(question, current.lookup, "该区间");
+  if (typeof selection === "string") {
+    return { text: selection };
   }
-  const previous = await readPeriodHistory(turn, prior, prior);
-  return typeof previous === "string"
-    ? previous
-    : periodDirectory(turn.data, previous, prior);
+  const inherit = keep ? turn.prior : undefined;
+  const previous =
+    inherit || selection.explicit
+      ? await priorDirectory(turn, range, months, current)
+      : current;
+  if (typeof previous === "string") {
+    return { text: previous };
+  }
+  const inherited = periodContext(
+    inherit,
+    previous,
+    current,
+    selection.explicit
+  );
+  if (typeof inherited === "string") {
+    return { text: inherited };
+  }
+  return { current, previous, inherited, selection };
+}
+
+export interface PeriodAccounts
+  extends Pick<PeriodContext, "current" | "previous" | "inherited"> {
+  selection: Exclude<ReturnType<typeof readAccount>, string>;
 }
 
 export interface PeriodContext {
@@ -263,23 +176,25 @@ export async function readPeriodContext(
   range: Period,
   text: string
 ): Promise<PeriodContext | { text: string }> {
-  const { prior, data } = turn;
+  const { prior } = turn;
   const expected =
     prior?.period && sameRange(range, prior.period) ? prior.period : undefined;
   const months = await readPeriodHistory(turn, range, expected);
   if (typeof months === "string") {
     return { text: months };
   }
-  const current = periodDirectory(data, months, range);
-  const previous = await priorDirectory(turn, range, current);
-  if (typeof previous === "string") {
-    return { text: previous };
-  }
   const question = onlyFollow.test(text) ? "" : text;
-  const inherited = periodContext(prior, previous, current, question);
-  if (typeof inherited === "string") {
-    return { text: inherited };
+  const accounts = await periodAccounts(
+    turn,
+    range,
+    months,
+    question,
+    inheritsPeriod(question, prior)
+  );
+  if ("text" in accounts) {
+    return accounts;
   }
+  const { current, previous, inherited } = accounts;
   const period = {
     start: range.start,
     end: range.end,

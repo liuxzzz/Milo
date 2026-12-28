@@ -16,11 +16,12 @@ import {
 } from "./ths-curve-query.js";
 import { drawdownDays } from "./ths-drawdown-days.js";
 import {
+  type PeriodAccounts,
+  periodAccounts,
   periodDirectory,
   readPeriodHistory,
   reviewThsPeriod,
 } from "./ths-period-review.js";
-import { readAccount } from "./ths-review.js";
 import type { Turn } from "./ths-window-context.js";
 import type { Scope } from "./ths-window-query.js";
 import { reviewWindowRows } from "./ths-window-review.js";
@@ -51,15 +52,10 @@ interface Page {
 function selection(
   turn: Turn,
   request: CurveQuery,
-  months: StoredThsMonth[]
+  context: PeriodAccounts
 ): Page | string {
-  const { data, prior } = turn;
-  const { lookup, sources } = periodDirectory(data, months, request.range);
-  const parsed = readAccount(request.text, lookup);
-  if (typeof parsed === "string") {
-    return parsed;
-  }
-  const { explicit, input } = parsed;
+  const { lookup, sources } = context.current;
+  const { explicit, input } = context.selection;
   const reset = resetAccounts.test(input);
   const filter = curveFilter(input, request.action);
   if (
@@ -72,21 +68,16 @@ function selection(
   }
   const kind =
     (stock.test(input) && "stock") || (fund.test(input) && "fund") || undefined;
-  const prev = request.inherit && !reset ? prior : undefined;
-  const account =
-    explicit ??
-    (kind ? undefined : (prev?.curveOrigin?.account ?? prev?.account));
+  const previous = request.anchor ? turn.prior : context.inherited;
+  const prev = reset ? undefined : previous;
+  const focus =
+    request.anchor && prev?.curveOrigin
+      ? prev.curveOrigin.account
+      : prev?.account;
+  const account = explicit ?? (kind ? undefined : focus);
   const asset = kind ?? (explicit ? undefined : prev?.asset);
   if (!account && relative.test(input)) {
     return chooseCurve;
-  }
-  if (
-    account &&
-    account > data.accounts.length &&
-    !request.anchor &&
-    prev?.curve
-  ) {
-    return "切换区间后不能沿用历史账户序号，请先查看新区间的全部账户。";
   }
   const list = lookup.accounts.flatMap((book, i) => {
     const books = sources.get(book.externalId);
@@ -415,7 +406,19 @@ export async function reviewThsCurve(
   if (typeof months === "string") {
     return { text: months.includes("已更新") ? stale : months };
   }
-  const page = selection(turn, request, months);
+  // Returning from a drill-down uses the original curve's account numbers.
+  const context = await periodAccounts(
+    request.anchor ? { ...turn, prior: undefined } : turn,
+    request.range,
+    months,
+    request.text,
+    !resetAccounts.test(request.text) &&
+      (request.inherit || relative.test(request.text))
+  );
+  if ("text" in context) {
+    return context;
+  }
+  const page = selection(turn, request, context);
   if (typeof page === "string") {
     return { text: page, review: turn.prior };
   }

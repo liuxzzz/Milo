@@ -15,8 +15,13 @@ import {
   plainCalendar,
   removeDay,
 } from "./ths-calendar-query.js";
-import { periodDirectory, reviewThsPeriod } from "./ths-period-review.js";
-import { monthSource, readAccount } from "./ths-review.js";
+import { calendarMonth } from "./ths-period-evidence.js";
+import {
+  type PeriodAccounts,
+  periodAccounts,
+  reviewThsPeriod,
+} from "./ths-period-review.js";
+import { monthSource } from "./ths-review.js";
 import type { Turn } from "./ths-window-context.js";
 import type { Scope } from "./ths-window-query.js";
 import { reviewWindowRows } from "./ths-window-review.js";
@@ -42,7 +47,7 @@ interface Account {
 }
 interface CalendarBook {
   accounts: Account[];
-  directory: StoredThsMonth;
+  context: PeriodAccounts;
   source: StoredThsMonth;
 }
 
@@ -51,12 +56,8 @@ async function loadMonth(
   request: CalendarRequest
 ): Promise<CalendarBook | string> {
   const { month, resume, inherit } = request;
-  const { data, prior } = turn;
-  const source =
-    month === data.month
-      ? data
-      : (await turn.readRange?.(month, month))?.find((m) => m.month === month);
-  turn.signal.throwIfAborted();
+  const { prior } = turn;
+  const source = await calendarMonth(turn, month);
   if (!source) {
     return `本机缺少 ${month} 月报，请先在「本机复盘」中同步这个月。`;
   }
@@ -68,12 +69,22 @@ async function loadMonth(
     return stale;
   }
   const range = { start: `${month}-01`, end: source.through };
-  const { lookup, sources } = periodDirectory(data, [source], range);
+  const context = await periodAccounts(
+    turn,
+    range,
+    [source],
+    request.text,
+    !all.test(request.text) && (inherit || accountRef.test(request.text))
+  );
+  if ("text" in context) {
+    return context.text.includes("已更新") ? stale : context.text;
+  }
+  const { lookup, sources } = context.current;
   const accounts = lookup.accounts.flatMap((a, i) => {
     const book = sources.get(a.externalId)?.[0];
     return book ? [{ account: i + 1, book }] : [];
   });
-  return { source, directory: lookup, accounts };
+  return { source, context, accounts };
 }
 
 function accountKind(input: string) {
@@ -83,34 +94,18 @@ function accountKind(input: string) {
   return input.includes("基金") ? ("fund" as const) : undefined;
 }
 
-function select(turn: Turn, request: CalendarRequest, book: CalendarBook) {
-  const { prior, data } = turn;
-  const parsed = readAccount(request.text, book.directory);
-  if (typeof parsed === "string") {
-    return parsed;
-  }
-  const { explicit, input } = parsed;
+function select(request: CalendarRequest, book: CalendarBook) {
+  const { explicit, input } = book.context.selection;
   const reset = all.test(input);
   if (kindConflict.test(input) || (reset && explicit)) {
     return calendarHint;
   }
   const kind = accountKind(request.day ? input.replace(instrument, "") : input);
-  const last = request.inherit && !reset ? prior : undefined;
+  const last = book.context.inherited;
   const account = explicit ?? (kind ? undefined : last?.account);
   const asset = kind ?? (explicit ? undefined : last?.asset);
   if (accountRef.test(input) && !account) {
     return dayHint;
-  }
-  // Account numbers beyond the selected directory are only meaningful
-  // inside the historical month in which they were introduced.
-  if (
-    account &&
-    account > data.accounts.length &&
-    last &&
-    !request.resume &&
-    last.calendar
-  ) {
-    return "切换月份后无法沿用历史账户序号。请查询新月份的全部账户。";
   }
   const accounts = book.accounts.filter(
     (a) =>
@@ -343,7 +338,7 @@ export async function reviewThsCalendar(
   if (typeof book === "string") {
     return { text: book, review: book === stale ? undefined : prior };
   }
-  const selected = select(turn, request, book);
+  const selected = select(request, book);
   if (typeof selected === "string") {
     return { text: selected, review: prior };
   }
