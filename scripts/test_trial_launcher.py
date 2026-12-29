@@ -26,6 +26,30 @@ case "$*" in
     "context inspect --format "*) printf '%s\n' "${TEST_CONTEXT:-unix:///var/run/docker.sock}" ;;
     "ps -a "*) printf '%s\n' "${MANAGER:-}" ;;
     "volume ls -q "*) printf '%s\n' "${VOLUME:-}" ;;
+    compose*" ps -q postgres") printf '%s\n' "${TEST_ID-abcdef012345}" ;;
+    "inspect --format "*) printf '%s\n' "${VOLUME:-milo-trial_postgres_data}" ;;
+    "exec "*'printf '*'POSTGRES_DB'*'POSTGRES_USER'*)
+        printf '%s\n%s' "${TEST_DB:-milo}" "${TEST_USER:-milo}" ;;
+    "exec -i "*'psql -XqAt'*)
+        sql=$(cat)
+        case "$sql" in
+            *to_regclass*) printf '%s\n' "${PENDING:-0}" ;;
+            *drizzle_migrations*)
+                if [ ! -f "$CALLS.migrated" ]; then echo "${BEFORE:-8|1|2|3}"
+                elif [ "$#" = 8 ]; then echo "${AFTER:-25|1|2|3}"
+                else echo "${ORIGINAL:-8|1|2|3}"
+                fi ;;
+            *) exit 96 ;;
+        esac ;;
+    "exec "*'pg_dump '*)
+        printf 'fake backup'
+        [ "${FAIL_AT:-}" != dump ] ;;
+    "exec -i "*'pg_restore '*)
+        [ "$(cat)" = 'fake backup' ] && [ "${FAIL_AT:-}" != restore ] || exit 95 ;;
+    compose*" stop web agent-service") [ "${FAIL_AT:-}" != stop ] ;;
+    compose*" run --rm --no-deps --pull never -T -e PGDATABASE=milo_restore_"*" migrate")
+        [ "${FAIL_AT:-}" != migrate ] || exit 94
+        touch "$CALLS.migrated" ;;
     "load --input images.tar"|compose*" up --no-build --pull never -d --wait"|compose*" down") ;;
     *) exit 97 ;;
 esac
@@ -58,12 +82,12 @@ class TrialLauncherTest(unittest.TestCase):
         self.marker = self.app / ".milo/trial-project"
         self.calls = home / "calls"
         (self.app / "images.tar").write_bytes(b"test bundle")
-        for name in ("compose.yaml", TRIAL["LAUNCHER"]):
+        for name in ("compose.yaml", TRIAL["LAUNCHER"], TRIAL["UPGRADE_HELPER"]):
             shutil.copyfile(ROOT / name, self.app / name)
         images = {role: {"tag": "trial/" + role + ":test"} for role in TRIAL["ROLES"]}
         (self.app / "compose.override.yaml").write_text(TRIAL["override"](images))
-        for name in ("Start", "Stop"):
-            executable(self.app / (name + "-Milo.command"), TRIAL[name.upper()])
+        for name, command in TRIAL["COMMANDS"].items():
+            executable(self.app / name, command)
         executable(home / "docker", DOCKER)
         executable(home / "curl", CURL)
         executable(home / "lsof", LSOF)
@@ -159,6 +183,94 @@ class TrialLauncherTest(unittest.TestCase):
         self.launch("Start", "--use-existing", fail=True,
                     VOLUME="milo-trial_postgres_data", BUSY_PORTS="3330")
         self.assertNotIn("PORT=", self.dotenv.read_text())
+
+    def prepare(self, confirmation="milo-trial", success=False, **env):
+        folder = self.app / "packages/db/drizzle"
+        folder.mkdir(parents=True, exist_ok=True)
+        for n in range(25):
+            (folder / f"{n:04d}_test.sql").touch()
+        self.calls.write_text("")
+        migrated = self.calls.with_suffix(".migrated")
+        if migrated.exists():
+            migrated.unlink()
+        result = subprocess.run(
+            [self.app / "Prepare-Upgrade.command"],
+            cwd=self.app.parent,
+            env={**self.env, **env},
+            input=confirmation + "\n",
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        calls = self.calls.read_text()
+        output = result.stdout + result.stderr
+        self.assertNotIn("private-password", output + calls)
+        self.assertNotIn(" down", calls)
+        self.assertNotIn(" up ", calls)
+        self.assertNotIn("dropdb", calls)
+        self.assertEqual(result.returncode == 0, success, output)
+        self.assertEqual((self.marker.parent / "trial-copy").exists(), success)
+        self.assertFalse(self.marker.exists())
+        return calls
+
+    def test_upgrade_requires_original_volume_user_project_and_idle_queue(self):
+        for options in [
+            {"confirmation": ""},
+            {"confirmation": "milo-trial-other"},
+            {"TEST_ID": ""},
+            {"TEST_USER": "another"},
+            {"TEST_DB": "another"},
+            {"VOLUME": "milo_postgres_data"},
+            {"PENDING": "1"},
+            {"BEFORE": "26|1|2|3"},
+        ]:
+            with self.subTest(options=options):
+                calls = self.prepare(**options)
+                self.assertNotIn(" stop ", calls)
+                self.assertNotIn("pg_dump", calls)
+                self.assertNotIn("load --input", calls)
+        self.marker.parent.mkdir()
+        self.assertNotIn(" stop ", self.prepare())
+
+    def test_upgrade_never_authorizes_switch_on_failure(self):
+        for options in [
+            {"FAIL_AT": "stop"},
+            {"FAIL_AT": "dump"},
+            {"FAIL_AT": "restore"},
+            {"FAIL_AT": "migrate"},
+            {"AFTER": "24|1|2|3"},
+            {"AFTER": "25|1|0|3"},
+            {"ORIGINAL": "25|1|2|3"},
+        ]:
+            with self.subTest(options=options):
+                if self.marker.parent.exists():
+                    self.marker.parent.rmdir()
+                calls = self.prepare(**options)
+                self.assertIn(" stop web agent-service", calls)
+                if options.get("FAIL_AT") in ("stop", "dump", "restore"):
+                    self.assertNotIn(" run ", calls)
+
+    def test_upgrade_restores_only_a_copy_and_preserves_configuration(self):
+        settings = (
+            "MILO_TRIAL_PROJECT=milo-trial-blue\nPOSTGRES_DB=other_db\n"
+            "POSTGRES_USER=other_user\nPOSTGRES_PASSWORD=private-password\n"
+        )
+        self.dotenv.write_text(settings)
+        calls = self.prepare(
+            confirmation="milo-trial-blue", success=True, TEST_USER="other_user",
+            TEST_DB="other_db", VOLUME="milo-trial-blue_postgres_data",
+        )
+        self.assertEqual(self.dotenv.read_text(), settings)
+        project, copy = (self.marker.parent / "trial-copy").read_text().splitlines()
+        self.assertEqual(project, "milo-trial-blue")
+        self.assertRegex(copy, r"^milo_restore_[0-9]{14}_[0-9]+$")
+        self.assertIn(f"-e PGDATABASE={copy} migrate", calls)
+        self.assertLess(calls.index(" stop "), calls.index("pg_dump"))
+        self.assertLess(calls.index("pg_dump"), calls.index("pg_restore"))
+        self.assertLess(calls.index("pg_restore"), calls.index(" run "))
+        backup, = self.app.parent.glob("milo-backup.*/milo.dump")
+        self.assertEqual(backup.read_bytes(), b"fake backup")
+        self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
 
     def test_first_start_and_restart(self):
         calls = self.launch()

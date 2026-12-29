@@ -61,10 +61,14 @@ trial_require_bundle() {
         trial_fail '此包适用于 Apple Silicon Mac，请使用本机 Linux ARM64 Docker 引擎。'
 }
 
-trial_check_directory() {
+trial_check_files() {
     [ ! -L .env ] && [ ! -L .milo ] && [ ! -L .milo/trial-project ] && [ ! -L .milo/trial-copy ] &&
         { [ ! -e .env ] || [ -f .env ]; } ||
         trial_fail '请使用解压目录中的普通配置文件，不能使用符号链接。'
+}
+
+trial_check_directory() {
+    trial_check_files
     trial_project
     marker=.milo/trial-project
     if [ -f "$marker" ] && [ "$(head -n 1 "$marker")" != "$project" ]; then

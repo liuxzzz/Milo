@@ -21,11 +21,13 @@ EXTRAS = {
     "compose.override.yaml",
     "Start-Milo.command",
     "Stop-Milo.command",
+    "Prepare-Upgrade.command",
     "TRIAL.zh-CN.md",
     "trial.json",
     "images.tar",
 }
 LAUNCHER = "scripts/trial-launcher.sh"
+UPGRADE_HELPER = "scripts/trial-upgrade.sh"
 LAUNCH = """#!/bin/sh
 set -eu
 umask 077
@@ -34,6 +36,8 @@ cd "$(dirname "$0")"
 """
 START = LAUNCH + 'trial_start "$@"\n'
 STOP = LAUNCH + 'trial_stop "$@"\n'
+UPGRADE = LAUNCH + '. ./scripts/trial-upgrade.sh\ntrial_prepare_upgrade "$@"\n'
+COMMANDS = {"Start-Milo.command": START, "Stop-Milo.command": STOP, "Prepare-Upgrade.command": UPGRADE}
 PORTS = {
     "web": ("PORT", 3330, 3000),
     "agent-service": ("AGENT_PORT", 4412, 4111),
@@ -43,7 +47,7 @@ GUIDE = """# Milo 本地试用包 · Apple Silicon
 
 适用于配备 Apple 芯片的 Mac。只需本机 Docker Desktop（Compose 2.24.4 及以上），无需安装 Node.js 或 Python。把下载的压缩包和 `SHA256SUMS.txt` 放在同一目录，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt`，显示 OK 后再完整解压。
 
-启动 Docker Desktop，等待引擎就绪。**已有 Milo 试用数据**时请按 [备份与升级](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级) 迁移副本，保留原版目录和配置。不要用新包覆盖原目录。
+启动 Docker Desktop，等待引擎就绪。**已有 Milo 试用数据**时请按 [备份与升级](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级) 迁移副本，保留原版目录和配置。不要用新包覆盖原目录。新目录的 `Prepare-Upgrade.command` 会在确认项目名后暂停旧 Web 和 Agent、备份原库并迁移副本。核对成功后再按指南手动切换。
 
 首次安装双击 `Start-Milo.command`，也可在本目录的终端运行 `./Start-Milo.command`。脚本会加载包内镜像，首次启动时自动生成缺少的 Web 与 Agent 连接密钥，为新库生成随机密码，写入仅本人可读的 `.env`。保留本目录及隐藏的 `.env`、`.milo` 文件。不要分享用过的解压目录。
 
@@ -141,7 +145,7 @@ def source_files(repo, rev):
         )
         tree[path] = (oid, int(mode, 8) & 0o111 != 0)
     require(
-        {"compose.yaml", "LICENSE", "Dockerfile", ".env.example", LAUNCHER} <= tree.keys(),
+        {"compose.yaml", "LICENSE", "Dockerfile", ".env.example", LAUNCHER, UPGRADE_HELPER} <= tree.keys(),
         "This commit has no complete Milo source tree.",
     )
     return commit, tree
@@ -338,7 +342,11 @@ def compose_check(root, images):
     # Compare the merged trial config to the official Compose model with the same explicit choices.
     # Use a disposable directory to exercise Compose's automatic .env without writing an operator's file.
     trusted = Path(__file__).resolve().with_name("trial-launcher.sh")
-    require((root / LAUNCHER).read_bytes() == trusted.read_bytes(), "Trial helper changed.")
+    for name in (LAUNCHER, UPGRADE_HELPER):
+        require(
+            (root / name).read_bytes() == trusted.with_name(Path(name).name).read_bytes(),
+            "Trial helper changed: " + name,
+        )
     keys = ("MILO_TRIAL_PROJECT", "PORT", "AGENT_PORT", "POSTGRES_PORT")
     neutral = {
         k: v for k, v in os.environ.items() if k not in keys and not k.startswith("COMPOSE_")
@@ -515,7 +523,7 @@ def pack(args, commit, tree):
         finally:
             subprocess.run(["docker", "image", "rm", *app_refs.values()], check=False)
         (root / "compose.override.yaml").write_text(override(images))
-        for name, contents in (("Start-Milo.command", START), ("Stop-Milo.command", STOP)):
+        for name, contents in COMMANDS.items():
             (root / name).write_text(contents)
             (root / name).chmod(0o755)
         (root / "TRIAL.zh-CN.md").write_text(GUIDE)
@@ -598,13 +606,12 @@ def verify(args, commit, tree):
                         oid == tree[rel][0] and bool(m.mode & 0o111) == tree[rel][1],
                         "Source mismatch: " + rel,
                     )
-                    if rel in ("compose.yaml", LAUNCHER):
+                    if rel in ("compose.yaml", LAUNCHER, UPGRADE_HELPER):
                         (root / rel).parent.mkdir(exist_ok=True)
                         (root / rel).write_bytes(buf)
                 else:
                     require(
-                        bool(m.mode & 0o111)
-                        == (rel in ("Start-Milo.command", "Stop-Milo.command")),
+                        bool(m.mode & 0o111) == (rel in COMMANDS),
                         "Unexpected execute bit: " + rel,
                     )
                     with (root / rel).open("xb") as dest:
@@ -626,8 +633,7 @@ def verify(args, commit, tree):
                 "Unpinned image tag.",
             )
         require(
-            (root / "Start-Milo.command").read_text() == START
-            and (root / "Stop-Milo.command").read_text() == STOP
+            all((root / k).read_text() == v for k, v in COMMANDS.items())
             and (root / "TRIAL.zh-CN.md").read_text() == GUIDE,
             "Launcher or usage guide changed.",
         )

@@ -50,7 +50,7 @@ docker compose down
 
 启动前检查本机 Docker 连接、Compose 2.24.4 及以上、Linux ARM64 引擎、镜像文件与配置。macOS 首次新装通过 `lsof` 查监听端口，不向其他服务发送探测请求。默认端口占用时顺延，最多尝试后面 20 个端口，保留显式指定的其他端口，替代值持久化到 `.env`。已有卷或显式端口冲突时请先核对配置。容器已在原目录运行时允许重复启动，以 Compose 实际绑定结果为准。
 
-已有卷请先[备份、迁移副本并交接](BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)。同名项目在其他目录仍有容器时，脚本不会接管。项目标记 `.milo/trial-project` 记录项目名，升级时也记录已核对的副本库名，避免重启时误用原库。启动成功前会检查 Web 能否通过内部密钥调用 Agent 的模型设置接口。运行 `python3 -B -m unittest discover -s scripts -p 'test_trial_launcher.py'` 可测试配置处理与启停保护，测试只使用真实 Compose 配置解析，不启动容器。
+已有卷请先用 `Prepare-Upgrade.command` [备份、迁移副本并交接](BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)。同名项目在其他目录仍有容器时，脚本不会接管。项目标记 `.milo/trial-project` 记录项目名，升级时也记录已核对的副本库名，避免重启时误用原库。启动成功前会检查 Web 能否通过内部密钥调用 Agent 的模型设置接口。运行 `python3 -B -m unittest discover -s scripts -p 'test_trial_launcher.py'` 可测试配置处理与启停保护，测试只使用真实 Compose 配置解析，不启动容器。
 
 ## 包边界
 
@@ -1084,3 +1084,9 @@ ego lite 检查了桌面与 390px 视口、无效密钥、模型选择和切换�
 
 - 启动脚本新增场景在改动前复现 9 处预期不符。修改后 `python3 -B -m unittest discover -s scripts -p 'test_trial_launcher.py'` 14 项通过。测试用真实 Compose 解析配置，用替身检查 Docker 命令边界、版本、凭据、端口、项目接管和探活失败。全仓 `pnpm verify` 1195 项通过，零跳过。
 - 在 macOS 真实监听 3330、3331、4412 和 55432，单独调用启动前检查和配置，Docker Desktop 28.4.0、Compose 2.39.2，自动选中 3332、4413 和 55433。重新加载保存的设置后端口一致，模拟已有卷且占用已选端口时拒绝修改配置。此项只验证准备阶段，未加载应用镜像。
+
+### 试用包升级准备验收 · 2026-12-29
+
+- `Prepare-Upgrade.command` 在新目录使用[升级脚本](../scripts/trial-upgrade.sh)，核对旧项目运行中的 PostgreSQL、数据卷、库名、用户和待运行的月报任务。输入原项目名后，先加载新包镜像，再暂停原 Web 与 Agent。整库备份完成后新建数据库，单事务还原，仅使用新版的一次性迁移服务升级副本。脚本核对原库和副本的迁移、披露、委托及账户数量，全部符合预期才生成切换标记。切换和回退仍由用户按[升级指南](BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)操作。
+- 全仓 `pnpm verify` 1195 项通过，零跳过。17 项脚本测试通过。用替身模拟错误项目、配置不符、原库版本较新、存在月报任务、停机失败、备份失败、恢复失败、迁移失败以及计数不一致，均未获得切换标记。
+- 独立 Compose 项目加载本机已有的 `v0.1.0` 镜像，用此次暂存的源码构建 ARM64 迁移镜像。合成数据含持仓、投资原则与暂停的跟踪委托。备份文件权限为 `0600`，原库仍为 8 条迁移，副本为 25 条。数据库中读回原始持仓市值、个人期限、问题和暂停状态。未切换到副本，用原目录和配置重新启动，原版 Web 健康检查通过。

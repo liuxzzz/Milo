@@ -53,58 +53,23 @@
 
 ## Apple Silicon 试用包升级
 
-1. 将新包解压到单独目录，保留旧目录。把旧包的 `.env` 复制到新目录，旧包没有该文件时可跳过。核对原项目名、端口和数据库配置。自定义密码须沿用，旧版使用缺省密码的卷不必另设新密码。不要用 `source` 加载配置。终端中已导出的变量会覆盖 `.env`。
-2. 保持原 PostgreSQL 运行，等待导入、检查和回答结束。自定义项目请在新包 `.env` 保留 `MILO_TRIAL_PROJECT`，将下方的 `project=milo-trial` 改为原项目名。如旧包已停止，在**旧包目录**先用 `docker volume inspect milo-trial_postgres_data` 确认原卷存在。如果镜像已清理，先执行 `docker load --input images.tar` 恢复旧包镜像。再用 `docker compose -p milo-trial -f compose.yaml -f compose.override.yaml up --no-build --pull never -d --wait postgres` 只启动数据库。检查卷和启动数据库时也要替换项目名。
-3. 在**新包目录**执行以下命令。先停止原 Web 与 Agent，备份原库，再在原卷中创建空库。只用新包镜像迁移副本。记下备份目录和副本名，任何一步失败都不要启动新版。
+适用于本机 Docker Desktop 和随包提供的 Compose 项目。新版的 [Prepare-Upgrade.command 脚本](../scripts/trial-upgrade.sh)会先备份原库，再在原卷中创建新的数据库。只在副本上执行新版迁移，原库保留。请预留整库备份、副本和新镜像的空间。
+
+1. **保留旧版**。将新包解压到单独目录，不要覆盖旧版。把旧包的 `.env` 原样复制到新目录，旧包没有该文件时可跳过。核对实际使用的 `MILO_TRIAL_PROJECT`、三个端口、`POSTGRES_DB`、`POSTGRES_USER` 和密码。原来使用默认密码的卷请保留默认值。不要用 `source` 加载配置。留意终端中已导出的变量会覆盖 `.env`。
+2. **检查原项目**。等待导入、检查和回答结束。保持原 PostgreSQL 运行。如果旧版已停止，按下方命令只启动旧版数据库。切勿用新包启动原库。
+3. **准备副本**。在新包目录双击 `Prepare-Upgrade.command`，或在该目录运行 `./Prepare-Upgrade.command`。核对终端显示的原项目名，输入完整项目名后回车才会继续，直接回车会取消。脚本加载本机镜像，暂停原 Web 和 Agent，在个人主目录下新建仅本人可访问的 `milo-backup.XXXXXXXX` 目录，将整库写入 `milo.dump`，然后恢复并迁移副本。请记下备份目录和副本名。
+4. **核对结果**。正常情况下，原库和副本的披露、委托、账户数一致。`v0.1.0` 原有 8 条迁移记录，到 `0007` 为止，尚无会话表。新副本的迁移数须与随包的迁移文件数一致。只有全部核对通过才会写入 `.milo/trial-copy`。脚本不会自动切换，不改写新旧 `.env`。请将备份移至安全存储，单独保管本机配置和授权。
+
+**仅启动旧版数据库**时，在旧包目录执行。自定义项目请先将第一行换成原项目名。命令先确认原卷存在，再加载旧镜像并启动数据库。
 
 ```sh
-(
-  set -eu
-  umask 077
-  project=milo-trial
-  if [ -L .milo ] || [ -e .milo/trial-project ] || [ -e .milo/trial-copy ]; then
-    echo '请在全新解压的新包目录执行升级。' >&2
-    exit 1
-  fi
-  trial_compose() {
-    docker compose -p "$project" -f compose.yaml -f compose.override.yaml "$@"
-  }
-  config=$(trial_compose config --environment 2>/dev/null) || {
-    echo '无法读取配置，请检查 .env 语法和 Docker Compose 版本。' >&2
-    exit 1
-  }
-  configured=$(printf '%s\n' "$config" | sed -n 's/^MILO_TRIAL_PROJECT=//p')
-  unset config
-  if [ "${configured:-milo-trial}" != "$project" ]; then
-    echo '项目名与新包配置不一致，已停止。' >&2
-    exit 1
-  fi
-  docker volume inspect "${project}_postgres_data" >/dev/null
-  dir=$(mktemp -d "$HOME/milo-backup.XXXXXXXX")
-  copy="milo_restore_$(date +%Y%m%d%H%M%S)_$$"
-  printf '项目 %s\n备份目录 %s\n恢复目标 %s\n' "$project" "$dir" "$copy"
-  trial_compose stop web agent-service
-  trial_compose exec -T postgres sh -ec \
-    'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$dir/milo.dump"
-  trial_compose exec -T postgres sh -ec \
-    'createdb -U "$POSTGRES_USER" -T template0 "$1" &&
-     pg_restore -U "$POSTGRES_USER" --single-transaction --no-owner --no-privileges -d "$1"' \
-    sh "$copy" < "$dir/milo.dump"
-  docker load --input images.tar
-  trial_compose run --rm --no-deps --pull never -T -e PGDATABASE="$copy" migrate
-  trial_compose exec -T postgres sh -ec '
-    for db in "$POSTGRES_DB" "$1"; do
-      psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$db" -c "
-        SELECT current_database(), count(*) AS migrations FROM milo_migrations.__drizzle_migrations;
-        SELECT count(*) AS filings FROM milo.mandate_findings;
-        SELECT count(*) AS mandates FROM milo.investment_mandates;"
-    done' sh "$copy"
-  mkdir -p .milo
-  (set -C; printf '%s\n%s\n' "$project" "$copy" > .milo/trial-copy)
-)
+project=milo-trial
+docker volume inspect "${project}_postgres_data" >/dev/null &&
+  docker load --input images.tar &&
+  docker compose -p "$project" -f compose.yaml -f compose.override.yaml up --no-build --pull never -d --wait postgres
 ```
 
-核对原库和副本的库名、迁移数、披露数和委托数。`v0.1.0` 只迁移到 `0007`，当时还没有会话表。仅演练时，回到旧包目录用原配置运行 `./Start-Milo.command`。
+**仅演练或准备失败**时，不要切换。如果旧版服务已经暂停，在旧目录使用原来的配置运行 `./Start-Milo.command`。保留原库、备份和已生成的副本，未完成的 `.part` 文件不可用。重试时重新解压新包。旧版继续运行后写入的数据不会自动同步到之前的副本，正式切换前请重新备份。
 
 **切换到副本**时，按以下顺序交接同名项目。
 
