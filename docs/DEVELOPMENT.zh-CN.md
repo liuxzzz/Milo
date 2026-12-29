@@ -46,6 +46,8 @@ docker compose down
 
 ### Apple Silicon 试用包
 
+当前公开版本为 [v0.2.0](https://github.com/liuxzzz/Milo/releases/tag/v0.2.0)。请先看[安装与校验步骤](../README.zh-CN.md#apple-silicon-mac-试用包)和[本次验收范围](#试用包发布与升级验收--2026-12-29)。
+
 [打包与核验](../README.zh-CN.md#构建-apple-silicon-试用包)从指定 Git 版本导出源码。解压后 `Start-Milo.command` 和 `Stop-Milo.command` 调用[启动脚本](../scripts/trial-launcher.sh)。脚本按 Compose 实际配置核对项目名、管理目录和数据库卷，首次启动会生成缺少的连接密钥，新卷另生成密码。用过的目录包含私人设置，分发时只使用原始压缩包。
 
 启动前检查本机 Docker 连接、Compose 2.24.4 及以上、Linux ARM64 引擎、镜像文件与配置。macOS 首次新装通过 `lsof` 查监听端口，不向其他服务发送探测请求。默认端口占用时顺延，最多尝试后面 20 个端口，保留显式指定的其他端口，替代值持久化到 `.env`。已有卷或显式端口冲突时请先核对配置。容器已在原目录运行时允许重复启动，以 Compose 实际绑定结果为准。
@@ -1090,3 +1092,28 @@ ego lite 检查了桌面与 390px 视口、无效密钥、模型选择和切换�
 - `Prepare-Upgrade.command` 在新目录使用[升级脚本](../scripts/trial-upgrade.sh)，核对旧项目运行中的 PostgreSQL、数据卷、库名、用户和待运行的月报任务。输入原项目名后，先加载新包镜像，再暂停原 Web 与 Agent。整库备份完成后新建数据库，单事务还原，仅使用新版的一次性迁移服务升级副本。脚本核对原库和副本的迁移、披露、委托及账户数量，全部符合预期才生成切换标记。切换和回退仍由用户按[升级指南](BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)操作。
 - 全仓 `pnpm verify` 1195 项通过，零跳过。17 项脚本测试通过。用替身模拟错误项目、配置不符、原库版本较新、存在月报任务、停机失败、备份失败、恢复失败、迁移失败以及计数不一致，均未获得切换标记。
 - 独立 Compose 项目加载本机已有的 `v0.1.0` 镜像，用此次暂存的源码构建 ARM64 迁移镜像。合成数据含持仓、投资原则与暂停的跟踪委托。备份文件权限为 `0600`，原库仍为 8 条迁移，副本为 25 条。数据库中读回原始持仓市值、个人期限、问题和暂停状态。未切换到副本，用原目录和配置重新启动，原版 Web 健康检查通过。
+
+### 试用包发布与升级验收 · 2026-12-29
+
+[Milo v0.2.0](https://github.com/liuxzzz/Milo/releases/tag/v0.2.0) 于北京时间 13:33 公开发布。标签和 `trial.json` 均指向 [6bd96fb](https://github.com/liuxzzz/Milo/commit/6bd96fbd53ccaa2f0d289ec142f8ca88ae5f9edb)。[主分支检查](https://github.com/liuxzzz/Milo/actions/runs/52455838832)和[标签检查](https://github.com/liuxzzz/Milo/actions/runs/52457295565)的 `verify`、`containers` 均通过。发布提交本机 `pnpm verify` 1195 项通过，零失败、零跳过。试用脚本测试 19 项通过。Taro H5 仍提示入口体积 306 KiB。
+
+本次在同一台 Apple Silicon Mac 上使用 Docker Desktop 和独立空卷，直接从终端执行解压后的 `.command` 脚本。安装与升级使用合成数据，未配置模型密钥或真实账本授权。
+
+| 场景 | 操作和核对结果 |
+| --- | --- |
+| 首次安装 | 未预置 `.env`，占用 3330、3331、4412 和 55432 后选中 3332、4413 和 55433。新建连接密钥和数据库密码，配置权限为 `0600`，完成 25 条迁移。桌面端保存投资目标，刷新后读回。可预览 13 个月的月报缺口，未授权不能发起同步。 |
+| 停启与恢复 | 本机离线评测 10 组通过。停启后端口和密钥不变。整库备份还原到副本，核对 17 轮问答、历史图表、个人目标、两版持仓快照和当前 5 条持仓。 |
+| 从 [v0.1.0](https://github.com/liuxzzz/Milo/releases/tag/v0.1.0) 升级 | 下载并核验旧版试用包，在两个独立项目中分别保留默认密码和自定义密码。用新版 `Prepare-Upgrade.command` 备份并迁移副本。原库保留 8 条迁移，副本为 25 条，披露、委托、账户各 1 条。切换后比对 6 个接口，原字段一致。 |
+| 保护与回退 | 未确认项目名时取消准备。旧项目容器仍在、遗漏 `--use-existing`、未指定副本或终端变量指回原库时均拒绝接管。按[回退步骤](BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)切回旧包和原库，再切回新版副本，两次均核对 6 个接口。 |
+| 旧持仓追问 | 通过旧版读取逻辑生成股票账户，升级后在 ego lite 360 × 780 模拟触控下核对 100 股、市值 5500。通过持仓财报和历史披露读回持有理由、跟踪问题、原判断及后续复查问题。刷新后历史仍在，可继续追问「返回分布」，页面没有横向溢出。 |
+
+新装、重启、备份恢复、首次升级、回退后重新切换和自定义密码升级分别运行 `pnpm smoke`，六轮各 12 项通过。未覆盖另一台全新 Mac、Finder 双击、真实私人授权恢复或实体手机。试用包未经 Apple 签名或公证。
+
+发布前使用[打包脚本](../scripts/apple-silicon-trial.py)核对源码、启动脚本、Compose 配置和三个 Linux ARM64 镜像。另查归档中的 683 个文件及 22 个镜像层中的 30495 个文件，未发现本机配置、授权或数据库备份路径。镜像中的 Mastra `capabilities/deepseek.json` 与依赖自带的模型能力清单一致。
+
+发布后通过 GitHub 公开接口匿名重新下载两个附件。校验文件与原件一致，`shasum -a 256 -c SHA256SUMS.txt` 通过。压缩包共 294945250 字节，与发布前的归档逐字节相同，SHA-256 为 `37e1a9d74f75d8f9eae4933af8c995a14b7cc80d074ea0520a89068f3703488b`。以标签为基准再次核对源码、启动脚本、Compose 和镜像，结果一致。已取得该标签的开发者可在仓库根目录复查。
+
+```sh
+python3 -B scripts/apple-silicon-trial.py verify --rev v0.2.0 \
+  --archive "$HOME/Downloads/Milo-v0.2.0-Apple-Silicon.tar.gz"
+```

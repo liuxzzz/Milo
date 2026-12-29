@@ -53,7 +53,7 @@
 
 ## Apple Silicon 试用包升级
 
-适用于本机 Docker Desktop 和随包提供的 Compose 项目。新版的 [Prepare-Upgrade.command 脚本](../scripts/trial-upgrade.sh)会先备份原库，再在原卷中创建新的数据库。只在副本上执行新版迁移，原库保留。请预留整库备份、副本和新镜像的空间。
+适用于本机 Docker Desktop 和随包提供的 Compose 项目。请先按[下载与校验步骤](../README.zh-CN.md#apple-silicon-mac-试用包)核对压缩包。新版的 [Prepare-Upgrade.command 脚本](../scripts/trial-upgrade.sh)会先备份原库，再在原卷中创建新的数据库。只在副本上执行新版迁移，原库保留。请预留整库备份、副本和新镜像的空间。
 
 1. **保留旧版**。将新包解压到单独目录，不要覆盖旧版。把旧包的 `.env` 原样复制到新目录，旧包没有该文件时可跳过。核对实际使用的 `MILO_TRIAL_PROJECT`、三个端口、`POSTGRES_DB`、`POSTGRES_USER` 和密码。原来使用默认密码的卷请保留默认值。不要用 `source` 加载配置。留意终端中已导出的变量会覆盖 `.env`。
 2. **检查原项目**。等待导入、检查和回答结束。保持原 PostgreSQL 运行。如果旧版已停止，按下方命令只启动旧版数据库。切勿用新包启动原库。

@@ -12,7 +12,7 @@ Milo 是一个开源的个人投资助手。连接同花顺投资账本后，可
 
 只需本机 Docker Desktop 和 Compose 2.24.4 或更新版本，无需单独安装 Node.js 或配置模型密钥。
 
-1. 在 [GitHub Releases](https://github.com/liuxzzz/Milo/releases) 找到 v0.2.0，将 `Milo-v0.2.0-Apple-Silicon.tar.gz` 和 `SHA256SUMS.txt` 下载到同一目录。GitHub 自动生成的源码包不含镜像和启动脚本。
+1. 将 [Milo-v0.2.0-Apple-Silicon.tar.gz](https://github.com/liuxzzz/Milo/releases/download/v0.2.0/Milo-v0.2.0-Apple-Silicon.tar.gz) 和 [SHA256SUMS.txt](https://github.com/liuxzzz/Milo/releases/download/v0.2.0/SHA256SUMS.txt) 下载到同一目录。[v0.2.0 发布页](https://github.com/liuxzzz/Milo/releases/tag/v0.2.0)上由 GitHub 自动生成的源码包不含镜像和启动脚本。
 2. 在下载目录运行 `shasum -a 256 -c SHA256SUMS.txt`，显示 OK 后解压到新目录，启动 Docker Desktop。已有试用数据请先[备份并升级副本](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)，保留旧目录、原库和配置。
 3. 首次安装双击 `Start-Milo.command`，或在解压目录运行 `./Start-Milo.command`。终端显示「Milo 已就绪」后打开提示的网址，默认是 [localhost:3330](http://localhost:3330)。点「仅使用本机复盘」开始。双击 `Stop-Milo.command` 可停机并保留数据。
 

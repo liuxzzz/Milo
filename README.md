@@ -12,7 +12,7 @@ Milo is an open-source personal investment assistant. Connect Tonghuashun’s in
 
 You need Docker Desktop with Compose 2.24.4 or later. The archive includes the images, source and launchers. Local reviews work without an API key or a separate Node.js installation.
 
-1. Find v0.2.0 in [GitHub Releases](https://github.com/liuxzzz/Milo/releases). Download `Milo-v0.2.0-Apple-Silicon.tar.gz` and `SHA256SUMS.txt` to the same folder. The automatic GitHub source archives omit the images and launchers.
+1. Download [Milo-v0.2.0-Apple-Silicon.tar.gz](https://github.com/liuxzzz/Milo/releases/download/v0.2.0/Milo-v0.2.0-Apple-Silicon.tar.gz) and [SHA256SUMS.txt](https://github.com/liuxzzz/Milo/releases/download/v0.2.0/SHA256SUMS.txt) to the same folder. GitHub’s automatic source archives on the [v0.2.0 release page](https://github.com/liuxzzz/Milo/releases/tag/v0.2.0) omit the images and launchers.
 2. In that folder, run `shasum -a 256 -c SHA256SUMS.txt`. After it prints OK, extract into a new folder and start Docker Desktop. **Upgrading?** Keep the old installation and [back up and migrate a copy](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级) before starting the new version.
 3. For a clean install, double-click `Start-Milo.command` or run `./Start-Milo.command` in the extracted folder. Open the URL printed in Terminal, normally [localhost:3330](http://localhost:3330). Choose **仅使用本机复盘** to try local mode. Use `Stop-Milo.command` to stop the services and retain your data.
 
