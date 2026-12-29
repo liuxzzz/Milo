@@ -49,6 +49,7 @@ export {
 export {
   isPersonalMemoryRequest,
   isTradeHabitRequest,
+  isTradeStyleRequest,
 } from "./memory-intent.js";
 export {
   checkHoldingLimit,
@@ -118,6 +119,7 @@ export {
   thsRedemptionCurrencyIssue,
   thsRedemptionInstrumentIssue,
 } from "./ths-redemption.js";
+export { describeTradingStyle } from "./ths-trading-style.js";
 export { compareThsTrend } from "./ths-trend.js";
 export {
   formatSingleTrade,

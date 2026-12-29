@@ -409,7 +409,7 @@ export async function localReview(
     (request.allocation || !supportsJournalHabit(q))
   ) {
     return {
-      text: "请在「本机复盘」中选择已同步的月份，再查看操作习惯和原则偏差。",
+      text: "请在「本机复盘」中选择已同步的月份，再查看交易风格、操作习惯和原则偏差。",
     };
   }
   if (request.allocation) {

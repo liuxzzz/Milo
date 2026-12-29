@@ -10,6 +10,7 @@ import {
   thsMonthSchema,
 } from "@milo/contracts";
 import { localReview } from "./local-review.js";
+import { habitQuery } from "./ths-habit-query.js";
 
 const sensitive = /secret-horizon|只研究|模拟账本|private:/u;
 const unsupported = /违规|冲动|先买后卖/u;
@@ -259,5 +260,99 @@ test("all three digest shortcuts open the requested cross-month window without a
     assert.equal(review.period?.start, "2026-11-30", result.text);
     assert.equal(review.period?.end, "2026-12-06", result.text);
     assert.equal(review.account, undefined);
+  }
+});
+
+test("a style review explains recorded decisions and opens the source month's evidence even after renumbering", async () => {
+  const answer = await ask("根据最近两个月的操作，分析一下我的投资风格");
+  const card = data(answer);
+  assert.equal(card.view, "style");
+  assert.deepEqual(
+    card.groups.map((g) => g.title),
+    ["2026-12", "2026-11"]
+  );
+  assert.equal(card.total, 16);
+  assert.ok(answer.text.includes("买入或申购 14 笔"));
+  assert.ok(answer.text.includes("去重后涉及 15 笔"));
+  assert.ok(answer.text.includes("方向"));
+  assert.ok(!answer.text.includes("模拟拆单核对"));
+  const previous = await ask("G2", answer);
+  const selected = await ask("E1的备注", previous);
+  assert.equal(data(selected).evidence?.rows[0]?.sourceAccount, 2);
+  assert.ok(selected.text.includes("模拟拆单核对"));
+  const back = await ask("返回操作习惯", selected);
+  assert.deepEqual(data(back), card);
+  const scoped = await ask("只看账户2", back);
+  assert.equal(data(scoped).view, "style");
+  assert.equal(data(scoped).total, 1);
+  assert.ok(scoped.text.includes("无法判断长期风格"));
+  assert.equal(data(await ask("交易频率", scoped)).view, "days");
+  const empty = await ask("上个月呢", scoped);
+  assert.equal(data(empty).count, 0);
+  assert.ok(empty.text.includes("没有可识别的交易"));
+  const changed = structuredClone(card);
+  const [top] = changed.groups;
+  assert.ok(top);
+  top.title = "2026-11";
+  assert.equal(
+    chatResponseSchema.safeParse({ ...answer, habits: changed }).success,
+    false
+  );
+  const wrong = structuredClone(data(previous));
+  const [row] = wrong.evidence?.rows ?? [];
+  assert.ok(row);
+  row.date = day;
+  assert.equal(
+    chatResponseSchema.safeParse({ ...previous, habits: wrong }).success,
+    false
+  );
+});
+test("past year style is a trailing year and never silently falls back to the selected month", async () => {
+  const results = await Promise.all(
+    [
+      "根据我过去一年的交易，分析一下我的投资风格",
+      "最近一年交易风格",
+      "Analyze my investment style over the past year",
+    ].map((q) => ask(q))
+  );
+  for (const answer of results) {
+    assert.equal(answer.habits, undefined);
+    assert.ok(answer.text.includes("2025-12-29 至 2026-12-28"), answer.text);
+  }
+  const thisYear = await ask("今年的交易风格");
+  assert.ok(thisYear.text.includes("2026-01-01 至 2026-12-28"), thisYear.text);
+  for (const item of await Promise.all(
+    [
+      "只看600123的交易风格",
+      "分析上个月与本月的交易风格",
+      "分析账户1和账户2的交易风格",
+      "根据我的交易风格比较胜率",
+    ].map((q) => ask(q))
+  )) {
+    assert.equal(item.habits, undefined, item.text);
+  }
+});
+
+test("trailing years respect leap dates and ordinary investment style phrasing", async () => {
+  for (const [end, start] of [
+    ["2024-02-29", "2023-03-01"],
+    ["2025-02-28", "2024-02-29"],
+    ["2026-12-31", "2026-01-01"],
+  ] as const) {
+    const q = habitQuery("帮我分析下过去一年里的交易风格", recent, end);
+    assert.ok(q && typeof q !== "string", String(q));
+    assert.equal(q.period.start, start);
+    assert.equal(q.period.end, end);
+  }
+  const reports = await Promise.all(
+    [
+      "分析我的投资风格",
+      "复盘我的历史决策",
+      "分析最近两个月的交易行为和决策质量",
+      "全面分析一下我的投资风格",
+    ].map((q) => ask(q))
+  );
+  for (const r of reports) {
+    assert.equal(data(r).view, "style");
   }
 });

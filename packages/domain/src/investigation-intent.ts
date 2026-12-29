@@ -13,6 +13,7 @@ const why =
   /原因|为什么|怎么回事|主要问题|哪里出了问题|怎么会|怎么亏|怎么赚|为何|出在哪|是什么导致|哪些因素/u;
 const decision =
   /(?:决策|投资操作|操作|交易)(?:中|上|的|有|存在|出现|出了|犯了|到底|哪些|什么|哪里|是|不当|不对){0,8}(?:问题|失误|做错|错误|不对|不当)/u;
+const tradingStyle = /(?:操作|交易|投资|买卖)风格|历史决策|决策质量/u;
 const english =
   /\b(?:comprehensive|in.depth|diagnose|investigate|explain|why)\b.{0,50}\b(?:portfolio|trades?|investment[s]?|loss(?:es)?|lost|gains?|drawdown)\b/iu;
 export function isInvestigationRequest(text: string): boolean {
@@ -21,7 +22,7 @@ export function isInvestigationRequest(text: string): boolean {
   return (
     report.test(q) ||
     decision.test(q) ||
-    (analysis.test(q) && finances.test(q)) ||
+    (analysis.test(q) && finances.test(q) && !tradingStyle.test(q)) ||
     (result.test(q) && why.test(q) && !specific.test(q)) ||
     english.test(normalized)
   );

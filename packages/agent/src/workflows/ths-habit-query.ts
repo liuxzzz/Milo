@@ -3,7 +3,7 @@ import type {
   ReviewScope,
   StoredThsMonth,
 } from "@milo/contracts";
-import { isTradeHabitRequest } from "@milo/domain";
+import { isTradeHabitRequest, isTradeStyleRequest } from "@milo/domain";
 import type { Period } from "./review-period.js";
 import { nextPage, readAccount } from "./ths-review.js";
 import { previousPage } from "./ths-timeline.js";
@@ -30,6 +30,29 @@ const detail =
 const hasRef = /(?<!\w)[GE]\d/iu;
 const all = /全部账户|所有账户|全部账号|所有账号|各账户|每个账户|全账户/u;
 const questionDay = /哪一?[天日]/gu;
+const styleWords =
+  /根据|基于|使用|结合|拿出|实际|历史|过往|个人|风格|记录|流水|特征|特点|看出|判断|质量|决策|评价|评估|表现|到底是?|属于|哪种|是什么|梳理|帮忙|进行|真实|具体|全部|数据|行为|全面|详细|深入|深度|以来|里的?|拿|用|来|吧|一下|分析下/gu;
+const yearBack = /(?:过去|最近|近)(?:一|1)年/u;
+const englishStyle =
+  /^(?:please )?(?:(?:review|analy[sz]e|assess|summari[sz]e) )?(?:my )?(?:investment|trading|investing) style(?: (?:over |for |in )?(?:the )?(?<year>past year|last year|past 12 months|last 12 months))?[.?!]?$/iu;
+
+function rollingYear(text: string, today: string) {
+  if (!yearBack.test(text)) {
+    return text;
+  }
+  const end = new Date(today);
+  if (!Number.isFinite(end.getTime())) {
+    return text;
+  }
+  const prior = new Date(end);
+  prior.setUTCFullYear(end.getUTCFullYear() - 1);
+  if (prior.getUTCMonth() !== end.getUTCMonth()) {
+    prior.setUTCDate(0);
+  }
+  const days = (end.getTime() - prior.getTime()) / 86_400_000;
+  return text.replace(yearBack, `最近${days}天`);
+}
+
 const selected = /所选月份?|选中月份?|当月|该月|月报/u;
 const sameDay = /同日|当天|同一天|日内|当日|同一交易日|双向|又买又卖|既买又卖/u;
 const repeated = /反复|重复|来回|多次/u;
@@ -110,7 +133,12 @@ export function habitQuery(
   today: string,
   prior?: HabitScope
 ): HabitQuery | string | undefined {
-  const text = question
+  const translated = englishStyle.exec(question.trim());
+  let local = question;
+  if (translated && isTradeHabitRequest(question)) {
+    local = translated.groups?.year ? "过去一年交易风格" : "交易风格";
+  }
+  const text = local
     .normalize("NFKC")
     .trim()
     .replaceAll(/\s+/gu, " ")
@@ -147,12 +175,7 @@ function reportQuery(
   const { explicit, input } = account;
   const allAccounts = all.test(input);
   const thisMonth = selected.test(input);
-  const query = input
-    .replace(questionDay, "")
-    .replace(all, "")
-    .replace(selected, "")
-    .replaceAll(" ", "");
-  const period = continuousDates(query, today);
+  const { query, period, style } = parseRange(input, today, previous);
   if (typeof period === "string") {
     return topic ? period : undefined;
   }
@@ -166,7 +189,7 @@ function reportQuery(
     (explicit && allAccounts) ||
     (thisMonth && period) ||
     unsupported.test(rest) ||
-    rest.replace(allowed, "")
+    hasUnsupportedTerms(rest, style)
   ) {
     return hint;
   }
@@ -180,6 +203,7 @@ function reportQuery(
     data,
     previous,
     allAccounts ? undefined : (explicit ?? previous?.account),
+    style,
     rest,
     period,
     thisMonth
@@ -189,11 +213,12 @@ function reportScope(
   data: StoredThsMonth,
   previous: HabitScope | undefined,
   account: number | undefined,
+  style: boolean,
   rest: string,
   period: Period | undefined,
   thisMonth: boolean
 ): HabitQuery {
-  const view = pickView(rest, previous);
+  const view = style ? "style" : pickView(rest, previous);
   const original = { start: `${data.month}-01`, end: data.through };
   return {
     account,
@@ -202,4 +227,23 @@ function reportScope(
     period: period ?? (thisMonth ? original : (previous?.period ?? original)),
     prior: previous,
   };
+}
+
+function parseRange(input: string, today: string, previous?: HabitScope) {
+  const query = input
+    .replace(questionDay, "")
+    .replace(all, "")
+    .replace(selected, "")
+    .replaceAll(" ", "");
+  const style = isTradeStyleRequest(query);
+  const period = continuousDates(
+    style || previous?.view === "style" ? rollingYear(query, today) : query,
+    today
+  );
+  return { query, period, style };
+}
+
+function hasUnsupportedTerms(rest: string, style: boolean) {
+  const normalized = style ? rest.replace(styleWords, "") : rest;
+  return Boolean(normalized.replace(allowed, ""));
 }

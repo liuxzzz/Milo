@@ -879,3 +879,16 @@ test("diagnosis and its evidence do not enter holdings prompts", (t) =>
     ],
     "综合复盘"
   ));
+
+test("trade style and past decisions remain local across later successful holdings prompts", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "交易风格",
+      "根据我过去一年的交易，分析一下我的投资风格",
+      "回顾过去的投资决策",
+      "分析操作风格",
+      "Analyze my trading style over the past year",
+    ],
+    "已同步的月份"
+  ));

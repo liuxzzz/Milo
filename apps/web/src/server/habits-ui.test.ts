@@ -127,6 +127,7 @@ test("group shortcuts only submit visible groups, other views and available page
   for (const question of [
     "G1",
     "G6",
+    "交易风格",
     "反复交易",
     "同日双向",
     "原则偏差",

@@ -103,6 +103,8 @@ test("habit questions cannot trigger research, draft extraction or a tracking co
       "哪些操作偏离了我的投资原则",
       "我的操作符合投资原则吗",
       "记录英伟达的投资判断，结合我的操作习惯",
+      "分析我的投资风格",
+      "根据过去一年的交易记录分析投资风格",
       "每周跟踪英伟达的同日双向交易",
       "我最近是不是频繁交易",
       "G1",

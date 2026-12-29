@@ -449,3 +449,49 @@ test("titles, evidence and notes mask identifiers, account names and credentials
   assert.equal(report(item).card.evidence?.rows[0]?.sourceAccount, 2);
   assert.ok(item.text.includes("已隐藏"));
 });
+
+test("style pages retain their month numbers, mask source identities and reject changed reports", async () => {
+  const previous = Array.from({ length: 12 }, (_, i) => {
+    const last = new Date(Date.UTC(2026, i, 0)).toISOString().slice(0, 10);
+    const key = last.slice(0, 7);
+    return month(
+      last,
+      { ...other, transactions: [] },
+      book(false, [trade(last), trade(`${key}-01`)])
+    );
+  });
+  const months = [...previous, december];
+  const overview = await ask("分析一下我过去一年的交易风格", undefined, {
+    months,
+  });
+  assert.equal(overview.habits?.view, "style", overview.text);
+  assert.equal(overview.habits?.count, 13);
+  assert.equal(overview.habits.groups.at(0)?.title, "2026-12");
+  assert.equal(overview.habits.groups.at(-1)?.title, "2026-07");
+  const next = await ask("下一页", overview, { months });
+  const last = await ask("下一页", next, { months });
+  assert.equal(last.habits?.groups[0]?.number, 13);
+  assert.equal(last.habits.groups[0]?.title, "2025-12");
+  assert.equal(last.habits.groups[0]?.buys, 1);
+  noDetail(await ask("G1", last, { months }));
+  const entries = await ask("G13", last, { months });
+  assert.equal(entries.habits?.evidence?.rows[0]?.sourceAccount, 2);
+  assert.equal(entries.habits?.evidence?.rows[0]?.account, 1);
+  const note = await ask("E1的备注", entries, { months });
+  assert.doesNotMatch(JSON.stringify(note), leaked);
+  const back = await ask("返回操作习惯", note, { months });
+  assert.deepEqual(back.habits, last.habits);
+  const invalid = await ask("G13", last, {
+    months: months.map((m, i) =>
+      i === 4 ? { ...m, revision: randomUUID() } : m
+    ),
+  });
+  assert.ok(invalid.text.includes("已更新"));
+  assert.equal(invalid.habits, undefined);
+  const modified = await ask("上一页", last, {
+    months,
+    preferences: { ...profile, revision: randomUUID() },
+  });
+  assert.ok(modified.text.includes("更新"));
+  assert.equal(modified.habits, undefined);
+});

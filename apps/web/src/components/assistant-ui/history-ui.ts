@@ -131,7 +131,7 @@ export const monthlyReports = [
   },
   {
     label: "查看操作习惯",
-    detail: "交易频率与原则偏差",
+    detail: "交易风格、频率与原则偏差",
     question: "操作习惯",
   },
   {

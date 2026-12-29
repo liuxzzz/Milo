@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { StoredThsMonth, ThsHistoryAccount } from "@milo/contracts";
 import { analyzeThsHabits, habitRule } from "./ths-habits.js";
+import { describeTradingStyle } from "./ths-trading-style.js";
 
 type Row = ThsHistoryAccount["transactions"][number];
 const daily = "每日交易不超过2笔";
@@ -394,4 +395,69 @@ test("invalid monthly coverage, repeated months and out-of-period source dates c
     typeof analyzeThsHabits(last, [last], { ...range, start: "2026-02-30" }),
     "string"
   );
+});
+
+test("style counts direction changes across comparable dates, never stitches across a mixed date or includes fund confirmations", () => {
+  const trades = [
+    row("01-01"),
+    row("01-02"),
+    row("01-02"),
+    row("01-05", "卖出"),
+    row("01-07"),
+    row("01-08"),
+    row("01-08", "卖出"),
+    row("01-09", "卖出"),
+    row("01-10", "分红"),
+    { ...row("01-11", "买入", ""), note: "—" },
+  ];
+  const data = month(jan, stock("first", ...trades), {
+    ...stock("second", row("01-05", "申购"), row("01-06", "赎回")),
+    kind: "fund",
+  });
+  const a = read(data, [data], { ...range, end: jan });
+  const stats = describeTradingStyle(a);
+  assert.deepEqual(stats.switches, {
+    compared: 3,
+    changed: 2,
+    buysAfterSells: 1,
+    sellsAfterBuys: 1,
+    ambiguous: 2,
+    medianDays: 2.5,
+  });
+  assert.equal(stats.repeatedTrades, 10);
+  assert.equal(stats.unclassified, 1);
+  assert.equal(stats.bothDays, 1);
+  assert.equal(stats.activeMonths, 1);
+  assert.equal(stats.stocks, 9);
+  assert.equal(stats.funds, 2);
+  assert.equal(stats.affected, 11);
+  assert.equal(a.excluded, 1);
+  assert.equal(stats.notes, 10);
+  assert.equal(stats.medianDaily, 1);
+  const other = month(
+    jan,
+    stock("first", ...[...trades].reverse()),
+    data.accounts[1] ?? stock("other")
+  );
+  assert.deepEqual(
+    describeTradingStyle(read(other, [other], { ...range, end: jan })),
+    stats
+  );
+});
+test("a sparse record with a renamed symbol, no trades or a single month cannot supply cross-date direction", () => {
+  const a = month(
+    jan,
+    stock("main", row("01-02"), { ...row("01-03", "卖出"), name: "异名" })
+  );
+  const b = month(feb, stock("main"));
+  const result = describeTradingStyle(read(b, [a, b], range));
+  assert.equal(result.unclassified, 2);
+  assert.equal(result.repeatedTrades, 0);
+  assert.equal(result.switches.medianDays, null);
+  const empty = describeTradingStyle(
+    read(b, [b], { ...range, start: "2026-02-01" })
+  );
+  assert.equal(empty.repeatedActivity, null);
+  assert.equal(empty.medianDaily, null);
+  assert.equal(empty.activeMonths, 0);
 });

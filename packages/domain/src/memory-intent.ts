@@ -22,6 +22,21 @@ const englishMemory =
 const englishEdit =
   /(?<!\bi )\bremember\b|\b(?:forget|delete|clear|remove|correct|edit|update|change|reset|erase)\b.{0,32}\b(?:memor(?:y|ies)|preferences?|principles?|rules?|horizon|habits?)\b/iu;
 
+const style =
+  /(?:操作|交易|买卖)风格|(?:历史|过往|过去)(?:的)?(?:投资|交易|买卖)?决策|决策质量/u;
+const analysis =
+  /根据|基于|结合|判断|交易|操作|分析|复盘|总结|回顾|评价|算算|过去|去年|今年|上个?月|最近|\d+年|历史|记录|流水/u;
+const investing = /投资风格/u;
+const englishStyle =
+  /\b(?:trading style|(?:analy[sz]e|review|assess|summari[sz]e).{0,12}(?:investing|investment) style|past (?:trade|trading|investment) decisions)\b/iu;
+export function isTradeStyleRequest(text: string) {
+  const q = text.normalize("NFKC").replaceAll(/\s+/gu, "");
+  return (
+    style.test(q) ||
+    (investing.test(q) && analysis.test(q)) ||
+    englishStyle.test(text)
+  );
+}
 const habitReference = /(?<!\w)[GE]\s*\d+(?!\w)/iu;
 const frequency =
   /(?:操作|交易|买卖)(?:的)?(?:习惯|频率|频次|有多频繁|太多|过多|.{0,4}频繁)|(?:频繁|反复|重复|来回|过度)(?:地|的)?(?:交易|买卖|操作|买入|卖出|进出)|哪一?[天日](?:的)?(?:交易|买卖|操作)(?:笔数|次数)?最多/u;
@@ -46,7 +61,7 @@ const avoidRoundTrip =
 const checkLimit =
   /核对|复盘|检查|对照|遵守|符合|违[反背]|偏离|哪一?[天日月]|\?/u;
 const explicitEdit =
-  /(?:忘记|忘掉|清空|清除|删除|删掉?|移除|纠正|更正|修改|调整|更新|替换|撤销|保存|新增|添加|设为|改为|改成).{0,16}(?:记忆|原则|偏好|期限|规则|习惯|频率|投资目标|理财目标)|(?:记忆|原则|偏好|期限|规则|投资目标|理财目标).{0,8}(?:改为|改成|设为|替换为)|^(?:我的?)?(?:投资原则|原则|研究标准)[:是为]/u;
+  /(?:忘记|忘掉|清空|清除|删除|删掉?|移除|纠正|更正|修改|调整|更新|替换|撤销|保存|新增|添加|设为|改为|改成).{0,16}(?:记忆|原则|偏好|期限|规则|习惯|频率|投资目标|理财目标|风格)|(?:记忆|原则|偏好|期限|规则|投资目标|理财目标|风格).{0,8}(?:改为|改成|设为|替换为)|^(?:我的?)?(?:投资原则|原则|研究标准)[:是为]/u;
 
 function privateIntent(text: string) {
   const question = text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ");
@@ -66,6 +81,7 @@ function privateIntent(text: string) {
   if (
     limited ||
     habitReference.test(question) ||
+    isTradeStyleRequest(question) ||
     frequency.test(compact) ||
     roundTrip.test(compact) ||
     deviation.test(compact) ||

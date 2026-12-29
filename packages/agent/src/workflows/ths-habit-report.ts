@@ -14,6 +14,7 @@ import {
 } from "@milo/domain";
 import { rangeLabel } from "./ths-comparison-report.js";
 import type { HabitScope } from "./ths-habit-query.js";
+import { tradingStyleReport } from "./ths-style-report.js";
 import { textField } from "./ths-trade-detail.js";
 
 type Mask = (value: string | null) => string;
@@ -175,7 +176,9 @@ function describe(scope: HabitScope, a: HabitAnalysis, rules: string[]) {
   const range = rangeLabel(scope.period);
   return [
     `**${range} · ${label} · 共 ${a.trades.length} 笔**`,
-    summary(scope.view, a, rules),
+    scope.view === "style"
+      ? tradingStyleReport(a, scope.period)
+      : summary(scope.view, a, rules),
     a.warnings.join(""),
     "按同花顺月报的入账日或基金确认日统计，每条可识别的买卖或申赎流水计一笔。",
   ]

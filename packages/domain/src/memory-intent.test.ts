@@ -192,3 +192,27 @@ test("new personal preferences stay local without intercepting target allocation
     assert.equal(isPersonalMemoryRequest(query), false, query);
   }
 });
+
+test("inferred trading style uses transactions, explicit self-descriptions stay in the memory editor", () => {
+  for (const question of [
+    "我的投资风格",
+    "记住我的交易风格是长线",
+    "删除我的投资风格",
+    "我偏好投资风格稳健的基金",
+    "我的交易风格改为谨慎",
+  ]) {
+    assert.ok(isPersonalMemoryRequest(question), question);
+    assert.ok(!isTradeHabitRequest(question));
+  }
+  for (const question of [
+    "交易风格",
+    "根据我过去一年的交易，分析一下我的投资风格",
+    "分析我的投资风格",
+    "基于真实操作判断个人投资风格",
+    "复盘我的历史决策",
+    "Analyze my investment style over the past year",
+  ]) {
+    assert.ok(isTradeHabitRequest(question), question);
+    assert.ok(!isPersonalMemoryRequest(question));
+  }
+});

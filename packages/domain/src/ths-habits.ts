@@ -6,6 +6,7 @@ import { thsTradeSide } from "./ths-cycle.js";
 export interface HabitTrade {
   account: number;
   entry: number;
+  kind: ThsHistoryAccount["kind"];
   month: string;
   row: ThsHistoryAccount["transactions"][number];
   side: "buy" | "sell";
@@ -28,8 +29,10 @@ export interface HabitAnalysis {
   days: HabitGroup[];
   deviations: HabitGroup[];
   excluded: number;
+  identified: number;
   repeated: HabitGroup[];
   skipped: number[];
+  style: HabitGroup[];
   trades: HabitTrade[];
   warnings: string[];
 }
@@ -214,6 +217,7 @@ function collect(
       trades.push({
         account,
         sourceAccount,
+        kind: book.kind,
         month,
         entry: index + 1,
         row,
@@ -435,9 +439,10 @@ export function analyzeThsHabits(
   );
   const items = securities(rows.trades, books, options, warnings);
   const { repeated, both } = patterns(items);
+  const style = periods(rows.trades, "month");
   const comparison = compareRules(
     options,
-    { day: days, month: periods(rows.trades, "month"), both },
+    { day: days, month: style, both },
     items.length > 0,
     warnings
   );
@@ -446,6 +451,8 @@ export function analyzeThsHabits(
     days,
     repeated,
     both,
+    style,
+    identified: items.reduce((sum, item) => sum + item.trades.length, 0),
     ...comparison,
     warnings: [...warnings],
   };

@@ -6,7 +6,7 @@ export const habitPageSize = 6;
 const ordinal = z.int().positive();
 const count = z.int().nonnegative();
 const offset = count.multipleOf(habitPageSize);
-const view = z.enum(["days", "repeated", "both", "deviations"]);
+const view = z.enum(["days", "repeated", "both", "deviations", "style"]);
 const account = ordinal.optional();
 const page = { count, offset };
 const selection = { group: ordinal, selected: ordinal.optional() };
@@ -153,6 +153,7 @@ function validEvidence(r: ReviewHabits) {
     dates.size + e.count - e.rows.length >= parent.days &&
     e.rows.every(
       (row, i) =>
+        (r.view !== "style" || row.date.slice(0, 7) === parent.title) &&
         row.date >= r.start &&
         row.date <= r.end &&
         row.date <= (e.rows[i - 1]?.date ?? r.end) &&
@@ -162,9 +163,58 @@ function validEvidence(r: ReviewHabits) {
     )
   );
 }
-const kindFor = { days: "day", repeated: "repeat", both: "both" } as const;
+const kindFor = {
+  days: "day",
+  repeated: "repeat",
+  both: "both",
+  style: "month",
+} as const;
+
+function validMonths(r: ReviewHabits) {
+  if (r.view !== "style") {
+    return true;
+  }
+  const first = r.start.slice(0, 7);
+  const last = r.end.slice(0, 7);
+  if (
+    r.count >
+      Math.min(r.activeDays, monthIndex(last) - monthIndex(first) + 1) ||
+    (r.count === 0) !== (r.total === 0)
+  ) {
+    return false;
+  }
+  let before = "9999-13";
+  let buys = 0;
+  let sells = 0;
+  let days = 0;
+  for (const g of r.groups) {
+    if (
+      !thsMonthKey.safeParse(g.title).success ||
+      g.title < first ||
+      g.title > last ||
+      g.title >= before
+    ) {
+      return false;
+    }
+    before = g.title;
+    buys += g.buys;
+    sells += g.sells;
+    days += g.days;
+  }
+  const other = r.count - r.groups.length;
+  if (!other) {
+    return buys === r.buys && sells === r.sells && days === r.activeDays;
+  }
+  return (
+    buys <= r.buys &&
+    sells <= r.sells &&
+    days + other <= r.activeDays &&
+    r.total - buys - sells >= r.activeDays - days
+  );
+}
 export const reviewHabitsSchema = report.refine((r) => {
   const sizes = {
+    style: r.count,
     days: r.activeDays,
     repeated: r.repeatCount,
     both: r.bothCount,
@@ -183,6 +233,7 @@ export const reviewHabitsSchema = report.refine((r) => {
     r.deviationCount <= (r.account ? 0 : r.activeDays * 2) + r.bothCount &&
     r.groups.filter((g) => g.breaches.length).length <= r.deviationCount &&
     r.count === sizes[r.view] &&
+    validMonths(r) &&
     matchesPage(r.groups, r) &&
     r.groups.every(
       (g) =>

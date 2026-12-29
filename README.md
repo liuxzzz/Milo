@@ -68,6 +68,8 @@ In **本机复盘**, choose a synced month and select **查看操作习惯**. Mi
 
 Choose **查看资产变动** or ask **10月到11月净转入多少，实际赚了多少**. Milo separates the asset change, net deposits, investment profit or loss, and any unexplained difference for each account. Dividends appear separately. Follow up with **只看账户1**, **按月明细**, **收益归因**, or **交易时间线**. For a partial date range Milo uses only available asset and daily profit records. It cannot allocate monthly transfers to individual days.
 
+Ask **根据我过去一年的交易，分析一下我的投资风格** to review activity over the trailing year, which can span 13 monthly reports. For year-to-date activity ask **今年的交易风格**. In **交易风格**, open any active month to check its records. A change in trade direction across dates cannot establish a holding period or explain why you traded.
+
 Save trading rules separately in **个人记忆**. Examples include **每日交易不超过3笔** and **每月交易不超过10笔**. These caps apply across all accounts and are skipped when you filter to one account. **同一证券同日不双向交易** checks for buys and sells of the same security in one account on the same day. A report compares past trades with the rules saved when it was generated. A deviation does not establish which rules applied at the time of the trade.
 
 Open **定期复盘** from the bell on the home screen or under **本机复盘**. Daily, weekly, and monthly reviews are off by default. Confirm each plan separately. At 09:00 Beijing time, a daily review covers the previous calendar day, including weekends and holidays. Missing profit figures stay unknown. The weekly review runs on Monday for the previous week. The monthly review runs on the first day of the month for the previous calendar month.

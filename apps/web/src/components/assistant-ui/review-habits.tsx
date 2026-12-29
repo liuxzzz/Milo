@@ -38,7 +38,7 @@ function Heading({ report, run }: { report: ReviewHabits; run: Run }) {
         </span>
       </div>
       {run !== undefined && (
-        <div className="grid grid-cols-2 gap-1 @sm:grid-cols-4">
+        <div className="grid grid-cols-3 gap-1 @sm:grid-cols-5">
           {Object.values(habitViews).map((label) =>
             label === current ? (
               <span
@@ -62,6 +62,12 @@ function Heading({ report, run }: { report: ReviewHabits; run: Run }) {
             )
           )}
         </div>
+      )}
+      {view === "style" && !evidence && report.count > 0 && (
+        <p className="text-muted-foreground text-xs leading-5">
+          仅列有交易的月份，按时间倒序。深色表示买入或申购，浅色表示卖出或赎回。
+          {run ? "选一个月核对原始流水。" : ""}
+        </p>
       )}
       {view === "deviations" && (
         <p className="text-muted-foreground text-xs leading-5">
@@ -181,6 +187,17 @@ function Group({
   return (
     <>
       <bdi className="block font-medium">{title}</bdi>
+      {view === "style" && (
+        <span
+          aria-hidden
+          className="bg-primary/20 my-1 block h-1 w-full overflow-hidden rounded-full"
+        >
+          <span
+            className="bg-primary block h-full"
+            style={{ width: `${(buys / (buys + sells)) * 100}%` }}
+          />
+        </span>
+      )}
       <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
         {days > 1 && <span>{days} 个交易日</span>}
         <span>买 {buys} 笔</span>
