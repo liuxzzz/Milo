@@ -314,7 +314,7 @@ export function reviewInvestigation(
   turn: Turn,
   question: string,
   prior?: InvestigationScope
-) {
+): ChatResponse | Promise<ChatResponse> | undefined {
   const query = investigationQuery(question, turn.data, turn.today, prior);
   if (typeof query === "string") {
     return { text: query, review: prior };
