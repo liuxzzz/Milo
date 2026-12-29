@@ -9,8 +9,15 @@ export { investmentRules as memoryRules } from "@milo/contracts";
 
 type Profile = InvestmentPreferences | null;
 type Plan = { profile: Profile } | { error: string };
+export const preferenceLabels = {
+  goal: "投资目标",
+  horizon: "投资期限",
+  riskPreference: "风险偏好",
+} as const;
+export type PreferenceKey = keyof typeof preferenceLabels;
 export type MemoryEdit =
-  | { kind: "horizon"; value: string }
+  | { kind: PreferenceKey; value: string }
+  | { kind: "clear-preference"; field: Exclude<PreferenceKey, "horizon"> }
   | { kind: "add"; value: string }
   | { kind: "edit"; number: number; value: string }
   | { kind: "remove"; number: number }
@@ -19,7 +26,7 @@ export type MemoryEdit =
 
 const lineBreak = /[\r\n\v\f\u0085\u2028\u2029]/u;
 const spaces = /\s+/gu;
-const horizonLimit = 240;
+const preferenceLimit = 240;
 const criteriaLimit = 2000;
 
 // Fold cosmetic differences for comparison only. Never renumber a legacy list
@@ -28,31 +35,63 @@ function comparable(value: string) {
   return value.normalize("NFKC").trim().replace(spaces, " ");
 }
 
-function finish(horizon: string, criteria: string): Plan {
-  if (!(horizon || criteria)) {
+export function preferenceKey(edit: MemoryEdit): PreferenceKey | undefined {
+  if (edit.kind === "clear-horizon") {
+    return "horizon";
+  }
+  if (edit.kind === "clear-preference") {
+    return edit.field;
+  }
+  if (
+    edit.kind === "horizon" ||
+    edit.kind === "goal" ||
+    edit.kind === "riskPreference"
+  ) {
+    return edit.kind;
+  }
+}
+
+export function removePreference(key: PreferenceKey): MemoryEdit {
+  return key === "horizon"
+    ? { kind: "clear-horizon" }
+    : { kind: "clear-preference", field: key };
+}
+
+function finish({
+  horizon,
+  criteria,
+  goal,
+  riskPreference,
+}: InvestmentPreferences): Plan {
+  if (!(horizon || criteria || goal || riskPreference)) {
     return { profile: null };
   }
   if (criteria.length > criteriaLimit) {
     return { error: "投资原则合计最多 2000 字，含换行。" };
   }
-  const parsed = investmentPreferencesSchema.safeParse({ horizon, criteria });
+  const parsed = investmentPreferencesSchema.safeParse({
+    horizon,
+    criteria,
+    ...(goal && { goal }),
+    ...(riskPreference && { riskPreference }),
+  });
   return parsed.success
     ? { profile: parsed.data }
-    : { error: "请检查投资期限和原则的内容。" };
+    : { error: "请检查个人记忆的内容。" };
 }
 
-function validateValue(value: string, horizon: boolean) {
+function validateValue(value: string, key: PreferenceKey | undefined) {
   if (lineBreak.test(value)) {
     return "请一次填写一项，内容不能包含换行。";
   }
   const text = value.trim();
   if (!text || text.includes("\u0000")) {
-    return horizon ? "请填写有效的投资期限。" : "请填写有效的投资原则。";
+    return `请填写有效的${key ? preferenceLabels[key] : "投资原则"}。`;
   }
-  if (horizon && text.length > horizonLimit) {
-    return "投资期限最多 240 字。";
+  if (key && text.length > preferenceLimit) {
+    return `${preferenceLabels[key]}最多 240 字。`;
   }
-  if (!horizon && text.length > criteriaLimit) {
+  if (!key && text.length > criteriaLimit) {
     return "投资原则合计最多 2000 字，含换行。";
   }
   return null;
@@ -82,32 +121,33 @@ function changeRule(
     }
     rules[index] = edit.value.trim();
   }
-  return finish(profile?.horizon ?? "", rules.join("\n"));
+  return finish({ horizon: "", ...profile, criteria: rules.join("\n") });
 }
 
 export function planMemoryEdit(profile: Profile, edit: MemoryEdit): Plan {
   if (edit.kind === "clear") {
     return profile ? { profile: null } : { error: "个人记忆已为空。" };
   }
+  const key = preferenceKey(edit);
   if ("value" in edit) {
-    const error = validateValue(edit.value, edit.kind === "horizon");
+    const error = validateValue(edit.value, key);
     if (error) {
       return { error };
     }
   }
-  const horizon = profile?.horizon ?? "";
-  if (edit.kind === "clear-horizon") {
-    return horizon
-      ? finish("", profile?.criteria ?? "")
-      : { error: "还没有设置投资期限。" };
+  if (edit.kind === "remove" || edit.kind === "add" || edit.kind === "edit") {
+    return changeRule(profile, edit);
   }
-  if (edit.kind === "horizon") {
-    if (comparable(horizon) === comparable(edit.value)) {
-      return { error: "投资期限没有变化。" };
-    }
-    return finish(edit.value.trim(), profile?.criteria ?? "");
+  if (!key) {
+    return { error: "请选择要修改的记忆。" };
   }
-  return changeRule(profile, edit);
+  const current = profile?.[key] ?? "";
+  const value = "value" in edit ? edit.value.trim() : "";
+  if (comparable(current) === comparable(value)) {
+    const label = preferenceLabels[key];
+    return { error: value ? `${label}没有变化。` : `还没有设置${label}。` };
+  }
+  return finish({ horizon: "", criteria: "", ...profile, [key]: value });
 }
 
 const polite = /^(?:请(?:你)?(?:帮我)?|帮我|麻烦(?:你)?(?:帮我)?)\s*/u;
@@ -117,21 +157,28 @@ const question =
 const uncertain =
   /如果|假如|假设|假定|要是|万一|或许|也许|可能|比如|例如|先别|暂时|不用记|别记|不要记|不想记|不需要记|不是要|要不|或者|假使/u;
 const clear = /^(?:清空|清除|删除)(?:我的?)?(?:全部|所有)?个人记忆$/u;
-const clearHorizon = /^(?:清空|清除|删除|忘记)(?:我的?)?投资期限$/u;
+const clearPreference =
+  /^(?:清空|清除|删除|忘记|删掉)(?:我的?)?(?<field>投资期限|投资目标|理财目标|风险偏好)$/u;
 const numbered =
   /^(?:(?<remove>忘记|删除|移除|删掉|清空)|把|将)?\s*(?:[mMｍＭ]\s*(?<id>[1-9１-９][\d０-９]*)|第\s*(?<ordinal>[1-9１-９][\d０-９]*|[一二三四五六七八九十])\s*条(?:投资)?原则)\s*(?<rest>.*)$/u;
 const replace = /^(?:修改|改|调整)(?:为|成)\s*[:：]?\s*(?<value>.+)$/u;
-const setHorizon =
-  /^(?:把|将)?(?:我的?)?投资期限\s*(?:改为|改成|设为|设置为|调整为|修改为)\s*(?<value>.+)$/u;
-const explicitHorizon =
-  /^(?:我的?)?投资期限\s*(?:是|为|[:：])\s*(?<value>.+)$/u;
+const setPreference =
+  /^(?:把|将)?(?:我的?)?(?<field>投资期限|投资目标|理财目标|风险偏好)\s*(?:改为|改成|设为|设置为|调整为|修改为)\s*[:：]?\s*(?<value>.+)$/u;
+const explicitPreference =
+  /^(?:我的?)?(?<field>投资期限|投资目标|理财目标|风险偏好)\s*(?:是|为|[:：，,])\s*(?<value>.+)$/u;
+function fieldFromLabel(label: string): PreferenceKey {
+  if (label === "投资期限") {
+    return "horizon";
+  }
+  return label === "风险偏好" ? "riskPreference" : "goal";
+}
 const remember = /^(?:记住|记下)\s*[:：，,]?\s*(?<value>.+)$/u;
 const explicitRule =
   /^(?:我的?)?(?:投资原则|研究标准|原则)\s*(?:是|为|[:：，,])\s*(?<value>.+)$/u;
 const addRule =
   /^(?:添加|新增)(?:一条)?(?:投资原则|研究标准|原则)\s*[:：]?\s*(?<value>.+)$/u;
 const actionWords =
-  /[;；。！!]|记住|记下|清空|清除|忘记|忘掉|删除|删掉|移除|新增|添加|修改|改成|改为|设为|设置为|调整为|撤销|取消|查询|查看|列出|投资期限|投资原则|个人记忆|第\s*\d+\s*条|然后|另外|顺便|再把|并(?:且)?(?:帮|查|买|卖|把|将)|[，,]\s*(?:再|并|还|期限|原则)/u;
+  /[;；。！!]|记住|记下|清空|清除|忘记|忘掉|删除|删掉|移除|新增|添加|修改|改成|改为|设为|设置为|调整为|撤销|取消|查询|查看|列出|投资期限|理财目标|投资目标|风险偏好|投资原则|个人记忆|第\s*\d+\s*条|然后|另外|顺便|再把|并(?:且)?(?:帮|查|买|卖|把|将)|[，,]\s*(?:再|并|还|期限|原则)/u;
 const containsText = /[\p{L}\p{N}]/u;
 const anotherReference = /(?<!\w)m\s*\d+(?!\w)/iu;
 const vague =
@@ -145,13 +192,13 @@ const duration =
 const digits = "一二三四五六七八九十";
 
 function prefill(
-  kind: "horizon" | "edit" | "add",
+  kind: PreferenceKey | "edit" | "add",
   raw: string,
   number?: number
 ): MemoryEdit | null {
   const value = raw.trim();
   if (
-    validateValue(raw, kind === "horizon") ||
+    validateValue(raw, kind === "edit" || kind === "add" ? undefined : kind) ||
     !containsText.test(value) ||
     anotherReference.test(value.normalize("NFKC")) ||
     actionWords.test(value) ||
@@ -197,19 +244,20 @@ export function parseMemoryEdit(text: string): MemoryEdit | null {
   if (clear.test(command)) {
     return { kind: "clear" };
   }
-  if (clearHorizon.test(command)) {
-    return { kind: "clear-horizon" };
+  const remove = clearPreference.exec(command)?.groups?.field;
+  if (remove) {
+    return removePreference(fieldFromLabel(remove));
   }
   const numberedMatch = numbered.exec(command)?.groups;
   if (numberedMatch) {
     return numberedEdit(numberedMatch);
   }
   const bare = remember.exec(command)?.groups?.value ?? "";
-  const horizon =
-    explicitHorizon.exec(bare)?.groups?.value ??
-    setHorizon.exec(command)?.groups?.value;
-  if (horizon) {
-    return prefill("horizon", horizon);
+  const preference =
+    explicitPreference.exec(bare)?.groups ??
+    setPreference.exec(command)?.groups;
+  if (preference?.field && preference.value) {
+    return prefill(fieldFromLabel(preference.field), preference.value);
   }
   const rule =
     explicitRule.exec(bare)?.groups?.value ??

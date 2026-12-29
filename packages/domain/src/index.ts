@@ -90,7 +90,7 @@ export { analyzeThsCash } from "./ths-cash.js";
 export { compareThsClosures } from "./ths-closure-stats.js";
 export { compareThsPeriods } from "./ths-comparison.js";
 export { thsReportCurrencyIssue } from "./ths-currency.js";
-export { buildThsCurve } from "./ths-curve.js";
+export { accountDrawdownLimit, buildThsCurve } from "./ths-curve.js";
 export {
   replayThsCycle,
   thsCurrencyCode,

@@ -26,7 +26,7 @@ export async function updateProfile(request: Request) {
     throw new LedgerHttpError(
       400,
       "invalid_profile",
-      "投资期限最多 240 字，研究标准最多 2000 字。"
+      "投资目标、期限和风险偏好各限一项，每项最多 240 字。投资原则合计最多 2000 字。"
     );
   }
   const saved = await saveInvestmentProfile(businessDatabase(), input.data);

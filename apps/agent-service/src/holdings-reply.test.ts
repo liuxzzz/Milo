@@ -546,6 +546,21 @@ test("personal memory stays local even when a request mentions trading or filing
     "个人记忆"
   ));
 
+test("goals and per-account risk edits stay private across ordinary holdings turns", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "把风险偏好改成每个账户最大回撤不超过15%",
+      "我的投资目标是十年后退休",
+      "单账户最大回撤不超过 7.5%",
+      "what are my financial goals?",
+      "my risk tolerance is low",
+      "将我的理财目标改为长期年化5%",
+      "我能承受的最大回撤是多少",
+    ],
+    "个人记忆"
+  ));
+
 test("personal trade limits stay in memory management across holdings turns", (t) =>
   verifyProviderIsolation(
     t,

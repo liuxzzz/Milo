@@ -108,6 +108,7 @@ export {
   holdingFilingsSchema,
 } from "./holding-filings.js";
 export {
+  filingPreferences,
   type InvestmentPreferences,
   type InvestmentProfileSnapshot,
   investmentPreferencesSchema,
@@ -116,6 +117,7 @@ export {
   type ProfileCheck,
   profileCheckRequestSchema,
   profileCheckSchema,
+  replaceFilingPreferences,
   type SaveInvestmentProfile,
   saveInvestmentProfileSchema,
 } from "./investment-profile.js";

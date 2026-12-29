@@ -10,6 +10,7 @@ interface Point {
   returnPct: string;
 }
 interface Curve {
+  abovePersonalLimit?: boolean;
   drawdown: { peak: string; recovery: string | null; trough: string } | null;
   maxDrawdownPct: string | null;
   note: string;
@@ -112,7 +113,22 @@ function percent({ numerator, denominator }: Ratio) {
   return value.toString();
 }
 
-function measure(quotes: Quote[], note: string): Curve {
+// A portfolio-wide limit cannot be applied to individual accounts. Only
+// the explicit per-account form enters arithmetic. Preserve other prose.
+const fullWidth = /[０-９％．　]/gu;
+const riskPattern =
+  /^(?:单个?|每个|各)账户(?:的)?最大回撤 *(?:不超过|不得超过|最多|不高于|上限为?) *(?<pct>(?:100|0|[1-9]\d?)(?:\.\d{1,2})?) *%。?$/u;
+export function accountDrawdownLimit(input?: string): string | null {
+  const digits = riskPattern.exec(
+    (input ?? "").trim().replaceAll(fullWidth, (c) => c.normalize("NFKC"))
+  )?.groups?.pct;
+  if (!digits || new Money(digits).gt(100)) {
+    return null;
+  }
+  return new Money(digits).toString();
+}
+
+function measure(quotes: Quote[], note: string, preference?: string): Curve {
   const [start] = quotes;
   if (!start || quotes.length < 2) {
     return empty("至少需要两个有效的净值记录才能计算收益和回撤。");
@@ -152,9 +168,18 @@ function measure(quotes: Quote[], note: string): Curve {
     points.push({ date: day, netValue, returnPct, drawdownPct });
   }
   const maxDrawdownPct = percent(max);
-  return maxDrawdownPct
-    ? { points, maxDrawdownPct, drawdown, note }
-    : empty(extreme);
+  if (!maxDrawdownPct) {
+    return empty(extreme);
+  }
+  const result: Curve = { points, maxDrawdownPct, drawdown, note };
+  const limit = accountDrawdownLimit(preference);
+  if (limit !== null) {
+    // Compare integer ratios before rounding the displayed percentage.
+    const basisPoints = BigInt(new Money(limit).times(100).toFixed(0));
+    result.abovePersonalLimit =
+      max.numerator * 10_000n > max.denominator * basisPoints;
+  }
+  return result;
 }
 
 function orderBooks(books: ThsHistoryAccount[], start: string, end: string) {
@@ -245,7 +270,8 @@ function collect(windows: Window[], start: string, end: string) {
 export function buildThsCurve(
   books: ThsHistoryAccount[],
   start: string,
-  end: string
+  end: string,
+  preference?: string
 ): Curve {
   if (
     !(date.safeParse(start).success && date.safeParse(end).success) ||
@@ -281,5 +307,5 @@ export function buildThsCurve(
   if (!identity.currency) {
     notes.push("币种未知，仅按同一账户的净值指数计算。");
   }
-  return measure(quotes, notes.join(""));
+  return measure(quotes, notes.join(""), preference);
 }

@@ -171,3 +171,24 @@ test("ordinary holdings, filings and transaction questions retain their own rout
     assert.equal(isPersonalMemoryRequest(question), false, question);
   }
 });
+
+test("new personal preferences stay local without intercepting target allocations", () => {
+  for (const command of [
+    "我的风险偏好",
+    "我的投资目标",
+    "单个账户的最大回撤不高于8%",
+    "每个账户最大回撤不得超过10%",
+    "我的长期目标",
+    "my risk tolerance",
+    "investment goals",
+  ]) {
+    assert.equal(isPersonalMemoryRequest(command), true, command);
+  }
+  for (const query of [
+    "试算我的目标仓位10%",
+    "我的目标持仓占比",
+    "按我的目标权重调仓",
+  ]) {
+    assert.equal(isPersonalMemoryRequest(query), false, query);
+  }
+});

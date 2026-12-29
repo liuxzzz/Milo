@@ -1,13 +1,19 @@
 "use client";
 
 import type { InvestmentPreferences, ProfileCheck } from "@milo/contracts";
-import { holdingLimitPercent } from "@milo/domain";
+import { accountDrawdownLimit, holdingLimitPercent } from "@milo/domain";
 import { Pencil, Trash2 } from "lucide-react";
 import { useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { habitRuleHint } from "./habits-ui";
-import { type MemoryEdit, memoryRules } from "./personal-memory";
+import {
+  type MemoryEdit,
+  memoryRules,
+  type PreferenceKey,
+  preferenceLabels,
+  removePreference,
+} from "./personal-memory";
 
 const time = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -72,27 +78,26 @@ function LimitReport({ result }: { result: ProfileCheck }) {
 type Start = (edit: MemoryEdit) => void;
 
 function RowActions({
+  field = "horizon",
   number,
   value,
   start,
 }: {
+  field?: PreferenceKey;
   number?: number;
   value: string;
   start: Start;
 }) {
   const edit = useCallback(
     () =>
-      start(
-        number ? { kind: "edit", number, value } : { kind: "horizon", value }
-      ),
-    [number, value, start]
+      start(number ? { kind: "edit", number, value } : { kind: field, value }),
+    [field, number, value, start]
   );
   const remove = useCallback(
-    () =>
-      start(number ? { kind: "remove", number } : { kind: "clear-horizon" }),
-    [number, start]
+    () => start(number ? { kind: "remove", number } : removePreference(field)),
+    [field, number, start]
   );
-  const label = number ? `原则 M${number}` : "投资期限";
+  const label = number ? `原则 M${number}` : preferenceLabels[field];
   return (
     <div className="flex shrink-0">
       <Button
@@ -172,6 +177,56 @@ function Rule({
   );
 }
 
+function PreferenceRow({
+  field,
+  value,
+  start,
+}: {
+  field: PreferenceKey;
+  value: string | undefined;
+  start: Start;
+}) {
+  const label = preferenceLabels[field];
+  const action = field === "horizon" ? "设置期限" : `设置${label}`;
+  const set = useCallback(
+    () => start({ kind: field, value: "" }),
+    [field, start]
+  );
+  const limit = field === "riskPreference" ? accountDrawdownLimit(value) : null;
+  return (
+    <section aria-label={label} className="border-b pb-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-medium">{label}</h3>
+        {value ? (
+          <RowActions field={field} start={start} value={value} />
+        ) : (
+          <Button
+            className="min-h-11 px-2"
+            onClick={set}
+            type="button"
+            variant="ghost"
+          >
+            {action}
+          </Button>
+        )}
+      </div>
+      <p
+        className={cn(
+          "min-w-0 text-[15px] leading-6 wrap-anywhere whitespace-pre-wrap",
+          !value && "text-muted-foreground text-sm"
+        )}
+      >
+        {value || "尚未设置"}
+      </p>
+      {limit !== null && (
+        <p className="text-muted-foreground text-[13px] leading-5">
+          可在「综合复盘」核对各账户的最大回撤。
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function MemoryList({
   profile,
   start,
@@ -187,40 +242,17 @@ export function MemoryList({
     value,
     number: index + 1,
   }));
-  const horizon = profile?.horizon;
   const add = useCallback(() => start({ kind: "add", value: "" }), [start]);
-  const setHorizon = useCallback(
-    () => start({ kind: "horizon", value: "" }),
-    [start]
-  );
   const clear = useCallback(() => start({ kind: "clear" }), [start]);
   return (
     <div className="min-w-0 space-y-4">
-      <section aria-label="投资期限" className="border-b pb-3">
-        <h3 className="font-medium">投资期限</h3>
-        <div className="flex items-start justify-between">
-          <p
-            className={cn(
-              "min-w-0 py-2.5 text-[15px] leading-6 wrap-anywhere whitespace-pre-wrap",
-              !horizon && "text-muted-foreground"
-            )}
-          >
-            {horizon || "尚未设置"}
-          </p>
-          {horizon ? (
-            <RowActions start={start} value={horizon} />
-          ) : (
-            <Button
-              className="min-h-11 px-2"
-              onClick={setHorizon}
-              type="button"
-              variant="ghost"
-            >
-              设置期限
-            </Button>
-          )}
-        </div>
-      </section>
+      <PreferenceRow field="goal" start={start} value={profile?.goal} />
+      <PreferenceRow field="horizon" start={start} value={profile?.horizon} />
+      <PreferenceRow
+        field="riskPreference"
+        start={start}
+        value={profile?.riskPreference}
+      />
       <section aria-label="投资原则">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-medium">

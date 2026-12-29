@@ -10,6 +10,7 @@ import {
   type ChatFiling,
   filingCitations,
   filingInboxCursorSchema,
+  filingPreferences,
   type Mandate,
   type StoredFilingEvidence,
   watchLabels,
@@ -331,7 +332,9 @@ export function createChatTools(
       inputSchema: emptyInput,
       execute: () =>
         perform(async () => ({
-          profile: (await readInvestmentProfile(database)).profile,
+          profile: filingPreferences(
+            (await readInvestmentProfile(database)).profile
+          ),
         })),
     }),
     save_preference: createTool({

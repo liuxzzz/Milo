@@ -256,6 +256,7 @@ async function run(
     period,
     objective,
     directory: periodDirectory(data, months, period),
+    riskPreference: profile?.profile?.riskPreference,
     windows: [{ start, end, months, side: "period" }],
     activity: analyzeThsHabits(data, months, { account, start, end, rules }),
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reviewCurvesSchema, type ThsHistoryAccount } from "@milo/contracts";
-import { buildThsCurve } from "./ths-curve.js";
+import { accountDrawdownLimit, buildThsCurve } from "./ths-curve.js";
 
 const privateFields = /private-|777777|888888|999999/u;
 const nov = "2026-11-30";
@@ -312,4 +312,45 @@ test("a shared NAV reference cannot bridge different statement currencies", () =
   const same = curve([a, { ...b, statementCurrency: "usd" }], nov, dec);
   assert.equal(same.maxDrawdownPct, "15");
   assert.ok(same.note.includes("币种未知"));
+});
+
+test("only explicit per-account drawdown caps can be applied to an account curve", () => {
+  for (const [text, exact] of [
+    ["单账户最大回撤不超过 ０．０１％", "0.01"],
+    ["每个账户的最大回撤最多100.00%", "100"],
+    ["各账户最大回撤上限为0%。", "0"],
+    ["单个账户最大回撤不高于15.20%", "15.2"],
+  ] as const) {
+    assert.equal(accountDrawdownLimit(text), exact);
+  }
+  for (const value of [
+    undefined,
+    "稳健",
+    "全组合最大回撤不超过8%",
+    "最大回撤不超过8%",
+    "单账户最大回撤不超过100.1%",
+    "单账户最大回撤不超过0.001%",
+    "单账户最大回撤不超过8",
+    "单账户最大回撤不超过8%，基金除外",
+    "单账户最大回撤不超过-1%",
+  ]) {
+    assert.equal(accountDrawdownLimit(value), null);
+  }
+});
+
+test("compare before rounding and withhold risk checks on missing NAV data", () => {
+  const start = "2026-12-01";
+  const review = (nav: string | null, limit = "8") =>
+    buildThsCurve(
+      [linked(nov, "100", [start, nav])],
+      start,
+      dec,
+      `单账户最大回撤不超过${limit}%`
+    ).abovePersonalLimit;
+  assert.equal(review("92"), false);
+  assert.equal(review("91.999999999999999999999999"), true);
+  assert.equal(review("92.000000000000000001"), false);
+  assert.equal(review("101", "0"), false);
+  assert.equal(review("99.999999", "0"), true);
+  assert.equal(review(null), undefined);
 });

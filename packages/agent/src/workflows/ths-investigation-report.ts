@@ -1,5 +1,9 @@
 import type { InvestigationScope } from "@milo/contracts";
-import { Decimal, type HabitAnalysis } from "@milo/domain";
+import {
+  accountDrawdownLimit,
+  Decimal,
+  type HabitAnalysis,
+} from "@milo/domain";
 import { curvePercentage } from "./ths-curve-review.js";
 import type {
   AccountFindings,
@@ -113,12 +117,24 @@ function drawdown({ curve, stress }: AccountFindings) {
   return `${head}已知日盈亏中，${worst.date}${ties}亏损最多（${amount(new Decimal(worst.profit))}）。`;
 }
 
+function riskCheck(ctx: InvestigationContext, item: AccountFindings) {
+  if (accountDrawdownLimit(ctx.riskPreference) === null) {
+    return;
+  }
+  const above = item.curve?.abovePersonalLimit;
+  if (above === undefined) {
+    return "现有资料不足以核对个人记忆中的单账户回撤上限。";
+  }
+  return above
+    ? "按当前风险偏好，记录内最大回撤超过了单账户上限。"
+    : "按当前风险偏好，已记录的净值点未显示单账户回撤超限。";
+}
 function accountSummary(ctx: InvestigationContext, item: AccountFindings) {
   const header = `**账户 ${item.page.account} · ${item.kind === "stock" ? "股票" : "基金"} · ${item.gap ? "分月核对" : (item.currency ?? "币种未知，仅列原值")}**`;
   const earnings = profit(ctx, item);
   const assets = cash(item);
   const results = [earnings, assets, transactions(item)];
-  const risk = drawdown(item);
+  const risk = [drawdown(item), riskCheck(ctx, item)].filter(Boolean).join("");
   const [, priority] = item.page.steps;
   if (priority === "cash" && ctx.objective === "overview") {
     results.splice(0, 2, assets, earnings);

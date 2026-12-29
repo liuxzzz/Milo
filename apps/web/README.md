@@ -20,9 +20,11 @@
 
 点「新建委托」会打开[委托表单](src/components/assistant-ui/holding-mandate-dialog.tsx)，确认公司、问题和频率后点「保存委托」才会提交到 `POST /api/mandates`。
 
-[个人记忆](src/components/assistant-ui/memory-dialog.tsx)可从首次设置页或「本机复盘」打开。聊天里可逐次输入「记住我的投资期限是5年」「M1 改成关注毛利率」「忘记第1条原则」或「清空个人记忆」。命中本机规则时只打开弹窗，明确的单项操作会预填，点「确认保存」或「确认删除」才写入。识别到的指令不写入对话或发给 DeepSeek。规则无法覆盖所有输入，持仓问答中未识别的内容可能发给 DeepSeek，敏感内容请直接用弹窗填写。
+[个人记忆](src/components/assistant-ui/memory-dialog.tsx)可从首次设置页或「本机复盘」打开。聊天里可逐次输入「记住我的投资目标是十年后退休」「把风险偏好改成单账户最大回撤不超过 15%」「记住我的投资期限是5年」「M1 改成关注毛利率」「忘记第1条原则」或「清空个人记忆」。命中本机规则时只打开弹窗，明确的单项操作会预填，点「确认保存」或「确认删除」才写入。识别到的指令不写入对话或发给 DeepSeek。规则无法覆盖所有输入，持仓问答中未识别的内容可能发给 DeepSeek，敏感内容请直接用弹窗填写。
 
-[个人记忆请求](src/components/assistant-ui/personal-memory-api.ts)通过 `GET` 和 `PUT /api/investment-profile` 读写本机投资期限和原则，原则按非空行从 `M1` 编号。写入携带 `expectedRevision`，冲突后「载入最新版」会替换草稿。清空时提交 `profile: null`，仍返回新版本，已有委托、持有理由、判断、对话和备份保留。
+[个人记忆请求](src/components/assistant-ui/personal-memory-api.ts)通过 `GET` 和 `PUT /api/investment-profile` 读写本机投资目标、期限、风险偏好和原则，原则按非空行从 `M1` 编号。写入携带 `expectedRevision`，冲突后「载入最新版」会替换草稿。清空时提交 `profile: null`，仍返回新版本，已有委托、持有理由、判断、对话和备份保留。
+
+目标和风险偏好各限单行 240 字。旧委托编辑器只修改期限和原则，保留其他字段。只有明确的单账户回撤上限会用于「综合复盘」，原文不写入回答。详见[个人记忆](../../docs/DEVELOPMENT.zh-CN.md#个人记忆)。
 
 单独保存「单只持仓占比不超过 20%」后可点「核对持仓」。`POST /api/investment-profile/check` 只提交 `expectedRevision` 和从 1 开始的 `number`。主机重读原则和最近同步的同花顺持仓，按全部账户同币种股票和基金总市值计算，不含现金。严格超过才算超限，数据不足时显示「无法核对」。
 

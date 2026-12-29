@@ -131,12 +131,19 @@ function Profile({
   snapshot: InvestmentProfileSnapshot;
   onSave: (profile: InvestmentProfileSnapshot) => void;
 }) {
+  const [goal, setGoal] = useState(snapshot.profile?.goal ?? "");
+  const [riskPreference, setRiskPreference] = useState(
+    snapshot.profile?.riskPreference ?? ""
+  );
   const [horizon, setHorizon] = useState(snapshot.profile?.horizon ?? "");
   const [criteria, setCriteria] = useState(snapshot.profile?.criteria ?? "");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(!snapshot.profile);
   const [error, setError] = useState("");
 
+  const filled = Boolean(
+    goal.trim() || horizon.trim() || riskPreference.trim() || criteria.trim()
+  );
   async function save() {
     if (busy) {
       return;
@@ -144,10 +151,15 @@ function Profile({
     setBusy(true);
     setError("");
     try {
-      const values = { horizon: horizon.trim(), criteria: criteria.trim() };
+      const values = {
+        horizon: horizon.trim(),
+        criteria: criteria.trim(),
+        ...(goal.trim() && { goal: goal.trim() }),
+        ...(riskPreference.trim() && { riskPreference: riskPreference.trim() }),
+      };
       const updated = await api.saveProfile({
         expectedRevision: snapshot.revision,
-        profile: values.horizon || values.criteria ? values : null,
+        profile: filled ? values : null,
       });
       setEditing(false);
       onSave(updated);
@@ -164,6 +176,18 @@ function Profile({
       {editing ? (
         <>
           <View className="field">
+            <Text>投资目标</Text>
+            <Input
+              aria-label="投资目标"
+              className="input"
+              disabled={busy}
+              maxlength={240}
+              onInput={(event) => setGoal(event.detail.value)}
+              placeholder="例如，为退休生活积累资金"
+              value={goal}
+            />
+          </View>
+          <View className="field">
             <Text>投资期限</Text>
             <Input
               aria-label="投资期限"
@@ -173,6 +197,18 @@ function Profile({
               onInput={(event) => setHorizon(event.detail.value)}
               placeholder="例如：以三到五年为周期"
               value={horizon}
+            />
+          </View>
+          <View className="field">
+            <Text>风险偏好</Text>
+            <Input
+              aria-label="风险偏好"
+              className="input"
+              disabled={busy}
+              maxlength={240}
+              onInput={(event) => setRiskPreference(event.detail.value)}
+              placeholder="例如，单账户最大回撤不超过 15%"
+              value={riskPreference}
             />
           </View>
           <View className="field">
@@ -190,9 +226,7 @@ function Profile({
           {error && <Failure message={error} />}
           <View className="actions">
             <Action
-              disabled={
-                busy || !(horizon.trim() || criteria.trim() || snapshot.profile)
-              }
+              disabled={busy || !(filled || snapshot.profile)}
               onClick={save}
               primary
             >
@@ -202,6 +236,14 @@ function Profile({
         </>
       ) : (
         <>
+          {snapshot.profile?.goal && (
+            <Text className="body">投资目标：{snapshot.profile.goal}</Text>
+          )}
+          {snapshot.profile?.riskPreference && (
+            <Text className="body">
+              风险偏好：{snapshot.profile.riskPreference}
+            </Text>
+          )}
           {snapshot.profile?.horizon && (
             <Text className="body">投资期限：{snapshot.profile.horizon}</Text>
           )}

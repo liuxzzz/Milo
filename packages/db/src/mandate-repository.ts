@@ -5,6 +5,7 @@ import {
   type FilingFollowUp,
   type FilingSource,
   filingFollowUpSchema,
+  filingPreferences,
   type Mandate,
   type MandateAction,
   type ReviewContext,
@@ -458,7 +459,7 @@ export function createMandateRepository(database: Database) {
           ),
           cik: claim.source === "sec" ? claim.issuerId : null,
           lease,
-          investmentProfile,
+          investmentProfile: filingPreferences(investmentProfile),
         };
       });
     },

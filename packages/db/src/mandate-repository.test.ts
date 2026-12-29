@@ -276,6 +276,8 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   const profile = {
     horizon: "Five years",
     criteria: "Use operating cash flow",
+    goal: "Personal retirement goal",
+    riskPreference: "Personal risk preference",
   };
   const savedProfile = await saveInvestmentProfile(database.db, {
     expectedRevision: null,
@@ -307,7 +309,11 @@ test("mandate persistence, work claims and publication on PostgreSQL", {
   await repo.change(id, "resume");
   const second = await repo.claimDue();
   assert.ok(second);
-  assert.deepEqual(second.investmentProfile, profile);
+  assert.deepEqual(second.investmentProfile, {
+    horizon: profile.horizon,
+    criteria: profile.criteria,
+  });
+  assert.deepEqual((await readInvestmentProfile(database.db)).profile, profile);
   const cleared = await saveInvestmentProfile(database.db, {
     expectedRevision: savedProfile.revision,
     profile: null,

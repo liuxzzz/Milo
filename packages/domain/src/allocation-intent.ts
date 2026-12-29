@@ -1,3 +1,5 @@
+import { isPersonalMemoryRequest } from "./memory-intent.js";
+
 // Route the whole exchange locally even when the instruction is ambiguous.
 // Only the local allocation workflow may resolve an H number or a target.
 const scenario =
@@ -34,6 +36,11 @@ export function isAllocationScenarioRequest(text: string): boolean {
   const adjustment = change.test(q);
   if (explicit.test(q) && adjustment) {
     return true;
+  }
+  // An edit such as “把风险偏好改成单账户最大回撤不超过 10%”
+  // contains both a change verb and a percentage without a holding.
+  if (isPersonalMemoryRequest(text)) {
+    return false;
   }
   return q
     .split(clauses)

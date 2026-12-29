@@ -8,7 +8,7 @@ const memory =
 const remember = /记住|记下|记着|记一下/u;
 const researchNote = /投资理由|持有理由|投资逻辑|投资判断|公告判断|披露判断/u;
 const preference =
-  /我[的有]?(?:哪些|什么)?(?:选股|投资)?(?:原则|偏好|期限|风格|标准|关注点)|我(?:更)?偏好|投资(?:原则|偏好|期限|周期|风格|标准)|研究标准|风险(?:偏好|承受能力)/u;
+  /我[的有]?(?:哪些|什么)?(?:选股|投资)?(?:原则|偏好|期限|风格|标准|关注点)|我(?:更)?偏好|投资(?:原则|偏好|期限|周期|风格|标准)|研究标准|风险(?:偏好|承受能力|承受度|容忍度|偏好等级)|投资目标|理财目标|我的(?:财务|收益|长期)?目标(?!仓位|持仓|占比|权重)|(?:能够?|可以?)承受的?(?:最大)?回撤|(?:单个?|每个|各)账户(?:的)?最大回撤(?:不超过|不得超过|不高于|最多|上限)/u;
 const inspect = /(?:查看|列出).{0,16}(?:记忆|原则|偏好|期限|规则)/u;
 const rule =
   /(?:第[零〇一二两三四五六七八九十百\d]+|最[后新]一?|[上下这那]一?)条(?:原则|偏好|规则|改成|改为|替换为)|(?:忘记|忘掉|删除|删掉|纠正)(?:第[零〇一二两三四五六七八九十百\d]+|[上这那]一?)条[吧。?!]*$/u;
@@ -18,7 +18,7 @@ const constraint =
   /(?:单只|单项|每只|单一|个股|单股)(?:股票|基金|标的|证券)?(?:持仓|仓位|持股)?(?:占比|比例|权重)?(?:不能超过|不要超过|不得超过|不超过|不高于|最多|至多|控制在|限制在|≤|<=)/u;
 const filter = /哪些|哪[一几]?[只个]|有多少|有没有|是否|吗[?。!]*$/u;
 const englishMemory =
-  /\b(?:what do you know about me|my (?:personal |saved )?(?:memor(?:y|ies)|preferences?|principles?|rules?|risk tolerance|(?:research )?criteria)|(?:investment|investing) (?:principles?|preferences?|rules?|style|horizon|criteria)|personal memor(?:y|ies)|risk appetite|position (?:size )?(?:cap|limit)s?)\b/iu;
+  /\b(?:what do you know about me|my (?:personal |saved )?(?:memor(?:y|ies)|preferences?|principles?|rules?|risk tolerance|(?:research )?criteria)|(?:investment|investing) (?:principles?|preferences?|rules?|style|horizon|criteria)|personal memor(?:y|ies)|risk appetite|risk preference|(?:my |personal |investment |investing |financial )(?:financial |investment )?(?:goals?|objectives?)|risk tolerance|position (?:size )?(?:cap|limit)s?)\b/iu;
 const englishEdit =
   /(?<!\bi )\bremember\b|\b(?:forget|delete|clear|remove|correct|edit|update|change|reset|erase)\b.{0,32}\b(?:memor(?:y|ies)|preferences?|principles?|rules?|horizon|habits?)\b/iu;
 
@@ -46,7 +46,7 @@ const avoidRoundTrip =
 const checkLimit =
   /核对|复盘|检查|对照|遵守|符合|违[反背]|偏离|哪一?[天日月]|\?/u;
 const explicitEdit =
-  /(?:忘记|忘掉|清空|清除|删除|删掉?|移除|纠正|更正|修改|调整|更新|替换|撤销|保存|新增|添加|设为|改为|改成).{0,16}(?:记忆|原则|偏好|期限|规则|习惯|频率)|(?:记忆|原则|偏好|期限|规则).{0,8}(?:改为|改成|设为|替换为)|^(?:我的?)?(?:投资原则|原则|研究标准)[:是为]/u;
+  /(?:忘记|忘掉|清空|清除|删除|删掉?|移除|纠正|更正|修改|调整|更新|替换|撤销|保存|新增|添加|设为|改为|改成).{0,16}(?:记忆|原则|偏好|期限|规则|习惯|频率|投资目标|理财目标)|(?:记忆|原则|偏好|期限|规则|投资目标|理财目标).{0,8}(?:改为|改成|设为|替换为)|^(?:我的?)?(?:投资原则|原则|研究标准)[:是为]/u;
 
 function privateIntent(text: string) {
   const question = text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ");

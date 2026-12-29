@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  filingPreferences,
   type InvestmentPreferences,
   investmentPreferencesSchema,
   investmentRules,
+  replaceFilingPreferences,
 } from "@milo/contracts";
 import { isPersonalMemoryRequest } from "@milo/domain";
 import {
@@ -234,6 +236,94 @@ test("queries, ambiguity, negation, hypothetical edits and multiple operations n
     "M1",
     "H1 的财报",
   ]) {
+    assert.equal(parseMemoryEdit(text), null, text);
+  }
+});
+
+test("personal goals and risk preferences survive rule edits and can each be removed without touching legacy fields", () => {
+  const goal = "十年后退休";
+  const riskPreference = "单账户最大回撤不超过15%";
+  const first = plan(original, { kind: "goal", value: goal });
+  const full = plan(first, { kind: "riskPreference", value: riskPreference });
+  assert.deepEqual(full, { ...original, goal, riskPreference });
+  assert.deepEqual(filingPreferences(full), original);
+  const cleared = replaceFilingPreferences(full, null);
+  assert.deepEqual(cleared, {
+    horizon: "",
+    criteria: "",
+    goal,
+    riskPreference,
+  });
+  assert.deepEqual(replaceFilingPreferences(cleared, original), full);
+  assert.equal(replaceFilingPreferences(original, null), null);
+  const added = plan(full, { kind: "add", value: "关注估值" });
+  const back = plan(added, { kind: "remove", number: 3 });
+  assert.deepEqual(back, full);
+  const shorter = plan(back, { kind: "clear-preference", field: "goal" });
+  assert.deepEqual(shorter, { ...original, riskPreference });
+  assert.deepEqual(
+    plan(shorter, { kind: "clear-preference", field: "riskPreference" }),
+    original
+  );
+  for (const kind of ["goal", "riskPreference"] as const) {
+    const only = plan(null, { kind, value: "单独保留" });
+    assert.deepEqual(only, { horizon: "", criteria: "", [kind]: "单独保留" });
+    assert.equal(filingPreferences(only), null);
+    assert.equal(plan(only, { kind: "clear-preference", field: kind }), null);
+    assert.ok("error" in planMemoryEdit(only, { kind, value: " 单独保留 " }));
+    assert.ok(
+      "error" in planMemoryEdit(null, { kind: "clear-preference", field: kind })
+    );
+    for (const value of [
+      " ",
+      "甲".repeat(241),
+      "甲\n乙",
+      "\n甲",
+      "甲\u0000乙",
+      "甲\u2028乙",
+    ]) {
+      assert.ok("error" in planMemoryEdit(original, { kind, value }));
+      assert.equal(
+        investmentPreferencesSchema.safeParse({ ...original, [kind]: value })
+          .success,
+        false
+      );
+    }
+  }
+});
+
+test("only explicit single-field goal and risk requests prefill, and all stay in memory management", () => {
+  const cases: [string, MemoryEdit][] = [
+    ["记住我的投资目标是退休", { kind: "goal", value: "退休" }],
+    ["请把理财目标修改为子女教育", { kind: "goal", value: "子女教育" }],
+    ["记住风险偏好：稳健", { kind: "riskPreference", value: "稳健" }],
+    [
+      "将我的风险偏好设为单账户最大回撤不超过 8%",
+      { kind: "riskPreference", value: "单账户最大回撤不超过 8%" },
+    ],
+    ["忘记投资目标", { kind: "clear-preference", field: "goal" }],
+    [
+      "请删除我的风险偏好",
+      { kind: "clear-preference", field: "riskPreference" },
+    ],
+  ];
+  for (const [text, expected] of cases) {
+    assert.equal(isPersonalMemoryRequest(text), true, text);
+    assert.deepEqual(parseMemoryEdit(text), expected, text);
+  }
+  for (const text of [
+    "我的投资目标是退休",
+    "我有哪些理财目标",
+    "不想记住风险偏好",
+    "请问我的风险偏好",
+    "记住投资目标是养老，风险偏好是稳健",
+    "把风险偏好改成保守并删除投资目标",
+    "把风险偏好改成激进吗",
+    "清除投资目标和风险偏好",
+    "what is my risk appetite?",
+    "my investment goal is retirement",
+  ]) {
+    assert.equal(isPersonalMemoryRequest(text), true, text);
     assert.equal(parseMemoryEdit(text), null, text);
   }
 });

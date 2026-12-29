@@ -236,7 +236,8 @@ export function MemoryDialog({
       >
         <DialogTitle className="pr-9 text-xl">个人记忆</DialogTitle>
         <DialogDescription className="text-[13px] leading-5">
-          只保存你确认的投资期限和原则。内容留在本机，不会发给 DeepSeek。
+          只保存你确认的投资目标、期限、风险偏好和原则。内容留在本机，不会发给
+          DeepSeek。
         </DialogDescription>
         {error.length > 0 && (
           <p className="text-destructive text-sm leading-6" role="alert">

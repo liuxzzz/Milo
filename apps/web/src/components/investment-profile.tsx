@@ -1,9 +1,10 @@
 "use client";
 
 import {
-  type InvestmentPreferences,
+  filingPreferences,
   type InvestmentProfileSnapshot,
   investmentProfileSchema,
+  replaceFilingPreferences,
 } from "@milo/contracts";
 import {
   type FormEvent,
@@ -53,7 +54,7 @@ export function InvestmentProfile() {
     [load, pending, snapshot]
   );
   const save = useCallback(
-    async (profile: InvestmentPreferences | null) => {
+    async (research: ReturnType<typeof filingPreferences>) => {
       if (!snapshot || pending || conflict) {
         return;
       }
@@ -65,7 +66,7 @@ export function InvestmentProfile() {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            profile,
+            profile: replaceFilingPreferences(snapshot.profile, research),
             expectedRevision: snapshot.revision,
           }),
         });
@@ -79,7 +80,7 @@ export function InvestmentProfile() {
         }
         setSnapshot(investmentProfileSchema.parse(await response.json()));
         setNotice(
-          profile
+          research
             ? "已保存，下次检查时生效。"
             : "已清除，后续检查将仅使用委托要求。"
         );
@@ -152,14 +153,14 @@ export function InvestmentProfile() {
               <Button className="min-h-12" type="submit">
                 保存投资原则
               </Button>
-              {snapshot.profile !== null && (
+              {filingPreferences(snapshot.profile) !== null && (
                 <Button
                   className="min-h-12"
                   onClick={clear}
                   type="button"
                   variant="ghost"
                 >
-                  清除已保存的原则
+                  清除期限和原则
                 </Button>
               )}
             </div>

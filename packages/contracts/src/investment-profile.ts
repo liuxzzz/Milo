@@ -6,12 +6,23 @@ const profileText = (max: number) =>
     .trim()
     .max(max)
     .refine((text) => !text.includes("\u0000"));
+// Legacy profiles contain only horizon and criteria. New preferences are
+// single statements, never executable trading or filing instructions.
+const lineBreak = /[\r\n\v\f\u0085\u2028\u2029]/u;
+const singlePreference = z
+  .string()
+  .refine((value) => !lineBreak.test(value))
+  .pipe(profileText(240).refine((value) => value.length > 0));
 export const investmentPreferencesSchema = z
   .strictObject({
     horizon: profileText(240),
     criteria: profileText(2000),
+    goal: singlePreference.optional(),
+    riskPreference: singlePreference.optional(),
   })
-  .refine(({ horizon, criteria }) => Boolean(horizon || criteria));
+  .refine(({ horizon, criteria, goal, riskPreference }) =>
+    Boolean(horizon || criteria || goal || riskPreference)
+  );
 export const investmentProfileSchema = z.object({
   profile: investmentPreferencesSchema.nullable(),
   revision: z.uuid().nullable(),
@@ -24,9 +35,35 @@ export type InvestmentPreferences = z.infer<typeof investmentPreferencesSchema>;
 export type InvestmentProfileSnapshot = z.infer<typeof investmentProfileSchema>;
 export type SaveInvestmentProfile = z.infer<typeof saveInvestmentProfileSchema>;
 
+// Only the original research fields may travel with a filing request.
+export function filingPreferences(profile: InvestmentPreferences | null) {
+  if (!(profile && (profile.horizon || profile.criteria))) {
+    return null;
+  }
+  return { horizon: profile.horizon, criteria: profile.criteria };
+}
+
+// The legacy mandate editor owns only these two fields. Clearing them
+// must not delete independent personal memories in the same JSON row.
+export function replaceFilingPreferences(
+  profile: InvestmentPreferences | null,
+  research: ReturnType<typeof filingPreferences>
+): InvestmentPreferences | null {
+  const updated = {
+    ...profile,
+    horizon: research?.horizon ?? "",
+    criteria: research?.criteria ?? "",
+  };
+  return updated.horizon ||
+    updated.criteria ||
+    updated.goal ||
+    updated.riskPreference
+    ? updated
+    : null;
+}
+
 // Keep the same numbering in the editor and in revision-bound checks.
 // Older clients stored multiple principles together in the criteria field.
-const lineBreak = /[\r\n\v\f\u0085\u2028\u2029]/u;
 export function investmentRules(profile: InvestmentPreferences | null) {
   return (profile?.criteria ?? "")
     .split(lineBreak)

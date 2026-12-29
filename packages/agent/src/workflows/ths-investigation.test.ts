@@ -104,6 +104,7 @@ const earlier = save(
 );
 const options = {
   investigate: undefined as InvestigationPlanner | undefined,
+  riskPreference: undefined as string | undefined,
   current: data,
   months: [earlier, data],
   revision: owner,
@@ -115,7 +116,7 @@ async function ask(
   review?: ChatResponse["review"],
   settings: Partial<typeof options> = {}
 ) {
-  const { current, months, revision, criteria, signal } = {
+  const { current, months, revision, criteria, riskPreference, signal } = {
     ...options,
     ...settings,
   };
@@ -135,7 +136,15 @@ async function ask(
         profile: () =>
           Promise.resolve({
             revision,
-            profile: criteria ? { criteria, horizon: "私有期限" } : null,
+            profile:
+              criteria || riskPreference
+                ? {
+                    criteria,
+                    horizon: "私有期限",
+                    goal: "私有目标",
+                    riskPreference,
+                  }
+                : null,
           }),
         investigate: settings.investigate,
         plan: fail,
@@ -454,5 +463,34 @@ test("a real offline model selects checks again after receiving categorical evid
   assert.ok(
     scope.guided && scope.guided.length >= 2,
     JSON.stringify(scope.guided)
+  );
+});
+
+test("check a saved per-account cap without copying private text or assuming general risk language is numeric", async () => {
+  const check = async (riskPreference: string, current = data) => {
+    const result = await report("综合复盘", undefined, {
+      riskPreference,
+      current,
+      months: [current],
+      criteria: "",
+    });
+    assert.ok(!JSON.stringify(result).includes(riskPreference));
+    return result.text;
+  };
+  const above = await check("每个账户最大回撤不超过7.99%");
+  assert.ok(above.includes("超过了单账户上限"));
+  assert.ok(!above.includes("7.99"));
+  assert.ok(
+    (await check("单账户最大回撤不超过8%")).includes("未显示单账户回撤超限")
+  );
+  assert.ok(!(await check("组合最大回撤不超过7%")).includes("风险偏好"));
+  const missing = book();
+  const [day] = missing.daily;
+  assert.ok(day);
+  day.netValue = null;
+  assert.ok(
+    (await check("各账户最大回撤最多8%", save([missing]))).includes(
+      "不足以核对"
+    )
   );
 });

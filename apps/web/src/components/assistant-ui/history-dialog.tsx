@@ -359,7 +359,7 @@ function ReviewLinks({
           <NotebookPen aria-hidden className="text-success" />
           个人记忆
           <span className="text-muted-foreground w-full text-xs font-normal">
-            期限与投资原则
+            目标、期限、风险偏好与原则
           </span>
         </Button>
         <Button

@@ -283,3 +283,24 @@ test("network failures, malformed JSON, cancellation and timeouts remain private
   await assert.rejects(checkMemory(current, 2, cancelled.signal), safeError);
   assert.equal(calls.length, 3);
 });
+
+test("a successful HTTP response cannot silently drop or alter a goal or risk preference", async (t) => {
+  const { respond, signal } = fixture(t);
+  const goal = "十年后退休";
+  const riskPreference = "较保守";
+  const target = { ...next, goal, riskPreference };
+  await Promise.all(
+    [
+      { ...next, goal },
+      { ...next, riskPreference },
+      { ...target, goal: "进取" },
+      { ...target, riskPreference: "进取" },
+    ].map((incorrect) => {
+      respond({ ...saved, profile: incorrect });
+      return assert.rejects(saveMemory(current, target, signal), safeError);
+    })
+  );
+  const expected = { ...saved, profile: target };
+  respond(expected);
+  assert.deepEqual(await saveMemory(current, target, signal), expected);
+});

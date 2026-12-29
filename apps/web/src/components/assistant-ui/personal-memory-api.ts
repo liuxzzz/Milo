@@ -60,7 +60,7 @@ function failure(method: Method, status: number) {
     );
   }
   if (method === "PUT" && status === 400) {
-    return new Error("请检查投资期限和投资原则的内容与长度。");
+    return new Error("请检查个人记忆的内容与长度。");
   }
   return new Error(
     method === "PUT"
@@ -132,7 +132,7 @@ export async function saveMemory(
     profile,
   });
   if (!input.success) {
-    throw new Error("请检查投资期限和投资原则的内容与长度。");
+    throw new Error("请检查个人记忆的内容与长度。");
   }
   const saved = readSnapshot(
     await request("PUT", signal, input.data),
@@ -141,6 +141,8 @@ export async function saveMemory(
   if (
     !saved.revision ||
     saved.revision.toLowerCase() === revision?.toLowerCase() ||
+    saved.profile?.goal !== input.data.profile?.goal ||
+    saved.profile?.riskPreference !== input.data.profile?.riskPreference ||
     saved.profile?.horizon !== input.data.profile?.horizon ||
     saved.profile?.criteria !== input.data.profile?.criteria
   ) {

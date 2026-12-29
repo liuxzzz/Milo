@@ -33,6 +33,7 @@ export interface InvestigationContext extends PeriodEvidence {
   data: StoredThsMonth;
   objective: Objective;
   period: InvestigationScope["period"];
+  riskPreference: string | undefined;
   windows: WindowSource[];
 }
 
@@ -120,13 +121,13 @@ function investigateFocus(ctx: InvestigationContext, item: AccountFindings) {
 
 function investigateCurve(
   books: ThsHistoryAccount[],
-  period: Period,
+  { period, riskPreference }: InvestigationContext,
   item: AccountFindings
 ) {
   const { page } = item;
   const { start, end } = period;
   page.steps.push("curve");
-  item.curve = buildThsCurve(books, start, end);
+  item.curve = buildThsCurve(books, start, end, riskPreference);
   if (item.curve.maxDrawdownPct === null) {
     return;
   }
@@ -233,7 +234,7 @@ export function checkAccount(
       investigateFocus(ctx, item);
       break;
     case "curve":
-      investigateCurve(books, ctx.period, item);
+      investigateCurve(books, ctx, item);
       break;
     case "stress":
       if (item.curve?.drawdown) {
