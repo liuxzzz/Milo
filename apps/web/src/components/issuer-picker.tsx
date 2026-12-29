@@ -5,10 +5,6 @@ import { supportedIssuers } from "@milo/domain";
 import type { ChangeEventHandler } from "react";
 
 export type IssuerTarget = Pick<Mandate, "source" | "issuerId">;
-export type OpenIssuerThesis = (
-  issuer: IssuerTarget,
-  trigger: HTMLButtonElement
-) => void;
 export const fieldClass =
   "border-input bg-background focus-visible:outline-ring mt-1.5 block min-h-12 w-full min-w-0 rounded-lg border px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2";
 
