@@ -8,6 +8,18 @@ Milo 是一个开源的个人投资助手。连接同花顺投资账本后，可
 
 ## 启动
 
+### Apple Silicon Mac 试用包
+
+只需本机 Docker Desktop 和 Compose 2.24.4 或更新版本，无需单独安装 Node.js 或配置模型密钥。
+
+1. 在 [GitHub Releases](https://github.com/liuxzzz/Milo/releases) 找到 v0.2.0，将 `Milo-v0.2.0-Apple-Silicon.tar.gz` 和 `SHA256SUMS.txt` 下载到同一目录。GitHub 自动生成的源码包不含镜像和启动脚本。
+2. 在下载目录运行 `shasum -a 256 -c SHA256SUMS.txt`，显示 OK 后解压到新目录，启动 Docker Desktop。已有试用数据请先[备份并升级副本](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)，保留旧目录、原库和配置。
+3. 首次安装双击 `Start-Milo.command`，或在解压目录运行 `./Start-Milo.command`。终端显示「Milo 已就绪」后打开提示的网址，默认是 [localhost:3330](http://localhost:3330)。点「仅使用本机复盘」开始。双击 `Stop-Milo.command` 可停机并保留数据。
+
+试用包通过 Docker 在本机运行，未经过 Apple 签名或公证。请核对下载来源，保留解压目录和隐藏配置，勿分享使用过的目录。详细说明见包内 `TRIAL.zh-CN.md`。
+
+### 从源码启动
+
 安装 Node.js 24.22.3 并启动支持 Compose 的 Docker。在仓库根目录运行以下两条命令。
 
 ```sh
@@ -170,7 +182,7 @@ Agent 服务默认运行在 `127.0.0.1:4111`。[打开 Milo](http://localhost:30
 
 ## 构建 Apple Silicon 试用包
 
-已拿到新版试用包的用户可直接阅读包内的 `TRIAL.zh-CN.md`。解压到新目录，启动 Docker Desktop，首次安装双击 `Start-Milo.command` 即可自动生成缺少的连接密钥和新库密码。首次新装会避开已占用的默认端口，打开终端提示的网址。已有试用数据请先按[试用包升级步骤](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)备份，避免直接迁移原库。
+[首次安装](#apple-silicon-mac-试用包)会自动生成缺少的连接密钥和新库密码，并避开已占用的默认端口。`trial.json` 的 `productVersion` 来自目标提交的根 `package.json`，`version` 表示清单格式版本。
 
 维护者可以从 Git 工作区为 Apple Silicon Mac 构建试用包。需要 Python 3.8+、Git、支持 Linux ARM64 的 Docker Buildx、Docker API 1.49+ 和 Compose 2.24.4+。请选择尚未使用的输出文件名。
 

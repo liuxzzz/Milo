@@ -8,6 +8,18 @@ Milo is an open-source personal investment assistant. Connect Tonghuashun’s in
 
 ## Quick start
 
+### Try Milo on an Apple Silicon Mac
+
+You need Docker Desktop with Compose 2.24.4 or later. The archive includes the images, source and launchers. Local reviews work without an API key or a separate Node.js installation.
+
+1. Find v0.2.0 in [GitHub Releases](https://github.com/liuxzzz/Milo/releases). Download `Milo-v0.2.0-Apple-Silicon.tar.gz` and `SHA256SUMS.txt` to the same folder. The automatic GitHub source archives omit the images and launchers.
+2. In that folder, run `shasum -a 256 -c SHA256SUMS.txt`. After it prints OK, extract into a new folder and start Docker Desktop. **Upgrading?** Keep the old installation and [back up and migrate a copy](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级) before starting the new version.
+3. For a clean install, double-click `Start-Milo.command` or run `./Start-Milo.command` in the extracted folder. Open the URL printed in Terminal, normally [localhost:3330](http://localhost:3330). Choose **仅使用本机复盘** to try local mode. Use `Stop-Milo.command` to stop the services and retain your data.
+
+This Docker-based trial is unsigned and has no Apple notarization. Verify the source and checksum first. Keep the extracted directory and hidden configuration private. The included `TRIAL.zh-CN.md` has detailed instructions in Chinese.
+
+### Run from source
+
 Install Node.js 24.22.3 and start Docker with Compose. Run these commands in the repository root.
 
 ```sh
@@ -192,7 +204,7 @@ Open that HTTPS address on the connected phone and add it to the home screen. Ke
 
 ## Build the Apple Silicon trial archive
 
-If you already have the new trial archive, read its `TRIAL.zh-CN.md`. For a clean install, extract it into a new directory, start Docker Desktop and run `Start-Milo.command`. Open the URL printed in Terminal. On a new installation, Milo can pick an available port if a default port is busy. It generates the missing service token and a password for a new database. For existing installations, [back up and migrate a copy first](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级). The build below includes only the specified revision. Use the matching packager and launcher to verify it.
+A [clean install](#try-milo-on-an-apple-silicon-mac) generates a service token and database password and can choose a free port when a default is busy. In `trial.json`, `productVersion` comes from the root `package.json` in the target commit. The separate `version` field identifies the manifest format. Use the matching packager and launcher to verify the archive.
 
 From a Git checkout, maintainers can build a trial for an Apple Silicon Mac. Use Python 3.8+, Git, Docker Buildx with Linux ARM64 support, Docker API 1.49+ and Compose 2.24.4+. The output path must be new.
 

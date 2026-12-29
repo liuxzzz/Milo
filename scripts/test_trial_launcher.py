@@ -1,5 +1,6 @@
 """Run the packaged .command entry points against isolated Compose configuration."""
 
+import json
 import re
 import runpy
 import shutil
@@ -69,6 +70,32 @@ exit "${CURL_STATUS:-0}"
 def executable(path, text):
     path.write_text(text)
     path.chmod(0o700)
+
+
+class TrialPackageTest(unittest.TestCase):
+    def test_guide_uses_version_from_the_exported_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "package.json"
+            package.write_text(json.dumps({"name": "milo", "version": "1.2.3"}))
+            version = TRIAL["product_version"](root)
+            self.assertEqual(version, "1.2.3")
+            self.assertIn("Milo v1.2.3", TRIAL["trial_guide"](version).splitlines()[0])
+            for bad in (None, 3, "1.2.3\n", "v1.2.3", "1.2.3 **untrusted**"):
+                package.write_text(json.dumps({"name": "milo", "version": bad}))
+                with self.assertRaises(ValueError):
+                    TRIAL["product_version"](root)
+
+    def test_rejects_ledger_token_in_a_packaged_image(self):
+        config = {
+            "Cmd": ["node", "apps/web/server.js"],
+            "Labels": {"org.opencontainers.image.revision": "example"},
+            "Env": ["MILO_LEDGER_ACCESS_TOKEN=sample"],
+        }
+        with self.assertRaisesRegex(ValueError, "operator configuration"):
+            TRIAL["validate_config"](config, "web", "example")
+        config["Env"] = []
+        TRIAL["validate_config"](config, "web", "example")
 
 
 class TrialLauncherTest(unittest.TestCase):

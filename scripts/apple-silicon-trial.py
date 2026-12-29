@@ -113,6 +113,22 @@ def digest(file):
         return stream_digest(source)
 
 
+def product_version(root):
+    package = json.loads((root / "package.json").read_text())
+    version = package.get("version")
+    require(
+        package.get("name") == "milo"
+        and isinstance(version, str)
+        and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version),
+        "Invalid Milo product version.",
+    )
+    return version
+
+
+def trial_guide(version):
+    return GUIDE.replace("Milo 本地试用包", f"Milo v{version} 本地试用包", 1)
+
+
 def source_files(repo, rev):
     commit = (
         git(repo, "rev-parse", "--verify", "--end-of-options", rev + "^{commit}").decode().strip()
@@ -145,7 +161,8 @@ def source_files(repo, rev):
         )
         tree[path] = (oid, int(mode, 8) & 0o111 != 0)
     require(
-        {"compose.yaml", "LICENSE", "Dockerfile", ".env.example", LAUNCHER, UPGRADE_HELPER} <= tree.keys(),
+        {"compose.yaml", "LICENSE", "Dockerfile", ".env.example", "package.json",
+         LAUNCHER, UPGRADE_HELPER} <= tree.keys(),
         "This commit has no complete Milo source tree.",
     )
     return commit, tree
@@ -172,6 +189,7 @@ def validate_config(config, role, commit):
                 "ANTHROPIC_API_KEY",
                 "DEEPSEEK_API_KEY",
                 "MILO_CHAT_TOKEN",
+                "MILO_LEDGER_ACCESS_TOKEN",
             )
         ),
         "Image carries nonempty operator configuration: " + role,
@@ -506,6 +524,7 @@ def pack(args, commit, tree):
         root = Path(tmp) / root_name
         root.mkdir()
         read_source(args.repo, commit, tree, root)
+        version = product_version(root)
         app_refs = build_images(root, Path(tmp), commit)
         try:
             refs = {**app_refs, "postgres": postgres_image(root)}
@@ -526,7 +545,7 @@ def pack(args, commit, tree):
         for name, contents in COMMANDS.items():
             (root / name).write_text(contents)
             (root / name).chmod(0o755)
-        (root / "TRIAL.zh-CN.md").write_text(GUIDE)
+        (root / "TRIAL.zh-CN.md").write_text(trial_guide(version))
         compose_check(root, images)
         image_tar = root / "images.tar"
         subprocess.run(
@@ -545,6 +564,7 @@ def pack(args, commit, tree):
         check_docker_archive(image_tar, images, commit)
         info = {
             "version": 3,
+            "productVersion": version,
             "commit": commit,
             "platform": PLATFORM,
             "images": images,
@@ -606,7 +626,7 @@ def verify(args, commit, tree):
                         oid == tree[rel][0] and bool(m.mode & 0o111) == tree[rel][1],
                         "Source mismatch: " + rel,
                     )
-                    if rel in ("compose.yaml", LAUNCHER, UPGRADE_HELPER):
+                    if rel in ("compose.yaml", "package.json", LAUNCHER, UPGRADE_HELPER):
                         (root / rel).parent.mkdir(exist_ok=True)
                         (root / rel).write_bytes(buf)
                 else:
@@ -618,8 +638,10 @@ def verify(args, commit, tree):
                         shutil.copyfileobj(data, dest, 1024 * 1024)
         require(seen == tree.keys() | EXTRAS, "Bundle member missing.")
         info = json.loads((root / "trial.json").read_text())
+        version = product_version(root)
         require(
             info["version"] == 3
+            and info["productVersion"] == version
             and info["commit"] == commit
             and info["platform"] == PLATFORM
             and set(info["images"]) == set(ROLES),
@@ -634,7 +656,7 @@ def verify(args, commit, tree):
             )
         require(
             all((root / k).read_text() == v for k, v in COMMANDS.items())
-            and (root / "TRIAL.zh-CN.md").read_text() == GUIDE,
+            and (root / "TRIAL.zh-CN.md").read_text() == trial_guide(version),
             "Launcher or usage guide changed.",
         )
         require(
