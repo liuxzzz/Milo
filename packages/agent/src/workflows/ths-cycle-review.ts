@@ -19,6 +19,7 @@ import {
   staleHistory,
 } from "./ths-cycle-evidence.js";
 import { closingText, cycleOffset, cycleResponse } from "./ths-cycle-text.js";
+import { holdAnswer, holdQuery } from "./ths-hold-review.js";
 import { checkOpenSale } from "./ths-open-sale.js";
 import { dateLikeSecurityNames } from "./ths-period.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
@@ -27,7 +28,10 @@ import {
   type ReadPositionSnapshots,
   reviewThsPositions,
 } from "./ths-position-review.js";
-import { monthlyRedemption, redemptionQuery } from "./ths-redemption-review.js";
+import {
+  monthlyTradeDetail,
+  redemptionQuery,
+} from "./ths-redemption-review.js";
 import {
   closingSelection,
   monthSource,
@@ -359,10 +363,25 @@ export async function reviewThsHistory(
   ) {
     return reviewThsMonth(data, question, previous, today);
   }
-  const closure = await reviewClosures(
-    { data, prior: previous, today, readRange, signal, positionSnapshots },
-    question
+  const hold = holdQuery(question, data, previous);
+  if (hold && "text" in hold) {
+    return hold;
+  }
+  const prior = previous?.hold ? { ...previous, hold: undefined } : previous;
+  // Resolve the original row again through the revision-checked timeline.
+  const answer = await resolveHistory(
+    { data, prior, today, readRange, signal, positionSnapshots },
+    hold?.ref ?? question
   );
+  return hold ? holdAnswer(answer, hold, previous) : answer;
+}
+
+async function resolveHistory(
+  source: Turn,
+  question: string
+): Promise<ChatResponse> {
+  const { data, prior: previous } = source;
+  const closure = await reviewClosures(source, question);
   if (closure) {
     return closure;
   }
@@ -385,13 +404,9 @@ export async function reviewThsHistory(
       Boolean(prior?.cycle || prior?.windowRows?.replay)
     );
   const turn = {
-    data,
+    ...source,
     dateLikeNames: dateLikeSecurityNames(q, data.accounts),
     prior,
-    readRange,
-    signal,
-    today,
-    positionSnapshots,
     redemption,
   };
   return await routeHistory(turn, q);
@@ -440,7 +455,7 @@ async function routeHistory(turn: Turn, q: string): Promise<ChatResponse> {
   if (period) {
     return await retainCurveOrigin(turn, period);
   }
-  const result = await monthlyRedemption(
+  const result = await monthlyTradeDetail(
     turn,
     reviewThsMonth(data, q, prior, today)
   );

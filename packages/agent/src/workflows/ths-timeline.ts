@@ -4,6 +4,7 @@ import type {
   StoredThsMonth,
   ThsHistoryAccount,
 } from "@milo/contracts";
+import { holdCurrencyConflict, thsTradeSide } from "@milo/domain";
 import { textField } from "./ths-trade-field.js";
 
 export const previousPage =
@@ -17,12 +18,13 @@ interface Source {
   account: number;
   book: "stock" | "fund";
   currency: string | null;
+  currencyConflict: boolean;
   ref: string;
   row: ThsHistoryAccount["transactions"][number];
 }
 export function timelineItem(
   data: Books,
-  { ref, account, book, currency, row }: Source
+  { ref, account, book, currency, row, currencyConflict }: Source
 ): ReviewTimeline["items"][number] {
   function label(raw: string) {
     const escaped = textField(data, raw);
@@ -45,6 +47,11 @@ export function timelineItem(
     price: row.price,
     amount: row.amount,
     fee: row.fee,
+    ...(currencyConflict &&
+      book === "stock" &&
+      thsTradeSide(row.operation) === "卖出" && {
+        holdCurrencyConflict: true as const,
+      }),
   };
 }
 
@@ -102,6 +109,7 @@ export function monthlyTimeline(
       account,
       book: book.kind,
       currency: book.currency,
+      currencyConflict: holdCurrencyConflict([book]),
       row,
     });
   });

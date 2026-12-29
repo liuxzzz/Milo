@@ -838,3 +838,15 @@ test("periodic review commands and previous answers cannot reach the holdings mo
     ],
     "定期复盘"
   ));
+
+test("hold scenarios stay off the holdings provider", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "如果当时没卖呢？",
+      "假如当时没卖 #1-3，估值日 2026-12-16，按原币单价 13.5",
+      "没有卖出中芯国际会怎样",
+      "我卖飞了吗？",
+    ],
+    "交易时间线"
+  ));

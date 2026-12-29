@@ -202,3 +202,126 @@ test("an explicit account question still returns the monthly loss after selectin
   );
   assert.ok(!summary.text.includes("198.50"), summary.text);
 });
+
+for (const [prompt, ref] of prompts) {
+  test(`${prompt} values only the selected sale at an explicit same-unit mark`, async () => {
+    const list = await ask(prompt);
+    const sale = await ask(ref, list);
+    const hint = await ask("如果当时没卖呢？", sale);
+    assert.ok(hint.text.includes("估值日和假设单价"), hint.text);
+    assert.equal(hint.timeline?.selected, ref);
+    const priced = await ask(
+      `假如当时没卖 ${ref}，估值日 2026-12-16，按原币单价 13.5`,
+      hint
+    );
+    assert.equal(priced.timeline?.selected, ref, priced.text);
+    assert.ok(priced.text.includes("假设市值 1350.00"), priced.text);
+    assert.ok(priced.text.includes("卖出净额 1199.00"), priced.text);
+    assert.ok(priced.text.includes("多 151.00 CNY"), priced.text);
+    const revised = await ask("那 11 呢？", priced);
+    assert.ok(revised.text.includes("少 99.00 CNY"), revised.text);
+    assert.ok(revised.text.includes("2026-12-16"), revised.text);
+    const back = await ask("返回时间线", revised);
+    assert.deepEqual(back.timeline, list.timeline);
+    const replay = await ask("分摊成本", sale);
+    const step = await ask("T2", replay);
+    const earlier = await ask("如果没卖，2026-12-03 按 11.10 元", step);
+    assert.equal(earlier.timeline?.selected, "T2", earlier.text);
+    assert.ok(earlier.text.includes("多 11.00 CNY"), earlier.text);
+    assert.ok(earlier.text.includes("卖出净额 1099.00"), earlier.text);
+    const stale = await ask("那 10 呢", priced, {
+      ...data,
+      revision: randomUUID(),
+    });
+    assert.ok(stale.text.includes("已更新"), stale.text);
+    assert.ok(!stale.timeline);
+  });
+}
+
+test("a named missed sale starts a scoped timeline and never reuses a different fill", async () => {
+  const named = await ask("如果我当时没有卖掉合成证券，现在能多赚多少钱？");
+  assert.equal(named.timeline?.count, 3, named.text);
+  assert.equal(named.timeline?.selected, undefined);
+  assert.ok(
+    named.review?.kind === "ths" && named.review.symbol === instrument.symbol
+  );
+  const direct = await ask("最近一笔卖出");
+  assert.equal(direct.timeline?.selected, "#1-3", direct.text);
+  const priced = await ask("如果没卖，2026-12-05 按 11.99 元", direct);
+  assert.ok(priced.text.includes("与卖出净额相同"), priced.text);
+  await Promise.all(
+    [
+      "如果当时没卖另一家公司呢",
+      "账户2如果没卖，2026-12-06 按 15 元",
+      "假如当时没卖 #1-2，估值日 2026-12-16，按原币单价 14",
+      "如果没卖，2026-12-01 按 15 元",
+      "如果没卖，2026-02-30 按 15 元",
+      "假如没卖，2026-12-15 按 15 USD",
+      "如果没卖，2026-12-15 按 15 元和 16 元",
+      "如果没卖，2026-12-15 按 0 元",
+      "如果没卖，2026-12-15 按 1e10 元",
+    ].map(async (q) => {
+      const rejected = await ask(q, priced);
+      assert.ok(!rejected.text.includes("假设市值"), q + rejected.text);
+      assert.ok(!(rejected.review?.kind === "ths" && rejected.review.hold));
+    })
+  );
+  const purchase = await ask("#1-1", priced);
+  const denied = await ask("如果没卖，2026-12-05 按 11 元", purchase);
+  assert.ok(denied.text.includes("只适用于股票账户的普通卖出"), denied.text);
+  assert.ok(!denied.text.includes("假设市值"));
+});
+
+test("same-unit assumptions are explicit and conflicting statements block all timeline kinds", async () => {
+  await Promise.all(
+    prompts.flatMap(([prompt, ref]) =>
+      [false, true].map(async (conflict) => {
+        const source = {
+          ...data,
+          accounts: data.accounts.map((book) => ({
+            ...book,
+            ...(conflict ? { statementCurrency: "USD" } : { currency: null }),
+          })),
+        };
+        const page = await ask(prompt, undefined, source);
+        const detail = await ask(ref, page, source);
+        const quote = await ask(
+          `假如当时没卖 ${ref}，估值日 2026-12-16，按原币单价 14`,
+          detail,
+          source
+        );
+        if (conflict) {
+          assert.ok(!quote.text.includes("假设市值"), quote.text);
+          assert.ok(quote.text.includes("币种"), quote.text);
+        } else {
+          assert.ok(quote.text.includes("多 201.00 原币单位"), quote.text);
+          assert.ok(quote.text.includes("未注明币种"));
+          const mismatch = await ask("那 14 元呢", quote, source);
+          assert.ok(!mismatch.text.includes("假设市值"));
+        }
+      })
+    )
+  );
+});
+
+test("a first hold question offers stock entries without choosing one or joining two prices", async () => {
+  const list = await ask("我如果当时没卖呢");
+  assert.equal(list.timeline?.selected, undefined);
+  assert.equal(list.timeline?.count, 3);
+  assert.ok(list.text.includes("同花顺投资账本"));
+  const selected = await ask("#1-2", list);
+  const hint = await ask("我如果当时没卖呢", selected);
+  assert.equal(hint.timeline?.selected, "#1-2");
+  const result = await ask("估值日 2026-12-16，假设单价 12", hint);
+  assert.ok(result.text.includes("多 101.00 CNY"), result.text);
+  const conflict = await ask("那 12 30 呢", result);
+  assert.ok(!conflict.text.includes("假设市值"));
+  const invalid = {
+    ...result,
+    review: {
+      ...result.review,
+      hold: { ref: "#1-2", account: 1, soldOn: "2026-12-01" },
+    },
+  };
+  assert.equal(chatResponseSchema.safeParse(invalid).success, false);
+});

@@ -3,7 +3,10 @@ import {
   type ConversationTurn as ChatTurn,
   chatBodyLimit,
 } from "@milo/contracts";
-import { isAllocationScenarioRequest } from "@milo/domain";
+import {
+  isAllocationScenarioRequest,
+  isHoldScenarioRequest,
+} from "@milo/domain";
 import { sameFiling } from "./chat-filing";
 
 const maxQuestionLength = 4000;
@@ -18,13 +21,26 @@ function priorReview(last: ChatTurn, turns: ChatTurn[], previous?: ChatTurn) {
       ? previous.review
       : undefined;
   }
+  if (last.historyMonth && isHoldScenarioRequest(last.question)) {
+    return previous?.historyMonth === last.historyMonth && previous.answer
+      ? previous.review
+      : undefined;
+  }
   if (last.historyMonth && freshPeriod.test(last.question)) {
     return;
   }
-  return turns
+  const latest = turns
     .slice(0, -1)
     .reverse()
-    .find((turn) => turn.answer)?.review;
+    .find((turn) => turn.answer);
+  if (
+    latest?.review?.kind === "ths" &&
+    latest.review.hold &&
+    latest.id !== previous?.id
+  ) {
+    return;
+  }
+  return latest?.review;
 }
 
 // Retain complete, most recent exchanges under both the message and UTF-8 transport limits.

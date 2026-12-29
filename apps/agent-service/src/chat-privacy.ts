@@ -1,8 +1,14 @@
 import type { ChatRequest } from "@milo/contracts";
-import { isAllocationScenarioRequest, isPeriodicRequest } from "@milo/domain";
+import {
+  isAllocationScenarioRequest,
+  isHoldScenarioRequest,
+  isPeriodicRequest,
+} from "@milo/domain";
 
 export const allocationHint =
   "请点「本机复盘」→「查看持仓分布」，再发起调仓试算。试算只在本机进行，不会下单。";
+export const holdHint =
+  "请点「本机复盘」选择已同步的月份，在「交易时间线」选定一笔股票卖出，再点「假如当时没卖」。";
 export const periodicHint =
   "请打开「本机复盘」里的「定期复盘」查看报告或设置提醒。确认后才会更改计划。";
 
@@ -10,6 +16,9 @@ export const periodicHint =
 // stop before choosing a model or reading any holdings for it.
 export function reviewEntryHint(request: ChatRequest): string | undefined {
   const question = request.messages.at(-1)?.content ?? "";
+  if (!request.local && isHoldScenarioRequest(question)) {
+    return holdHint;
+  }
   if (isPeriodicRequest(question)) {
     return periodicHint;
   }
@@ -39,7 +48,11 @@ export function modelHistory(
   for (const { question, replies } of turns) {
     if (
       privateQuestion(question.content) ||
-      replies.some(({ content }) => isAllocationScenarioRequest(content))
+      isHoldScenarioRequest(question.content) ||
+      replies.some(
+        ({ content }) =>
+          isAllocationScenarioRequest(content) || isHoldScenarioRequest(content)
+      )
     ) {
       // Keep turnsSinceFiling aligned and stop "track it" from falling
       // through to a different issuer in an earlier public turn.

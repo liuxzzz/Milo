@@ -10,13 +10,19 @@ import {
   analyzePortfolio,
   Decimal,
   isAllocationScenarioRequest,
+  isHoldScenarioRequest,
   isPeriodicRequest,
   isPersonalMemoryRequest,
   isTradeHabitRequest,
 } from "@milo/domain";
 import { z } from "zod";
 import { chatHoldings } from "./chat-holdings.js";
-import { allocationHint, modelHistory, periodicHint } from "./chat-privacy.js";
+import {
+  allocationHint,
+  holdHint,
+  modelHistory,
+  periodicHint,
+} from "./chat-privacy.js";
 import { habitHint, memoryHint } from "./research-reply.js";
 
 type Conversation = Pick<
@@ -153,6 +159,9 @@ function needsHistory(question: string, compact: string) {
 }
 
 function localReviewHint(content: string): string | undefined {
+  if (isHoldScenarioRequest(content)) {
+    return holdHint;
+  }
   if (isAllocationScenarioRequest(content)) {
     return allocationHint;
   }

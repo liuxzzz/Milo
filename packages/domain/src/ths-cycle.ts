@@ -158,13 +158,9 @@ export function traceThsQuantity(rows: Transactions, closed: Closed) {
   return { ok: true as const, bought, sold, cycles, effects };
 }
 
-function priceFill(
-  row: Transactions[number],
-  step: QuantityEffect,
-  cost: Decimal
-) {
-  const { side, before, after } = step;
-  const quantity = after.minus(before).abs();
+type CashFields = Pick<Transactions[number], "price" | "fee" | "amount">;
+
+function tradeCash(row: CashFields, side: Side, quantity: Decimal) {
   const price = amount(row.price);
   const fee = amount(row.fee);
   const reported = amount(row.amount);
@@ -181,6 +177,30 @@ function priceFill(
   if (!(reported && (reported.abs().eq(gross) || reported.eq(cash)))) {
     return "流水金额与成交价、数量和费用无法核对。";
   }
+  return { cash, fee };
+}
+
+export function thsSaleCash(row: CashFields & { quantity: string | null }) {
+  const quantity = amount(row.quantity);
+  if (!quantity?.gt(0)) {
+    return "成交数量缺失、非正或超出支持范围。";
+  }
+  const priced = tradeCash(row, "卖出", quantity);
+  return typeof priced === "string" ? priced : { ...priced, quantity };
+}
+
+function priceFill(
+  row: Transactions[number],
+  step: QuantityEffect,
+  cost: Decimal
+) {
+  const { side, before, after } = step;
+  const quantity = after.minus(before).abs();
+  const priced = tradeCash(row, side, quantity);
+  if (typeof priced === "string") {
+    return priced;
+  }
+  const { cash, fee } = priced;
   if (side === "买入") {
     return { cash, fee, basis: cash.neg(), realized: null };
   }

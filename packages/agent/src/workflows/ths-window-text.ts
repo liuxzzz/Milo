@@ -1,6 +1,6 @@
 import type { ChatResponse, ReviewTimeline } from "@milo/contracts";
 import { timelinePageSize as pageSize } from "@milo/contracts";
-import { thsTradeSide } from "@milo/domain";
+import { holdCurrencyConflict, thsTradeSide } from "@milo/domain";
 import { rangeLabel } from "./ths-comparison-report.js";
 import { timelineItem } from "./ths-timeline.js";
 import { textField } from "./ths-trade-detail.js";
@@ -92,6 +92,7 @@ function timeline(
           account: sourceAccount,
           book: book.kind,
           currency: book.currency,
+          currencyConflict: holdCurrencyConflict([book]),
         }
       ),
       side,

@@ -3,12 +3,14 @@ import {
   formatRedemptionQuestion,
   isFundRedemption,
   isRedemptionPeriodValid,
+  parseHoldQuestion,
   parseRedemptionQuestion,
   type ReviewClosures,
   type ReviewTimeline,
   redemptionTermsSchema,
+  selectedTradeRef,
 } from "@milo/contracts";
-import { thsTradeSide } from "@milo/domain";
+import { checkHoldSale, thsTradeSide } from "@milo/domain";
 import { dailyAmount } from "./calendar-ui";
 import {
   bindReviewAction,
@@ -74,6 +76,13 @@ export function timelineSaleQuestion({
   if (row?.book === "stock" && thsTradeSide(row.operation) === "卖出") {
     return `${selected} 这笔卖出赚了多少`;
   }
+}
+
+export function timelineHoldSale(timeline: ReviewTimeline) {
+  const sale = timeline.items.find(({ ref }) => ref === timeline.selected);
+  return sale?.book === "stock" && thsTradeSide(sale.operation) === "卖出"
+    ? sale
+    : undefined;
 }
 
 function isRedemption(row: TimelineItem) {
@@ -255,9 +264,20 @@ export function timelineTarget(
     options.add("下一页");
   }
   const redemption = selectedRedemption(timeline, latest.review);
+  const sale = timelineHoldSale(timeline);
+  const selected =
+    latest.review?.kind === "ths" && selectedTradeRef(latest.review);
   return reviewTarget<string>(latest, month, blocked, "timeline", (value) => {
     if (options.has(value)) {
       return value;
+    }
+    if (sale && selected === sale.ref) {
+      const hold = parseHoldQuestion(value);
+      return hold?.ref === sale.ref &&
+        hold.terms.date >= sale.date &&
+        typeof checkHoldSale(sale) !== "string"
+        ? value
+        : null;
     }
     if (!redemption) {
       return null;

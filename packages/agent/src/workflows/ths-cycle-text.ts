@@ -238,6 +238,7 @@ function timeline(
         account,
         book: "stock",
         currency,
+        currencyConflict: evidence.currencyConflict,
         row,
       });
       // A verified inventory path can stand alone when the cash ledger fails

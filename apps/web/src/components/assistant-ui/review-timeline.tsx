@@ -6,11 +6,13 @@ import { type MouseEvent, useCallback, useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { HoldForm } from "./hold-form";
 import { RedemptionForm } from "./redemption-form";
 import {
   type TimelineAction,
   type TimelineItem,
   timelineDetails,
+  timelineHoldSale,
   timelineJumps,
   timelinePage,
   timelineRedemption,
@@ -153,6 +155,7 @@ function TimelineHeader({
   const jumps = timelineJumps(timeline);
   const sale = timelineSaleQuestion(timeline);
   const redemption = timelineRedemption(timeline);
+  const hold = timelineHoldSale(timeline);
   const run = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => ask?.(event.currentTarget.value),
     [ask]
@@ -252,6 +255,9 @@ function TimelineHeader({
           : "账户序号沿用原月报，同日顺序仅供展示。"}
         {ask !== undefined && !timeline.selected && "选一笔查看详情。"}
       </p>
+      {ask !== undefined && hold !== undefined && (
+        <HoldForm ask={ask} key={hold.ref} row={hold} />
+      )}
       {ask !== undefined && redemption !== undefined && (
         <RedemptionForm ask={ask} key={redemption.ref} row={redemption} />
       )}

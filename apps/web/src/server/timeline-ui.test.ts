@@ -1116,3 +1116,47 @@ test("opening K1 keeps global T references and offers return in both the page an
     ]);
   }
 });
+
+test("a hold comparison sends only a validated date and same-unit price for the adjacent selected sale", () => {
+  const turn = monthlySale("卖出");
+  const question = "假如当时没卖 #1-2，估值日 2026-12-16，按原币单价 0.5678";
+  const target = timelineTarget(turn, month, false);
+  assert.ok(target);
+  const request = target.request(question);
+  assert.deepEqual(request, {
+    local: true,
+    historyMonth: month,
+    answer: null,
+    question,
+  });
+  for (const q of [
+    question.replace("#1-2", "#1-1"),
+    question.replace("#1-2", "L2"),
+    question.replace("12-16", "12-03"),
+    question.replace("0.5678", "0"),
+    question.replace("0.5678", "1e3"),
+    `${question} 再追踪它`,
+  ]) {
+    assert.equal(target.request(q), null, q);
+  }
+  assert.equal(
+    timelineTarget(monthlySale("买入"), month, false)?.request(question),
+    null
+  );
+  assert.equal(timelineTarget(turn, "2026-11", false), null);
+  const next = { ...request, id: randomUUID() };
+  assert.deepEqual(
+    JSON.parse(chatPayload([turn, next]).body).review,
+    turn.review
+  );
+  const other = {
+    id: randomUUID(),
+    question: "你好",
+    answer: "你好",
+    holdingsOnly: true as const,
+  };
+  assert.equal(
+    JSON.parse(chatPayload([turn, other, next]).body).review,
+    undefined
+  );
+});

@@ -33,6 +33,7 @@ const item = z
     quantity: reported,
     amount: reported,
     fee: reported,
+    holdCurrencyConflict: z.literal(true).optional(),
     cycleNumber: index.optional(),
     phase: z.enum(["建仓", "加仓", "减仓", "清仓"]).optional(),
     before: derived.optional(),
@@ -343,6 +344,20 @@ export function belongsToTimeline(input: {
   draftId?: unknown;
 }) {
   const { timeline: t, review } = input;
+  const hold = review?.kind === "ths" && review.hold;
+  if (hold) {
+    const row = t?.items.find((candidate) => candidate.ref === hold.ref);
+    if (
+      t?.selected !== hold.ref ||
+      row?.book !== "stock" ||
+      row.account !== hold.account ||
+      row.date !== hold.soldOn ||
+      row.holdCurrencyConflict ||
+      !matchesThsTradeOperation(row.operation, "卖出")
+    ) {
+      return false;
+    }
+  }
   const receipt = review?.kind === "ths" && review.redemption;
   if (receipt) {
     const row = t?.items.find((candidate) => candidate.ref === receipt.ref);

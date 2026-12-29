@@ -29,6 +29,7 @@ import {
 import {
   filingSelectionText,
   isAllocationScenarioRequest,
+  isHoldScenarioRequest,
   isPeriodicRequest,
   isPersonalMemoryRequest,
   issuerName,
@@ -103,7 +104,8 @@ function evidence(filing: StoredFilingEvidence, maxLength = 5000) {
 
 // Older mandates and notes may contain a scenario copied from a prior chat.
 function noteForModel<T extends string | null | undefined>(text: T) {
-  return text && isAllocationScenarioRequest(text)
+  return text &&
+    (isAllocationScenarioRequest(text) || isHoldScenarioRequest(text))
     ? "原记录涉及私人持仓，请在本机查看。"
     : text;
 }
@@ -153,6 +155,8 @@ function resolveDisclosureQuestion(
   question: string
 ) {
   if (
+    isHoldScenarioRequest(ownerQuestion) ||
+    isHoldScenarioRequest(question) ||
     isAllocationScenarioRequest(ownerQuestion) ||
     isAllocationScenarioRequest(question)
   ) {

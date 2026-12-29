@@ -15,6 +15,7 @@ import {
   thsMonthKey,
   thsTradeActions,
 } from "./ths-history.js";
+import { holdScopeSchema } from "./ths-hold.js";
 import { redemptionScopeSchema } from "./ths-redemption.js";
 
 export const tradeCsvHeader = [
@@ -287,6 +288,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
         })
         .optional(),
       entry: z.int().positive().optional(),
+      hold: holdScopeSchema.optional(),
       redemption: redemptionScopeSchema.optional(),
       closures: closureScopeSchema.optional(),
       saleSnapshotAt: z.iso.datetime().optional(),
@@ -422,6 +424,29 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
           s.offset !== undefined
         ) &&
         (version === undefined || version === s.revision)
+      );
+    })
+    .refine((s) => {
+      const h = s.hold;
+      if (!h) {
+        return true;
+      }
+      const w = s.windowRows;
+      const replay = w?.replay ?? s.cycle;
+      if (s.redemption) {
+        return false;
+      }
+      if (replay) {
+        return h.ref === `T${replay.step}`;
+      }
+      if (w) {
+        return w.kind === "trades" && h.ref === `L${w.selected}`;
+      }
+      return (
+        s.view === "trades" &&
+        h.soldOn.startsWith(s.month) &&
+        h.account === s.account &&
+        h.ref === `#${s.account}-${s.entry}`
       );
     })
     .refine((s) => {

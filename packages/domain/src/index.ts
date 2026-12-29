@@ -104,6 +104,12 @@ export {
   type HabitTrade,
   habitRule,
 } from "./ths-habits.js";
+export {
+  checkHoldSale,
+  holdCurrencyConflict,
+  isHoldScenarioRequest,
+  simulateThsHold,
+} from "./ths-hold.js";
 export { attributeThsPeriod } from "./ths-period.js";
 export { analyzeThsPosition, readThsPosition } from "./ths-position.js";
 export {

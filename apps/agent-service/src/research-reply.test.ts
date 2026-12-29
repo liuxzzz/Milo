@@ -180,6 +180,10 @@ test("research removes a whole scenario exchange even if only the answer identif
     ...prior,
     user("试算 H1 调至 10%"),
     assistant("预计余额 3700 元"),
+    user("假如当时没卖 #1-1，估值日 2026-11-18，按原币单价 99.5"),
+    assistant("持有市值 99500 元"),
+    user("那 16 呢"),
+    assistant("假如当时没卖 · 卖出净额 12345 元"),
     user("那 13.75% 呢"),
     assistant("调仓试算结果，余额 2560 元"),
     user("再调至5%"),
@@ -289,5 +293,21 @@ test("periodic reviews cannot become issuer mandates or remote requests", async 
   )) {
     assert.ok(answer.text.includes("定期复盘"));
   }
+  assert.deepEqual(requests, []);
+});
+
+test("sale scenarios take precedence over cloud research, tracking and note writes", async (t) => {
+  const { send, requests } = session(t);
+  await Promise.all(
+    [
+      "如果我当时没有卖掉中芯国际，现在能多赚多少钱？",
+      "每周跟踪中芯国际，假如没卖 #1-1，估值日 2026-11-20，按原币单价 123.5",
+      "记下中芯国际的投资理由，持有对照试算",
+    ].map(async (question) => {
+      const result = await send([user(question)], randomUUID());
+      assert.ok(result.text.includes("交易时间线"));
+      assert.ok(!result.text.includes("123.5"));
+    })
+  );
   assert.deepEqual(requests, []);
 });

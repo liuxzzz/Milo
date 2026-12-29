@@ -3,7 +3,7 @@ import type {
   StoredThsMonth,
   ThsHistoryAccount,
 } from "@milo/contracts";
-import { thsCurrencyCode } from "@milo/domain";
+import { holdCurrencyConflict, thsCurrencyCode } from "@milo/domain";
 import {
   collectMarkets,
   knownSymbol,
@@ -178,6 +178,7 @@ function joinRecords(sources: SourceBook[], target: ClosingTarget) {
   return {
     rows: rows.sort((a, b) => a.row.date.localeCompare(b.row.date)),
     currency,
+    currencyConflict: holdCurrencyConflict(sources.map(({ book }) => book)),
   };
 }
 

@@ -12,6 +12,7 @@ import {
   analyzeThsRedemption,
   thsRedemptionCurrencyIssue,
   thsRedemptionInstrumentIssue,
+  thsTradeSide,
 } from "@milo/domain";
 import { rangeMonths } from "./ths-cycle-evidence.js";
 import { type PeriodTurn, readPeriodHistory } from "./ths-period-review.js";
@@ -338,9 +339,9 @@ export async function withRedemption(
   };
 }
 
-// A direct “最近一笔赎回” has no list origin. Build the real page for the
-// selected fund and account so returning to the timeline keeps its numbering.
-export async function monthlyRedemption(turn: Turn, answer: ChatResponse) {
+// A direct sale or redemption has no list origin. Rebuild its real page
+// so returning to the timeline keeps the source numbering.
+export async function monthlyTradeDetail(turn: Turn, answer: ChatResponse) {
   const { data } = turn;
   const scope = answer.review;
   if (
@@ -354,7 +355,11 @@ export async function monthlyRedemption(turn: Turn, answer: ChatResponse) {
   const { account, entry, symbol } = scope;
   const book = data.accounts[account - 1];
   const row = book?.transactions[entry - 1];
-  if (!(book?.kind === "fund" && row && isFundRedemption(row.operation))) {
+  if (!(book && row)) {
+    return turn.redemption ? { text: pick, review: turn.prior } : answer;
+  }
+  const sale = book.kind === "stock" && thsTradeSide(row.operation) === "卖出";
+  if (!(sale || (book.kind === "fund" && isFundRedemption(row.operation)))) {
     return turn.redemption ? { text: pick, review: turn.prior } : answer;
   }
   let detail = answer;
@@ -373,7 +378,7 @@ export async function monthlyRedemption(turn: Turn, answer: ChatResponse) {
     const ref = `#${account}-${entry}`;
     const choices = timeline?.items.map((t) => t.ref);
     if (!(timeline && choices?.includes(ref))) {
-      return { text: pick };
+      return sale ? answer : { text: pick };
     }
     detail = {
       ...answer,
