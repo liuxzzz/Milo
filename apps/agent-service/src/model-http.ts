@@ -5,20 +5,21 @@ import {
   saveModelSchema,
   verifyModelSchema,
 } from "@milo/contracts";
+import { type createModelSettings, ModelError } from "./model-settings.js";
 import {
   authorized,
-  type ChatDependencies,
+  isJson,
+  observeRequest,
   readJsonBody,
-} from "./chat-http.js";
-import { type createModelSettings, ModelError } from "./model-settings.js";
+  type ServiceAccess,
+} from "./request.js";
 import { sendJson } from "./responses.js";
 
 type Models = Pick<
   Awaited<ReturnType<typeof createModelSettings>>,
   "status" | "list" | "save"
 >;
-export interface ModelDependencies
-  extends Pick<ChatDependencies, "chatToken" | "shutdownSignal"> {
+export interface ModelDependencies extends ServiceAccess {
   models?: Models | undefined;
 }
 
@@ -68,10 +69,7 @@ export function handleModel(
     response.setHeader("allow", "GET, POST, PUT");
     return fail(response, 405);
   }
-  if (
-    request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
-    "application/json"
-  ) {
+  if (!isJson(request)) {
     return fail(response, 415);
   }
   return handleChange(request, response, deps.models, deps.shutdownSignal);
@@ -83,15 +81,11 @@ async function handleChange(
   models: Models,
   shutdownSignal?: AbortSignal
 ) {
-  const disconnected = new AbortController();
-  const cancel = () => disconnected.abort();
-  response.once("close", cancel);
-  const timeout = AbortSignal.timeout(15_000);
-  const signals = [disconnected.signal, timeout];
-  if (shutdownSignal) {
-    signals.push(shutdownSignal);
-  }
-  const signal = AbortSignal.any(signals);
+  const { signal, timeout, dispose } = observeRequest(
+    response,
+    15_000,
+    shutdownSignal
+  );
   try {
     const result = await changeModel(request, models, signal);
     if (!response.destroyed) {
@@ -111,6 +105,6 @@ async function handleChange(
       fail(response, signal.aborted ? 503 : 502);
     }
   } finally {
-    response.off("close", cancel);
+    dispose();
   }
 }

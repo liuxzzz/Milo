@@ -1,7 +1,7 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { localWebOrigin } from "@milo/agent";
 import { historyStepSchema } from "@milo/contracts";
 import type { historySyncRepository } from "@milo/db";
+import { startPollingWorker } from "./polling-worker.js";
 
 type Queue = Pick<ReturnType<typeof historySyncRepository>, "ready">;
 
@@ -38,38 +38,22 @@ export async function checkHistoryQueue(
     throw new Error("History step unavailable");
   }
 }
+
 export function startHistoryWorker(
   queue: Queue,
   token: string | undefined,
   onFailure: () => void
 ) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  async function loop(value: string) {
-    while (!signal.aborted) {
-      let pause = 4000;
-      try {
-        // biome-ignore lint/performance/noAwaitInLoops: One step at a time, with the next period gated by the persisted cooldown.
-        await checkHistoryQueue(queue, value, signal);
-      } catch {
-        if (signal.aborted) {
-          return;
-        }
-        onFailure();
-        pause = 20_000;
-      }
-      await delay(pause, undefined, { signal });
-    }
+  const credential = token?.trim();
+  if (!credential) {
+    return () => Promise.resolve();
   }
-  const done = token
-    ? loop(token).catch(() => {
-        if (!signal.aborted) {
-          onFailure();
-        }
-      })
-    : Promise.resolve();
-  return async () => {
-    controller.abort();
-    await done;
-  };
+  return startPollingWorker({
+    onFailure,
+    failureDelay: 20_000,
+    async poll(signal) {
+      await checkHistoryQueue(queue, credential, signal);
+      return 4000;
+    },
+  });
 }

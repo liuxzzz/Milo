@@ -1,48 +1,20 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-import {
-  createAgentRuntime,
-  createDeepSeekChat,
-  createInvestigationPlanner,
-  createLocalPlanner,
-  localReview,
-} from "@milo/agent";
+import { createAgentRuntime } from "@milo/agent";
 import { enabledMandateSources } from "@milo/contracts";
 import {
   assertLocalDatabaseTarget,
   createDatabase,
-  createLedgerRepository,
   createMandateRepository,
-  createThsHistoryRepository,
   historySyncRepository,
   holdingWatchRepository,
   periodicRepository,
-  readHoldingFilings,
-  readInvestmentProfile,
-  tradePriceRepository,
-  tradeRepository,
 } from "@milo/db";
-import { isTradeHabitRequest } from "@milo/domain";
-import { reviewEntryHint } from "./chat-privacy.js";
+import { createChatService } from "./chat-service.js";
 import { parseServiceConfig } from "./config.js";
 import { startHistoryWorker } from "./history-worker.js";
-import { replyToHoldings } from "./holdings-reply.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
-import { createModelSettings } from "./model-settings.js";
 import { startPeriodicWorker } from "./periodic-worker.js";
-import { habitHint, replyToResearch } from "./research-reply.js";
-
-// Only the isolated, synthetic evaluation enables a trace of executed tool names.
-function toolTrace(requestId?: string) {
-  return process.env.MILO_EVAL_TRACE === "1" && requestId
-    ? (toolsUsed: string[]) => {
-        process.stdout.write(
-          `MILO_EVAL ${JSON.stringify({ requestId, tools: toolsUsed })}\n`
-        );
-      }
-    : undefined;
-}
+import { drainAndClose } from "./shutdown.js";
 
 const main = async () => {
   const config = parseServiceConfig(process.env);
@@ -54,105 +26,26 @@ const main = async () => {
     onPoolError: () =>
       logger.error("An idle mandate database connection failed"),
   });
-  const models = config.chatToken
-    ? await createModelSettings({
-        directory:
-          process.env.MILO_MODEL_DIR || join(homedir(), ".milo", "model"),
-        fallback: config.chatModel,
-        createChat: createDeepSeekChat,
-        onCloseError: () =>
-          logger.error("Failed to stop the previous chat runtime"),
-      })
-    : undefined;
-  const investigate = config.filingReview.model
-    ? createInvestigationPlanner(config.filingReview.model)
-    : undefined;
-  const plan = config.filingReview.model
-    ? createLocalPlanner(config.filingReview.model)
-    : undefined;
   const shutdownChat = new AbortController();
-  const server = createHealthServer({
-    checkReady: runtime.checkReady,
-    chatToken: config.chatToken,
-    shutdownSignal: shutdownChat.signal,
-    models,
-    chat: models
-      ? (request, signal, requestId) => {
-          const hint = reviewEntryHint(request);
-          if (hint) {
-            return Promise.resolve({ text: hint });
-          }
-          if (request.local) {
-            return localReview(
-              request,
-              {
-                filings: {
-                  secConfigured: enabledMandateSources(
-                    config.filingReview.userAgent
-                  ).includes("sec"),
-                  read: (query) => readHoldingFilings(database.db, query),
-                },
-                prices: () => tradePriceRepository(database.db, "local").read(),
-                profile: () => readInvestmentProfile(database.db),
-                history: (month) =>
-                  createThsHistoryRepository(database.db).read("local", month),
-                historyRange: (first, last) =>
-                  createThsHistoryRepository(database.db).readRange(
-                    "local",
-                    first,
-                    last
-                  ),
-                journal: () => tradeRepository(database.db, "local").read(),
-                positionSnapshots: (start, end) =>
-                  createLedgerRepository(database.db).positionSnapshots(
-                    "local",
-                    start,
-                    end
-                  ),
-                snapshots: () =>
-                  createLedgerRepository(database.db).recentSnapshots(
-                    "local",
-                    request.allocation ? 1 : 2
-                  ),
-                plan,
-                investigate,
-              },
-              signal
-            );
-          }
-          return models.use((conversation) => {
-            if (!conversation) {
-              if (isTradeHabitRequest(request.messages.at(-1)?.content ?? "")) {
-                return Promise.resolve({ text: habitHint });
-              }
-              return Promise.resolve({
-                text: "请在模型设置中填写 DeepSeek API Key。",
-              });
-            }
-            if (request.holdingsOnly) {
-              return replyToHoldings(
-                request,
-                signal,
-                conversation,
-                database.db
-              );
-            }
-            return replyToResearch(request, signal, {
-              conversation,
-              database: database.db,
-              review: runtime.review,
-              secConfigured: !!config.filingReview.userAgent,
-              requestId,
-              reportTools: toolTrace(requestId),
-            });
-          });
-        }
-      : undefined,
-  });
-  const closeResources = () =>
-    Promise.all([database.close(), runtime.stop(), models?.close()]);
-
+  let service: Awaited<ReturnType<typeof createChatService>> | undefined;
+  let server: ReturnType<typeof createHealthServer>;
+  const closeResources = [() => database.close(), runtime.stop];
   try {
+    if (config.chatToken) {
+      service = await createChatService(
+        config,
+        database.db,
+        runtime.review,
+        () => logger.error("Failed to stop the previous chat runtime")
+      );
+    }
+    server = createHealthServer({
+      checkReady: runtime.checkReady,
+      chatToken: config.chatToken,
+      shutdownSignal: shutdownChat.signal,
+      models: service?.models,
+      chat: service?.chat,
+    });
     await runtime.start();
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
@@ -162,7 +55,7 @@ const main = async () => {
       });
     });
   } catch (error) {
-    await closeResources();
+    await drainAndClose(service ? [service.models.close] : [], closeResources);
     throw error;
   }
 
@@ -187,13 +80,6 @@ const main = async () => {
     () => logger.error("Unable to process scheduled ledger reviews"),
     holdingWatchRepository(database.db)
   );
-  const stopServices = async () => {
-    try {
-      await Promise.all([stopWorker(), stopPeriodic(), stopHistory()]);
-    } finally {
-      await closeResources();
-    }
-  };
   let shutdownStarted = false;
   const shutdown = () => {
     if (shutdownStarted) {
@@ -208,18 +94,28 @@ const main = async () => {
     }, 15_000);
     deadline.unref();
 
-    const closeHttp = new Promise<void>((resolve, reject) => {
-      server.close((error) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
+    const closeHttp = () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error) {
+            reject(error);
+          } else {
+            resolve();
+          }
+        });
+        server.closeIdleConnections();
       });
-      server.closeIdleConnections();
-    });
 
-    Promise.all([closeHttp, stopServices()])
+    drainAndClose(
+      [
+        closeHttp,
+        stopWorker,
+        stopPeriodic,
+        stopHistory,
+        ...(service ? [service.drain, service.models.close] : []),
+      ],
+      closeResources
+    )
       .then(() => {
         clearTimeout(deadline);
         logger.info("Milo agent service stopped");

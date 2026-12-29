@@ -1,7 +1,7 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { AgentRuntime } from "@milo/agent";
 import type { FilingSource } from "@milo/contracts";
 import type { createMandateRepository } from "@milo/db";
+import { startPollingWorker } from "./polling-worker.js";
 
 function reviewIssuer(source: FilingSource, issuerId: string) {
   if (source === "sec") {
@@ -30,6 +30,7 @@ export async function checkNextMandate(
     return false;
   }
   try {
+    signal.throwIfAborted();
     const prior = claim.reviewContext;
     const { findings, hasMore, followUps } = await review(
       {
@@ -69,37 +70,17 @@ export function startMandateWorker(
   sources: readonly FilingSource[],
   onFailure: () => void
 ) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const loop = async () => {
-    while (!signal.aborted) {
-      let interval = 10_000;
-      try {
-        // biome-ignore lint/performance/noAwaitInLoops: Keep one leased review in flight per worker.
-        const processed = await checkNextMandate(
-          repository,
-          review,
-          sources,
-          signal
-        );
-        if (processed) {
-          interval = 500;
-        }
-      } catch {
-        if (!signal.aborted) {
-          onFailure();
-        }
-      }
-      await delay(interval, undefined, { signal });
-    }
-  };
-  const done = loop().catch(() => {
-    if (!signal.aborted) {
-      onFailure();
-    }
+  return startPollingWorker({
+    onFailure,
+    failureDelay: 10_000,
+    async poll(signal) {
+      const processed = await checkNextMandate(
+        repository,
+        review,
+        sources,
+        signal
+      );
+      return processed ? 500 : 10_000;
+    },
   });
-  return async () => {
-    controller.abort();
-    await done;
-  };
 }

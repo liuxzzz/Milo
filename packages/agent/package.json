@@ -15,7 +15,7 @@
   "scripts": {
     "build": "tsup src/index.ts --format esm --platform node --dts --sourcemap --clean",
     "dev": "tsup src/index.ts --format esm --platform node --dts --sourcemap --watch",
-    "test": "node --import tsx --test src/workflows/*.test.ts",
+    "test": "node --import tsx --test src/*.test.ts src/workflows/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

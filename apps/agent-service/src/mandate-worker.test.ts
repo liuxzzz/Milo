@@ -56,3 +56,44 @@ test("the worker passes only the confirmed question, disclosure date and saved e
   );
   assert.equal(done, true);
 });
+
+test("a shutdown during claim releases the lease without starting another review", async () => {
+  const controller = new AbortController();
+  const lease = randomUUID();
+  const released: string[][] = [];
+  let reviewed = false;
+  await checkNextMandate(
+    {
+      claimDue() {
+        controller.abort();
+        return Promise.resolve({
+          id: "mandate",
+          source: "smic" as const,
+          issuerId: "688981",
+          cik: null,
+          question: "营收同比怎样？",
+          watchMetric: null,
+          cadence: "daily" as const,
+          latestAccession: null,
+          lease,
+          investmentProfile: null,
+          reviewContext: null,
+          priorFilingEvidence: null,
+        });
+      },
+      completeCheck: () => assert.fail("An aborted review cannot complete"),
+      failCheck(id, version) {
+        released.push([id, version]);
+        return Promise.resolve(true);
+      },
+    },
+    () => {
+      reviewed = true;
+      return Promise.resolve({ findings: [], hasMore: false });
+    },
+    ["smic"],
+    controller.signal
+  );
+  assert.equal(reviewed, false);
+  assert.deepEqual(released, [["mandate", lease]]);
+});

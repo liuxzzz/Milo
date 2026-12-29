@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   type ChatRequest,
@@ -9,48 +8,23 @@ import {
   chatRequestSchema,
   chatResponseSchema,
 } from "@milo/contracts";
+import {
+  authorized,
+  isJson,
+  observeRequest,
+  readJsonBody,
+  type ServiceAccess,
+} from "./request.js";
 import { sendJson } from "./responses.js";
 
-type ChatHandler = (
+export type ChatHandler = (
   body: ChatRequest,
   signal: AbortSignal,
   requestId?: string
 ) => Promise<ChatResponse>;
-export interface ChatDependencies {
+export interface ChatDependencies extends ServiceAccess {
   chat?: ChatHandler | undefined;
   chatTimeoutMs?: number;
-  chatToken?: string | undefined;
-  shutdownSignal?: AbortSignal;
-}
-export function authorized(header: string | undefined, token: string) {
-  const actual = Buffer.from(header ?? "");
-  const expected = Buffer.from(`Bearer ${token}`);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
-
-export async function readJsonBody(request: IncomingMessage, limit: number) {
-  if (Number(request.headers["content-length"]) > limit) {
-    return { error: "body_too_large", status: 413 } as const;
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += bytes.length;
-    if (size > limit) {
-      return { error: "body_too_large", status: 413 } as const;
-    }
-    chunks.push(bytes);
-  }
-  try {
-    const value: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
-    );
-    return { data: value, status: 200 } as const;
-  } catch {
-    // Malformed JSON and malformed UTF-8 share the same public error.
-  }
-  return { error: "invalid_json", status: 400 } as const;
 }
 
 export async function handleChat(
@@ -71,10 +45,7 @@ export async function handleChat(
   if (!deps.chat) {
     return sendJson(response, 503, { error: "chat_not_configured" });
   }
-  if (
-    request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
-    "application/json"
-  ) {
+  if (!isJson(request)) {
     return sendJson(response, 415, { error: "unsupported_media_type" });
   }
   const id = chatRequestIdSchema
@@ -103,18 +74,11 @@ async function runChat(
   requestId: string | undefined,
   deps: ChatDependencies
 ) {
-  const disconnected = new AbortController();
-  const cancel = () => disconnected.abort();
-  response.once("close", cancel);
-  if (response.destroyed) {
-    cancel();
-  }
-  const timeout = AbortSignal.timeout(deps.chatTimeoutMs ?? 90_000);
-  const signals = [disconnected.signal, timeout];
-  if (deps.shutdownSignal) {
-    signals.push(deps.shutdownSignal);
-  }
-  const signal = AbortSignal.any(signals);
+  const { signal, timeout, dispose } = observeRequest(
+    response,
+    deps.chatTimeoutMs ?? 90_000,
+    deps.shutdownSignal
+  );
   let interrupt: (() => void) | undefined;
   try {
     signal.throwIfAborted();
@@ -137,7 +101,7 @@ async function runChat(
       }
     }
   } finally {
-    response.off("close", cancel);
+    dispose();
     if (interrupt) {
       signal.removeEventListener("abort", interrupt);
     }

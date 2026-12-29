@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 import {
   checkPeriodicReviews,
   startPeriodicWorker,
@@ -151,5 +152,48 @@ test("a failed holding check cannot interrupt the report queue or expose account
   );
   assert.equal(result, true);
   assert.equal(seen.length, 3);
+  assert.deepEqual(failures, [[]]);
+});
+
+test("a synchronous holding check failure still drains all periods and allows the next poll", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const failures: unknown[][] = [];
+  let finishDaily: ((progressed: boolean) => void) | undefined;
+  const pending = new Promise<boolean>((resolve) => {
+    finishDaily = resolve;
+  });
+  let attempts = 0;
+  let watches = 0;
+  const stop = startPeriodicWorker(
+    {
+      tick: (cadence) => {
+        attempts += 1;
+        return cadence === "daily" ? pending : Promise.resolve(false);
+      },
+    },
+    (...args) => failures.push(args),
+    {
+      tick: () => {
+        watches += 1;
+        if (watches === 1) {
+          throw new Error("private ledger");
+        }
+        return Promise.resolve(false);
+      },
+    }
+  );
+  t.after(stop);
+  await flush();
+  t.mock.timers.tick(30_000);
+  assert.equal(attempts, 3);
+  assert.equal(watches, 1);
+  assert.deepEqual(failures, [[]]);
+  assert.ok(finishDaily);
+  finishDaily(true);
+  await flush();
+  t.mock.timers.tick(500);
+  await flush();
+  assert.equal(attempts, 6);
+  assert.equal(watches, 2);
   assert.deepEqual(failures, [[]]);
 });

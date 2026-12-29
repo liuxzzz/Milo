@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { type PeriodicCadence, periodicCadenceSchema } from "@milo/contracts";
 import type { holdingWatchRepository, periodicRepository } from "@milo/db";
 import {
@@ -6,6 +5,7 @@ import {
   checkHoldingChanges,
   reviewWindow,
 } from "@milo/domain";
+import { startPollingWorker } from "./polling-worker.js";
 
 type Watch = Pick<ReturnType<typeof holdingWatchRepository>, "tick">;
 type Repository = Pick<ReturnType<typeof periodicRepository>, "tick">;
@@ -19,18 +19,11 @@ export async function checkPeriodicReviews(
   onFailure: () => void,
   watch?: Watch
 ) {
-  const check = async (cadence: PeriodicCadence) => {
-    signal.throwIfAborted();
+  signal.throwIfAborted();
+  const attempt = async (work: () => Promise<boolean>) => {
     try {
-      return await repository.tick(
-        cadence,
-        now,
-        (dueAt) => reviewWindow(cadence, dueAt),
-        (input) => {
-          signal.throwIfAborted();
-          return buildPeriodicDigest(input);
-        }
-      );
+      signal.throwIfAborted();
+      return await work();
     } catch {
       if (!signal.aborted) {
         onFailure();
@@ -38,20 +31,27 @@ export async function checkPeriodicReviews(
       return false;
     }
   };
+  const check = (cadence: PeriodicCadence) =>
+    attempt(() =>
+      repository.tick(
+        cadence,
+        now,
+        (dueAt) => reviewWindow(cadence, dueAt),
+        (input) => {
+          signal.throwIfAborted();
+          return buildPeriodicDigest(input);
+        }
+      )
+    );
   const jobs = periodicCadenceSchema.options.map(check);
   if (watch) {
     jobs.push(
-      watch
-        .tick((input) => {
+      attempt(() =>
+        watch.tick((input) => {
           signal.throwIfAborted();
           return checkHoldingChanges(input);
         })
-        .catch(() => {
-          if (!signal.aborted) {
-            onFailure();
-          }
-          return false;
-        })
+      )
     );
   }
   const results = await Promise.all(jobs);
@@ -63,11 +63,10 @@ export function startPeriodicWorker(
   onFailure: () => void,
   watch?: Watch
 ) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const loop = async () => {
-    while (!signal.aborted) {
-      // biome-ignore lint/performance/noAwaitInLoops: Drain consecutive offline periods in order without overlapping polls.
+  return startPollingWorker({
+    onFailure,
+    failureDelay: 10_000,
+    async poll(signal) {
       const progressed = await checkPeriodicReviews(
         repository,
         new Date(),
@@ -75,16 +74,7 @@ export function startPeriodicWorker(
         onFailure,
         watch
       );
-      await delay(progressed ? 500 : 10_000, undefined, { signal });
-    }
-  };
-  const done = loop().catch(() => {
-    if (!signal.aborted) {
-      onFailure();
-    }
+      return progressed ? 500 : 10_000;
+    },
   });
-  return async () => {
-    controller.abort();
-    await done;
-  };
 }
