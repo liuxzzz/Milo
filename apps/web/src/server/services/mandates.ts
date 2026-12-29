@@ -67,19 +67,6 @@ export async function changeMandate(id: string, body: unknown) {
   return { action: patch.action, mandate };
 }
 
-export async function readMandateBody(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    // biome-ignore lint/style/useErrorCause: Request content can include private financial information.
-    throw new LedgerHttpError(
-      400,
-      "invalid_json",
-      "请使用有效的 JSON 提交委托。"
-    );
-  }
-}
-
 export function mandateErrorResponse(error: unknown) {
   if (error instanceof LedgerHttpError) {
     return ledgerJson(

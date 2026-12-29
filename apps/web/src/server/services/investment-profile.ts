@@ -11,8 +11,8 @@ import {
   saveInvestmentProfile,
 } from "@milo/db";
 import { checkHoldingLimit } from "@milo/domain";
-import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
+import { readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 
 export function loadProfile() {

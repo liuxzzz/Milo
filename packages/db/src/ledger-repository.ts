@@ -76,6 +76,20 @@ function requireOwner(ownerId: string) {
   }
 }
 
+const snapshotColumns = {
+  importedAt: ledgerImports.importedAt,
+  source: ledgerImports.source,
+};
+
+function snapshotVersion(
+  row?: Pick<typeof ledgerImports.$inferSelect, "source" | "importedAt">
+) {
+  return {
+    importedAt: row?.importedAt.toISOString() ?? null,
+    source: row?.source ?? null,
+  };
+}
+
 const isoDay = /^(?!0000)\d{4}-\d{2}-\d{2}$/u;
 function validDay(value: string) {
   const date = new Date(value);
@@ -119,8 +133,7 @@ export async function readAccounts(
   // One statement gives the timestamp and all accounts the same MVCC snapshot.
   const rows = await database
     .select({
-      importedAt: ledgerImports.importedAt,
-      source: ledgerImports.source,
+      ...snapshotColumns,
       account: {
         externalId: ledgerAccounts.externalId,
         name: ledgerAccounts.name,
@@ -158,6 +171,35 @@ export function createLedgerRepository(
   database: Pick<Database, "select" | "transaction">
 ) {
   return {
+    async version(ownerId: string) {
+      requireOwner(ownerId);
+      const [row] = await database
+        .select(snapshotColumns)
+        .from(ledgerImports)
+        .where(eq(ledgerImports.ownerId, ownerId));
+      return snapshotVersion(row);
+    },
+    // Keep the version and count in one statement. Never transfer the account
+    // directory or holdings JSON for a status request.
+    async status(ownerId: string) {
+      requireOwner(ownerId);
+      const [row] = await database
+        .select({
+          ...snapshotColumns,
+          holdingCount:
+            sql`coalesce(sum(jsonb_array_length(${ledgerAccounts.holdings})), 0)`.mapWith(
+              Number
+            ),
+        })
+        .from(ledgerImports)
+        .leftJoin(
+          ledgerAccounts,
+          eq(ledgerImports.ownerId, ledgerAccounts.ownerId)
+        )
+        .where(eq(ledgerImports.ownerId, ownerId))
+        .groupBy(ledgerImports.ownerId);
+      return { ...snapshotVersion(row), holdingCount: row?.holdingCount ?? 0 };
+    },
     listAccounts(ownerId: string) {
       requireOwner(ownerId);
       return readAccounts(database, ownerId);
@@ -207,6 +249,11 @@ export function createLedgerRepository(
       requireOwner(ownerId);
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new RangeError("Snapshot limit must be between 1 and 100.");
+      }
+      if (limit === 1) {
+        return readAccounts(database, ownerId).then((current) =>
+          current.importedAt ? [current] : []
+        );
       }
       // A concurrent replacement must not make the current snapshot appear twice.
       return database.transaction(

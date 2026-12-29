@@ -14,8 +14,9 @@ import {
 } from "@milo/contracts";
 import { historySyncRepository } from "@milo/db";
 import { planHistorySync, syncToday } from "@milo/domain";
-import { readBoundedJson } from "../agent-client/chat";
+import { agentToken } from "../internal-auth";
 import { LedgerHttpError } from "../ledger-access";
+import { readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 import { withLedgerAuthorization } from "./ledger";
 import { listHistory } from "./ledger-history";
@@ -67,7 +68,7 @@ export async function startHistoryRange(request: Request) {
   if (!parsed.success) {
     throw invalid();
   }
-  if (!process.env.MILO_CHAT_TOKEN?.trim()) {
+  if (!agentToken()) {
     throw new LedgerHttpError(
       503,
       "missing_agent_token",

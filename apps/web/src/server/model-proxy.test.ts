@@ -18,7 +18,7 @@ const mobile = {
 
 function configure(t: TestContext) {
   const env = {
-    MILO_CHAT_TOKEN: "internal-test-token",
+    MILO_CHAT_TOKEN: "  internal-test-token  ",
     MILO_AGENT_URL: "http://127.0.0.1:4111",
     MILO_MOBILE_ORIGIN: mobile.origin,
     MILO_MOBILE_OWNER: mobile["tailscale-user-login"],

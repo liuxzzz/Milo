@@ -1,12 +1,10 @@
 import { assertOwnerRequest, ledgerJson } from "@/server/ledger-access";
+import { readResearchJson } from "@/server/request-body";
 import {
   loadFilingInbox,
   updateFilingInbox,
 } from "@/server/services/filing-inbox";
-import {
-  mandateErrorResponse,
-  readMandateBody,
-} from "@/server/services/mandates";
+import { mandateErrorResponse } from "@/server/services/mandates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +21,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     assertOwnerRequest(request, true);
-    return ledgerJson(await updateFilingInbox(await readMandateBody(request)));
+    return ledgerJson(await updateFilingInbox(await readResearchJson(request)));
   } catch (error) {
     return mandateErrorResponse(error);
   }

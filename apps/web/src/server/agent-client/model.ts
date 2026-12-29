@@ -6,14 +6,16 @@ import {
   saveModelSchema,
   verifyModelSchema,
 } from "@milo/contracts";
+import { agentToken } from "../internal-auth";
 import { LedgerHttpError } from "../ledger-access";
-import { agentEndpoint, readBoundedJson } from "./chat";
+import { readBoundedJson } from "../request-body";
+import { agentEndpoint } from "./endpoint";
 
 export async function sendModelRequest(
   request: Request,
   send: typeof fetch = fetch
 ) {
-  const token = process.env.MILO_CHAT_TOKEN;
+  const token = agentToken();
   if (!token) {
     throw new LedgerHttpError(503, "missing_agent_token", "Agent 未配置。");
   }

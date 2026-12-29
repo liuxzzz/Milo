@@ -19,7 +19,7 @@ const chatRequest = (body: unknown, headers?: Record<string, string>) =>
 
 test("chat proxy authenticates only to the internal agent and keeps upstream diagnostics private", async (t) => {
   const original = process.env.MILO_CHAT_TOKEN;
-  process.env.MILO_CHAT_TOKEN = "unit-test-shared-secret";
+  process.env.MILO_CHAT_TOKEN = "  unit-test-shared-secret  ";
   t.after(() => {
     if (original === undefined) {
       delete process.env.MILO_CHAT_TOKEN;

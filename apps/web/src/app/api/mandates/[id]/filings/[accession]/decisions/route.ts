@@ -1,9 +1,7 @@
 import { assertOwnerRequest, ledgerJson } from "@/server/ledger-access";
+import { readResearchJson } from "@/server/request-body";
 import { addFilingDecision } from "@/server/services/filing-decisions";
-import {
-  mandateErrorResponse,
-  readMandateBody,
-} from "@/server/services/mandates";
+import { mandateErrorResponse } from "@/server/services/mandates";
 export const runtime = "nodejs";
 
 export async function POST(
@@ -14,7 +12,7 @@ export async function POST(
     assertOwnerRequest(request, true);
     const { id, accession } = await context.params;
     return ledgerJson(
-      await addFilingDecision(id, accession, await readMandateBody(request)),
+      await addFilingDecision(id, accession, await readResearchJson(request)),
       201
     );
   } catch (error) {

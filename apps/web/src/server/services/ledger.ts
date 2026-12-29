@@ -5,16 +5,15 @@ import {
 } from "@milo/connectors/ledger";
 import {
   confirmHoldingsCsvSchema,
-  csvMaxBytes,
   LedgerCsvError,
   ledgerStatusSchema,
   parseHoldingsCsv,
 } from "@milo/contracts";
 import { createLedgerRepository, LedgerSnapshotConflictError } from "@milo/db";
 import { ledgerImportMessage } from "@/lib/ledger-sync";
-import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError } from "../ledger-access";
 import { getLedgerAccessToken, hasLedgerAuthorization } from "../ledger-oauth";
+import { csvRequestLimit, readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 
 // This deployment has one local owner. Request parameters cannot select an owner.
@@ -41,25 +40,17 @@ function authorizationUnavailable() {
 
 export async function loadLedgerStatus() {
   const [snapshot, authorized] = await Promise.all([
-    loadHoldings(),
+    repository().status(owner),
     Boolean(configuredToken()) ||
       hasLedgerAuthorization().catch(() => {
         throw authorizationUnavailable();
       }),
   ]);
-  return ledgerStatusSchema.parse({
-    authorized,
-    source: snapshot.source ?? null,
-    importedAt: snapshot.importedAt,
-    holdingCount: snapshot.accounts.reduce(
-      (total, account) => total + account.holdings.length,
-      0
-    ),
-  });
+  return ledgerStatusSchema.parse({ authorized, ...snapshot });
 }
 
 export async function importHoldings(source: "ths" | "unspecified" = "ths") {
-  const snapshot = await loadHoldings();
+  const snapshot = await repository().version(owner);
   if (source === "unspecified" && snapshot.source === "csv") {
     throw new LedgerHttpError(
       409,
@@ -80,9 +71,7 @@ export async function importHoldings(source: "ths" | "unspecified" = "ths") {
 }
 
 export async function importHoldingsCsv(request: Request) {
-  // JSON escaping may double the text length. The parser separately checks
-  // the decoded UTF-8 byte count and rebuilds all rows from the original CSV.
-  const body = await readBoundedJson(request, csvMaxBytes * 2 + 1024);
+  const body = await readBoundedJson(request, csvRequestLimit);
   const input = confirmHoldingsCsvSchema.safeParse(body);
   if (!input.success) {
     throw new LedgerHttpError(

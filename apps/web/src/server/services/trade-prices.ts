@@ -1,6 +1,5 @@
 import "server-only";
 import {
-  csvMaxBytes,
   LedgerCsvError,
   parseTradePrices,
   priceTemplateSchema,
@@ -9,8 +8,8 @@ import {
 } from "@milo/contracts";
 import { createThsHistoryRepository, tradePriceRepository } from "@milo/db";
 import { priceTemplate } from "@milo/domain";
-import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError } from "../ledger-access";
+import { csvRequestLimit, readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 
 export async function readTradePrices(params: URLSearchParams) {
@@ -41,7 +40,7 @@ export async function readTradePrices(params: URLSearchParams) {
 
 export async function updateTradePrices(request: Request) {
   const input = saveTradePricesSchema.safeParse(
-    await readBoundedJson(request, csvMaxBytes * 2 + 1024)
+    await readBoundedJson(request, csvRequestLimit)
   );
   if (!input.success) {
     throw new LedgerHttpError(

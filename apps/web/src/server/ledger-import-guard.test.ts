@@ -10,6 +10,7 @@ const origin = "http://localhost:3000";
 const month = "2026-01";
 const privateData = /private-|000001/u;
 const readSnapshot = /^select .*ledger_account_imports/iu;
+const accountDetails = /ledger_accounts|holdings|external_id|total_asset/iu;
 const token = "private-test-bearer";
 const fundKey = "private-account";
 const account = { fundKey, manualId: "", rzrqFundKey: "" };
@@ -126,16 +127,7 @@ function guard(t: TestContext, replies: ToolReply[]) {
   t.mock.method(local.pool, "query", ({ text }: { text: string }) => {
     queries.push(text);
     // Read the previous successful import without opening a PostgreSQL socket.
-    const previousRow = [
-      "2026-02-01T00:00:00.000Z",
-      "ths",
-      "fund_key:private-account",
-      "private-directory",
-      null,
-      null,
-      [],
-      null,
-    ];
+    const previousRow = ["2026-02-01T00:00:00.000Z", "ths"];
     return Promise.resolve({ rows: [previousRow] });
   });
   t.after(async () => {
@@ -176,6 +168,7 @@ async function rejected(
   } else {
     assert.equal(queries.length, 1);
     assert.match(queries[0] ?? "", readSnapshot);
+    assert.doesNotMatch(queries[0] ?? "", accountDetails);
   }
   assert.equal(response.status, reason ? 502 : 401);
   assert.equal(response.headers.get("cache-control"), "private, no-store");

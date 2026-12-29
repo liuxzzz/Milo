@@ -1,5 +1,4 @@
 import "server-only";
-import { existsSync } from "node:fs";
 import {
   type ChatRequest,
   chatBodyLimit,
@@ -8,56 +7,15 @@ import {
   chatRequestSchema,
   chatResponseSchema,
 } from "@milo/contracts";
+import { agentToken } from "../internal-auth";
 import { LedgerHttpError } from "../ledger-access";
-
-export async function readBoundedJson(
-  request: Request,
-  limit = chatBodyLimit
-): Promise<unknown> {
-  if (
-    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
-    "application/json"
-  ) {
-    throw new LedgerHttpError(415, "json_required", "请使用 JSON 发送消息。");
-  }
-  const reader = request.body?.getReader();
-  if (!reader) {
-    throw new LedgerHttpError(400, "empty_request", "请先输入消息。");
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (
-      let part = await reader.read();
-      !part.done;
-      // biome-ignore lint/performance/noAwaitInLoops: Enforce the byte limit before reading the next chunk.
-      part = await reader.read()
-    ) {
-      size += part.value.length;
-      if (size > limit) {
-        await reader.cancel();
-        throw new LedgerHttpError(
-          413,
-          "chat_too_large",
-          "这段对话太长，请缩短消息后再试。"
-        );
-      }
-      chunks.push(part.value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  let payload: unknown;
-  try {
-    payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    // JSON errors may contain private parts of the prompt.
-  }
-  return payload;
-}
+import { readBoundedJson } from "../request-body";
+import { agentEndpoint } from "./endpoint";
 
 async function readChatInput(request: Request) {
-  const result = chatRequestSchema.safeParse(await readBoundedJson(request));
+  const result = chatRequestSchema.safeParse(
+    await readBoundedJson(request, chatBodyLimit)
+  );
   if (!result.success) {
     throw new LedgerHttpError(
       400,
@@ -84,36 +42,13 @@ export async function sendOwnerChat(
   return generateChat(input, requestId, request.signal, send);
 }
 
-export function agentEndpoint(path: "/chat" | "/model" = "/chat") {
-  const url = URL.parse(
-    process.env.MILO_AGENT_URL ||
-      `http://127.0.0.1:${process.env.AGENT_PORT || "4111"}`
-  );
-  const compose =
-    url?.origin === "http://agent-service:4111" && existsSync("/.dockerenv");
-  if (
-    !url ||
-    url.username ||
-    url.password ||
-    !["http:", "https:"].includes(url.protocol) ||
-    !(compose || ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname))
-  ) {
-    throw new LedgerHttpError(
-      503,
-      "invalid_agent_url",
-      "请使用本机的 Agent 服务地址。"
-    );
-  }
-  return new URL(path, url);
-}
-
 export async function generateChat(
   input: ChatRequest,
   requestId: string | null,
   signal: AbortSignal,
   send: typeof fetch = fetch
 ) {
-  const token = process.env.MILO_CHAT_TOKEN;
+  const token = agentToken();
   if (!token) {
     throw new LedgerHttpError(
       503,

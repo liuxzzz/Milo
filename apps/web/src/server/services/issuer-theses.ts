@@ -12,6 +12,7 @@ import {
   saveIssuerThesis,
 } from "@milo/db";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
+import { readResearchJson } from "../request-body";
 import { businessDatabase } from "./database";
 
 interface IssuerParams {
@@ -76,13 +77,7 @@ export function loadIssuerThesisHistory(
 
 export async function addIssuerThesis(params: IssuerParams, request: Request) {
   const key = parseIssuer(params);
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    // biome-ignore lint/style/useErrorCause: JSON errors may include private thesis text.
-    throw new LedgerHttpError(400, "invalid_json", "请提交有效的投资理由。");
-  }
+  const body = await readResearchJson(request);
   const draft = saveIssuerThesisSchema.safeParse(body);
   if (!draft.success) {
     throw new LedgerHttpError(

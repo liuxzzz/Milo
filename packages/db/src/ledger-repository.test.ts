@@ -12,6 +12,7 @@ import { ledgerAccounts, ledgerHistory, ledgerImports } from "./schema.js";
 
 import { migrateTestDatabase } from "./test-migrations.js";
 
+const missingOwner = /owner/u;
 const connectionString = process.env.MILO_TEST_DATABASE_URL;
 
 test("account imports on PostgreSQL", {
@@ -65,8 +66,22 @@ test("account imports on PostgreSQL", {
   await migrateTestDatabase(database);
 
   await t.test(
+    "status and version require an owner before querying",
+    async () => {
+      await assert.rejects(repo.status(" "), missingOwner);
+      await assert.rejects(repo.version(""), missingOwner);
+    }
+  );
+
+  await t.test(
     "a successful empty import is distinct from the first visit",
     async () => {
+      assert.deepEqual(await repo.status(owner), {
+        source: null,
+        importedAt: null,
+        holdingCount: 0,
+      });
+      assert.deepEqual(await repo.recentSnapshots(owner, 1), []);
       assert.deepEqual(await repo.listAccounts(owner), {
         accounts: [],
         importedAt: null,
@@ -78,6 +93,12 @@ test("account imports on PostgreSQL", {
       };
       assert.deepEqual(await repo.replaceAccounts(owner, [], first), empty);
       assert.deepEqual(await repo.listAccounts(owner), empty);
+      assert.deepEqual(await repo.status(owner), {
+        source: "ths",
+        importedAt: first.toISOString(),
+        holdingCount: 0,
+      });
+      assert.deepEqual(await repo.recentSnapshots(owner, 1), [empty]);
     }
   );
 
@@ -117,6 +138,16 @@ test("account imports on PostgreSQL", {
       )
     );
     assert.deepEqual(await repo.listAccounts(owner), expected);
+    assert.deepEqual(await repo.version(owner), {
+      source: "ths",
+      importedAt: second.toISOString(),
+    });
+    assert.deepEqual(await repo.status(owner), {
+      source: "ths",
+      importedAt: second.toISOString(),
+      holdingCount: 1,
+    });
+    assert.deepEqual(await repo.recentSnapshots(owner, 1), [expected]);
     const history = await repo.recentSnapshots(owner, 3);
     assert.deepEqual(history, [
       expected,
@@ -175,6 +206,15 @@ test("account imports on PostgreSQL", {
       const options = { source: "csv", expectedImportedAt: null } as const;
       assert.deepEqual(await repo.recentSnapshots(csvOwner, 2), []);
       const initial = await repo.replaceAccounts(csvOwner, csv, first, options);
+      assert.deepEqual(await repo.version(csvOwner), {
+        source: "csv",
+        importedAt: first.toISOString(),
+      });
+      assert.deepEqual(await repo.status(csvOwner), {
+        source: "csv",
+        importedAt: first.toISOString(),
+        holdingCount: 2,
+      });
       assert.deepEqual(initial, {
         accounts: csv,
         source: "csv",
@@ -368,6 +408,11 @@ test("account imports on PostgreSQL", {
         sourceAsOf: null,
         holdingsImported: false,
       };
+      assert.deepEqual(await repo.status(legacyOwner), {
+        source: "ths",
+        importedAt: first.toISOString(),
+        holdingCount: 0,
+      });
       assert.deepEqual(await repo.listAccounts(legacyOwner), {
         accounts: [directoryOnly],
         source: "ths",

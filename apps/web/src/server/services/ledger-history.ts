@@ -2,8 +2,8 @@ import "server-only";
 import { fetchThsMonth, monthEnd } from "@milo/connectors/ledger";
 import { syncThsMonthSchema, thsMonthSummarySchema } from "@milo/contracts";
 import { createThsHistoryRepository, ThsHistoryConflict } from "@milo/db";
-import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError } from "../ledger-access";
+import { readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 import { withLedgerAuthorization } from "./ledger";
 

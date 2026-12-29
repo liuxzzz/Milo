@@ -1,10 +1,10 @@
 import { assertOwnerRequest } from "@/server/ledger-access";
 import { mandateJson } from "@/server/mandate-response";
+import { readResearchJson } from "@/server/request-body";
 import {
   createMandate,
   listMandates,
   mandateErrorResponse,
-  readMandateBody,
 } from "@/server/services/mandates";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    await assertOwnerRequest(request);
+    assertOwnerRequest(request);
     return mandateJson(request, await listMandates());
   } catch (error) {
     return mandateErrorResponse(error);
@@ -21,10 +21,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await assertOwnerRequest(request, true);
+    assertOwnerRequest(request, true);
     return mandateJson(
       request,
-      await createMandate(await readMandateBody(request)),
+      await createMandate(await readResearchJson(request)),
       201
     );
   } catch (error) {

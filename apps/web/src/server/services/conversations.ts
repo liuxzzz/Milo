@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  chatBodyLimit,
   chatRequestIdSchema,
   chatRequestSchema,
   conversationMessageSchema,
@@ -16,12 +17,13 @@ import {
 } from "@milo/db";
 import { chatPayload } from "../../lib/chat-context";
 import { filingAnnouncement } from "../../lib/chat-filing";
-import { generateChat, readBoundedJson } from "../agent-client/chat";
+import { generateChat } from "../agent-client/chat";
 import {
   assertOwnerRequest,
   LedgerHttpError,
   ledgerJson,
 } from "../ledger-access";
+import { readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 
 export async function conversationRequest(
@@ -78,7 +80,7 @@ export function conversationDetail(id: string, request: Request) {
 }
 export async function answerInConversation(id: string, request: Request) {
   const input = conversationMessageSchema.safeParse(
-    await readBoundedJson(request)
+    await readBoundedJson(request, chatBodyLimit)
   );
   if (!input.success) {
     throw new ConversationError(400, "消息格式无效。");

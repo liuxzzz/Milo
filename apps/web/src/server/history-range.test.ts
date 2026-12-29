@@ -37,7 +37,7 @@ test("range sync separates private owner actions and the one-step internal callb
       process.env.MILO_CHAT_TOKEN = prior;
     }
   });
-  process.env.MILO_CHAT_TOKEN = "sample";
+  process.env.MILO_CHAT_TOKEN = " sample ";
   const id = randomUUID();
   const remote = "https://example.org";
   await Promise.all([

@@ -9,8 +9,8 @@ import {
 } from "@milo/contracts";
 import { holdingWatchRepository, periodicRepository } from "@milo/db";
 import { latestReviewDue } from "@milo/domain";
-import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
+import { readBoundedJson } from "../request-body";
 import { businessDatabase } from "./database";
 
 function invalid() {
