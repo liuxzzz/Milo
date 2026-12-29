@@ -21,10 +21,19 @@ if [ "$#" = 9 ] && [ "$*" = "compose -p $3 -f compose.yaml -f compose.override.y
 fi
 printf '%s\n' "$*" >> "$CALLS"
 case "$*" in
+    "compose version --short") printf '%s\n' "${COMPOSE_TEST_VERSION:-2.24.4}" ;;
+    "version --format "*) printf '%s\n' "${TEST_SERVER:-linux/arm64}" ;;
+    "context inspect --format "*) printf '%s\n' "${TEST_CONTEXT:-unix:///var/run/docker.sock}" ;;
     "ps -a "*) printf '%s\n' "${MANAGER:-}" ;;
     "volume ls -q "*) printf '%s\n' "${VOLUME:-}" ;;
     "load --input images.tar"|compose*" up --no-build --pull never -d --wait"|compose*" down") ;;
     *) exit 97 ;;
+esac
+"""
+LSOF = r"""#!/bin/sh
+case " ${BUSY_PORTS:-} " in
+    *" ${1#-iTCP:} "*) exit 0 ;;
+    *) exit 1 ;;
 esac
 """
 CURL = r"""#!/bin/sh
@@ -48,6 +57,7 @@ class TrialLauncherTest(unittest.TestCase):
         self.dotenv = self.app / ".env"
         self.marker = self.app / ".milo/trial-project"
         self.calls = home / "calls"
+        (self.app / "images.tar").write_bytes(b"test bundle")
         for name in ("compose.yaml", TRIAL["LAUNCHER"]):
             shutil.copyfile(ROOT / name, self.app / name)
         images = {role: {"tag": "trial/" + role + ":test"} for role in TRIAL["ROLES"]}
@@ -56,6 +66,7 @@ class TrialLauncherTest(unittest.TestCase):
             executable(self.app / (name + "-Milo.command"), TRIAL[name.upper()])
         executable(home / "docker", DOCKER)
         executable(home / "curl", CURL)
+        executable(home / "lsof", LSOF)
         # Docker Desktop normally finds Compose via the operator's own home.
         plugins = home / ".docker/cli-plugins"
         plugins.mkdir(parents=True)
@@ -93,7 +104,7 @@ class TrialLauncherTest(unittest.TestCase):
                 self.assertFalse(secret and secret in output + calls, "credential leaked")
         if fail:
             self.assertNotEqual(result.returncode, 0)
-            self.assertNotRegex(calls, r"(?m)^load |^compose |^curl ")
+            self.assertNotRegex(calls, r"(?m)^load |^compose -p |^curl ")
         elif env.get("CURL_STATUS"):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("/api/model", calls)
@@ -101,6 +112,53 @@ class TrialLauncherTest(unittest.TestCase):
         else:
             self.assertEqual(result.returncode, 0, output)
         return calls
+
+    def test_preflight_requires_local_compatible_engine_and_complete_bundle(self):
+        for flags in [
+            {"COMPOSE_TEST_VERSION": "v2.24.3"},
+            {"COMPOSE_TEST_VERSION": "2.9.5"},
+            {"TEST_SERVER": "linux/amd64"},
+            {"TEST_CONTEXT": "tcp://remote:2375"},
+            {"DOCKER_HOST": "ssh://remote"},
+        ]:
+            with self.subTest(flags=flags):
+                self.launch(fail=True, **flags)
+                self.assertFalse(self.dotenv.exists())
+                self.assertFalse(self.marker.exists())
+        (self.app / "images.tar").unlink()
+        self.launch(fail=True)
+        self.assertFalse(self.dotenv.exists())
+
+    def test_first_start_chooses_free_ports_and_preserves_them(self):
+        calls = self.launch(
+            COMPOSE_TEST_VERSION="v2.39.2-desktop.1",
+            BUSY_PORTS="3330 3331 4412 55432",
+        )
+        self.assertIn("http://127.0.0.1:3332/api/model", calls)
+        saved = self.dotenv.read_text()
+        for setting in ("PORT=3332", "AGENT_PORT=4413", "POSTGRES_PORT=55433"):
+            self.assertIn(setting, saved.splitlines())
+        flags = {"VOLUME": "milo-trial_postgres_data", "BUSY_PORTS": "3332"}
+        self.launch(fail=True, **flags)
+        self.assertIn("3332/api/model", self.launch(MANAGER=str(self.app), **flags))
+        self.assertEqual(self.dotenv.read_text(), saved)
+
+    def test_reserves_custom_ports_and_never_replaces_them(self):
+        self.dotenv.write_text("AGENT_PORT=3331\n")
+        self.launch(fail=True, BUSY_PORTS="3331")
+        self.launch(fail=True, PORT="3331")
+        self.launch(fail=True, PORT="65536")
+        self.launch(fail=True, BUSY_PORTS="3330", PORT="3330")
+        self.launch(fail=True, BUSY_PORTS=" ".join(str(i) for i in range(3330, 3365)))
+        self.assertEqual(self.dotenv.read_text(), "AGENT_PORT=3331\n")
+        self.assertIn("3332/api/model", self.launch(BUSY_PORTS="3330"))
+        self.assertIn("AGENT_PORT=3331", self.dotenv.read_text().splitlines())
+
+    def test_existing_volume_keeps_default_ports(self):
+        self.dotenv.write_text("POSTGRES_DB=" + self.record_copy() + "\n")
+        self.launch("Start", "--use-existing", fail=True,
+                    VOLUME="milo-trial_postgres_data", BUSY_PORTS="3330")
+        self.assertNotIn("PORT=", self.dotenv.read_text())
 
     def test_first_start_and_restart(self):
         calls = self.launch()

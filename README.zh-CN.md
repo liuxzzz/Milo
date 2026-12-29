@@ -170,7 +170,7 @@ Agent 服务默认运行在 `127.0.0.1:4111`。[打开 Milo](http://localhost:30
 
 ## 构建 Apple Silicon 试用包
 
-已拿到新版试用包的用户可直接阅读包内的 `TRIAL.zh-CN.md`。解压到新目录，启动 Docker Desktop，首次安装双击 `Start-Milo.command` 即可自动生成缺少的连接密钥和新库密码。已有试用数据请先按[试用包升级步骤](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)备份，避免直接迁移原库。
+已拿到新版试用包的用户可直接阅读包内的 `TRIAL.zh-CN.md`。解压到新目录，启动 Docker Desktop，首次安装双击 `Start-Milo.command` 即可自动生成缺少的连接密钥和新库密码。首次新装会避开已占用的默认端口，打开终端提示的网址。已有试用数据请先按[试用包升级步骤](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)备份，避免直接迁移原库。
 
 维护者可以从 Git 工作区为 Apple Silicon Mac 构建试用包。需要 Python 3.8+、Git、支持 Linux ARM64 的 Docker Buildx、Docker API 1.49+ 和 Compose 2.24.4+。请选择尚未使用的输出文件名。
 

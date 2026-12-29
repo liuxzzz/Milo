@@ -192,7 +192,7 @@ Open that HTTPS address on the connected phone and add it to the home screen. Ke
 
 ## Build the Apple Silicon trial archive
 
-If you already have the new trial archive, read its `TRIAL.zh-CN.md`. For a clean install, extract it into a new directory, start Docker Desktop and run `Start-Milo.command`. It generates the missing service token and a password for a new database. For existing installations, [back up and migrate a copy first](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级). The build below includes only the specified revision. Use the matching packager and launcher to verify it.
+If you already have the new trial archive, read its `TRIAL.zh-CN.md`. For a clean install, extract it into a new directory, start Docker Desktop and run `Start-Milo.command`. Open the URL printed in Terminal. On a new installation, Milo can pick an available port if a default port is busy. It generates the missing service token and a password for a new database. For existing installations, [back up and migrate a copy first](docs/BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级). The build below includes only the specified revision. Use the matching packager and launcher to verify it.
 
 From a Git checkout, maintainers can build a trial for an Apple Silicon Mac. Use Python 3.8+, Git, Docker Buildx with Linux ARM64 support, Docker API 1.49+ and Compose 2.24.4+. The output path must be new.
 

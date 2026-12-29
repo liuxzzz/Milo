@@ -48,6 +48,8 @@ docker compose down
 
 [打包与核验](../README.zh-CN.md#构建-apple-silicon-试用包)从指定 Git 版本导出源码。解压后 `Start-Milo.command` 和 `Stop-Milo.command` 调用[启动脚本](../scripts/trial-launcher.sh)。脚本按 Compose 实际配置核对项目名、管理目录和数据库卷，首次启动会生成缺少的连接密钥，新卷另生成密码。用过的目录包含私人设置，分发时只使用原始压缩包。
 
+启动前检查本机 Docker 连接、Compose 2.24.4 及以上、Linux ARM64 引擎、镜像文件与配置。macOS 首次新装通过 `lsof` 查监听端口，不向其他服务发送探测请求。默认端口占用时顺延，最多尝试后面 20 个端口，保留显式指定的其他端口，替代值持久化到 `.env`。已有卷或显式端口冲突时请先核对配置。容器已在原目录运行时允许重复启动，以 Compose 实际绑定结果为准。
+
 已有卷请先[备份、迁移副本并交接](BACKUP-RESTORE.zh-CN.md#apple-silicon-试用包升级)。同名项目在其他目录仍有容器时，脚本不会接管。项目标记 `.milo/trial-project` 记录项目名，升级时也记录已核对的副本库名，避免重启时误用原库。启动成功前会检查 Web 能否通过内部密钥调用 Agent 的模型设置接口。运行 `python3 -B -m unittest discover -s scripts -p 'test_trial_launcher.py'` 可测试配置处理与启停保护，测试只使用真实 Compose 配置解析，不启动容器。
 
 ## 包边界
@@ -91,6 +93,9 @@ Compose 为 Web 和 Agent 注入独立的 `PGHOST`、`PGPORT`、`PGDATABASE`、`
 - Milo 在 `milo` schema 保存业务数据。`0017_portfolio_history` 增加快照来源、历史快照与交易流水。迁移前已有的快照保留并标记为同花顺来源，下次成功替换时进入历史。
 - [0020_periodic_reviews](../packages/db/drizzle/0020_periodic_reviews.sql) 新建计划表 `milo.periodic_plans` 和报告表 `milo.periodic_editions`。迁移不会开启计划。升级时先执行迁移，再启动新版 Web 和 Agent。
 - [0021_daily_reviews](../packages/db/drizzle/0021_daily_reviews.sql) 扩展计划表的频率约束。原周报和月报设置保持不变，不自动创建日报计划。
+- [0022_trade_price_books](../packages/db/drizzle/0022_trade_price_books.sql) 保存独立的交易前行情及其版本。
+- [0023_holding_watch](../packages/db/drizzle/0023_holding_watch.sql) 保存持仓变化提醒设置、游标及提醒。
+- [0024_history_sync](../packages/db/drizzle/0024_history_sync.sql) 保存已确认的区间同步计划和进度。
 - Drizzle 迁移账本使用 `milo_migrations`，不会接管 Mastra 表。
 - 原生运行 Web 和 Agent 前执行 `pnpm db:migrate` 应用所有待执行迁移。
 
@@ -113,6 +118,8 @@ pnpm db:studio     # 本地数据库查看工具
 | `PUT /api/model` | 接收 `{model, apiKey?}`。重新核对模型列表，原子保存到 `deepseek.json` 并启用新实例，已有请求沿用原实例 |
 | `GET /api/ledger/status` | 读取本机授权状态、快照来源、导入时间和持仓数，不联网，不包含账户明细。已保存的凭据或刷新令牌仍可能失效 |
 | `GET /api/ledger/connect` | 主机浏览器跳转同花顺，只申请 `tools.read`。授权回调使用 PKCE 与 HttpOnly Cookie 验证，返回首页 |
+| `GET /api/ledger/history/sync` | 机主读取当前进度，可带起止月份预览本机覆盖情况 |
+| `PUT /api/ledger/history/sync` 和 `PATCH /api/ledger/history/sync` | 机主确认[启动或停止区间补齐](#按区间补齐月报) |
 | `POST /api/ledger/import?auto=1` | 首次授权完成或已有授权且无快照时触发。不会覆盖 CSV。明确同意替换后才调用无 `auto` 参数的版本 |
 | `POST /api/conversations/[id]/messages` | `holdingsOnly: true` 只复用持仓对话上下文。Agent 每轮读取一份固定的同花顺快照，工具只提供 `read_holdings`，详情每页最多 8 条 |
 
@@ -1072,3 +1079,8 @@ ego lite 检查了桌面与 390px 视口、无效密钥、模型选择和切换�
 - 用现有同花顺只读授权在隔离库补齐 2025 年。原有连续 13 份月报无变化，持仓导入时点不变。先完成 1 月，在 2 月遇到[月前重复估值](#股票月前重复估值验收--2026-12-29)而中断。修复后跳过 1 月，余下 10 个月连续完成。另验证拒绝未确认、已覆盖、旧版本与重复请求。2025 年仍没有非空基金流水和单月自然超过 100 笔的股票流水样本。
 - 完整自然年 12 份真实月报，综合复盘使用本机 Qwen 选取 3 步，核对 3 个账户，5 次查看依据再返回，共 11 轮。另问全年收益归因、时间线、收益曲线与最大回撤、资产变动、仓位、清仓和交易风格，均引用相同的 12 个版本。独立用 Python Decimal 核对可用账户的日盈亏小计和期末减期初资产，用分数逐点复算 252 个净值点的收益率、回撤、峰谷及恢复状态，两条入口一致。
 - 逐日汇总 4279 条品种记录，8 页 47 组金额与图表一致。3 天账户日盈亏、日历或品种小计有差异，另有 8 天没有品种明细。回答保留差异、缺项与币种限制，不能据此确认完整亏损原因。核验前后月报内容与版本一致，未观察到 Agent 向非回环地址发出 fetch 请求。实体手机仍待验证。
+
+### 试用包启动检查验收 · 2026-12-29
+
+- 启动脚本新增场景在改动前复现 9 处预期不符。修改后 `python3 -B -m unittest discover -s scripts -p 'test_trial_launcher.py'` 14 项通过。测试用真实 Compose 解析配置，用替身检查 Docker 命令边界、版本、凭据、端口、项目接管和探活失败。全仓 `pnpm verify` 1195 项通过，零跳过。
+- 在 macOS 真实监听 3330、3331、4412 和 55432，单独调用启动前检查和配置，Docker Desktop 28.4.0、Compose 2.39.2，自动选中 3332、4413 和 55433。重新加载保存的设置后端口一致，模拟已有卷且占用已选端口时拒绝修改配置。此项只验证准备阶段，未加载应用镜像。
