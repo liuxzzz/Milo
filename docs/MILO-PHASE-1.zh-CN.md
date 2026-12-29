@@ -88,7 +88,7 @@ flowchart LR
 
 ## 本次验证 · 2026-12-13
 
-使用 Node 24.22.3、pnpm 10.34.9 和独立 PostgreSQL 17。代码入口包括[委托事务](../packages/db/src/mandate-repository.ts)、[常驻检查](../apps/agent-service/src/mandate-worker.ts)、[中芯工作流](../packages/agent/src/workflows/smic.ts)、[SEC 可比期间](../packages/agent/src/workflows/filing-metrics.ts)、[复查排序](../packages/domain/src/review.ts)、[对话工具](../apps/agent-service/src/chat-tools.ts)和[首页](../apps/web/src/components/assistant-ui/review-home.tsx)。
+使用 Node 24.22.3、pnpm 10.34.9 和独立 PostgreSQL 17。代码入口包括[委托事务](../packages/db/src/mandate-repository.ts)、[常驻检查](../apps/agent-service/src/mandate-worker.ts)、[中芯工作流](../packages/agent/src/workflows/smic.ts)、[SEC 可比期间](../packages/agent/src/workflows/filing-metrics.ts)、[复查排序](../packages/domain/src/review.ts)、[对话工具](../apps/agent-service/src/chat-tools.ts)和[当前首页](../apps/web/src/app/page.tsx)。
 
 1. 在空库应用[迁移 0016](../packages/db/drizzle/0016_watch_metric.sql)及此前的迁移。另一个空库专用于 `MILO_TEST_DATABASE_URL`。运行 `pnpm verify`，包含格式检查、Web 与共享包构建、Taro H5 与微信小程序构建、类型检查和测试。141 项通过、0 失败，未安装 Ollama 跳过 1 项。H5 入口 305 KiB，超过 Webpack 推荐的 244 KiB。启动本地 Web 和常驻 Agent 后运行 `pnpm smoke`，6 项通过。
 2. Chromium 自动化使用 1320 × 850 和 390 × 844 两种视口。用合成理由创建每周委托，核对中芯国际毛利率和产能利用率环比，另选经营现金流同比下降。退出浏览器后，主机实际收录了 2026-11-12 发布的三季报。经营现金流从上年同季 941.112 增至 1,182.208 百万美元，增加 25.62%，未触发下降条件。两条第 8 页链接均可在页面定位。[本期原文](https://smic.cdn.shwebspace.com/uploads/6af574c6/ER_EN.pdf#page=8) · [去年同期](https://smic.cdn.shwebspace.com/uploads/6915b489/ER_EN.pdf#page=8)
