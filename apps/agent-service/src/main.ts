@@ -17,6 +17,7 @@ import {
   periodicRepository,
   readHoldingFilings,
   readInvestmentProfile,
+  tradePriceRepository,
   tradeRepository,
 } from "@milo/db";
 import { isTradeHabitRequest } from "@milo/domain";
@@ -88,6 +89,7 @@ const main = async () => {
                   ).includes("sec"),
                   read: (query) => readHoldingFilings(database.db, query),
                 },
+                prices: () => tradePriceRepository(database.db, "local").read(),
                 profile: () => readInvestmentProfile(database.db),
                 history: (month) =>
                   createThsHistoryRepository(database.db).read("local", month),

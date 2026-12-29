@@ -155,6 +155,13 @@
       "when": 1798424627113,
       "tag": "0021_daily_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798516961040,
+      "tag": "0022_trade_price_books",
+      "breakpoints": true
     }
   ]
 }

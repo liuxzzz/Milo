@@ -4,6 +4,7 @@ import {
   isHoldScenarioRequest,
   isInvestigationRequest,
   isPeriodicRequest,
+  isTradeTimingRequest,
 } from "@milo/domain";
 
 export const investigationHint =
@@ -59,6 +60,7 @@ export function modelHistory(
       replies.some(
         ({ content }) =>
           isInvestigationRequest(content) ||
+          isTradeTimingRequest(content) ||
           isAllocationScenarioRequest(content) ||
           isHoldScenarioRequest(content)
       )

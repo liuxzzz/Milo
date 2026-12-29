@@ -6,6 +6,7 @@ import type {
   ReviewScope,
   StoredThsMonth,
   TradeJournal,
+  TradePriceBook,
 } from "@milo/contracts";
 import {
   analyzePortfolio,
@@ -15,6 +16,7 @@ import {
   isAllocationScenarioRequest,
   isInvestigationRequest,
   isTradeHabitRequest,
+  isTradeTimingRequest,
   type PortfolioView,
   simulatePortfolio,
 } from "@milo/domain";
@@ -41,6 +43,7 @@ interface ReviewTools {
     start: string,
     end: string
   ) => Promise<LedgerAccountList[]>;
+  prices?: () => Promise<TradePriceBook>;
   profile?: () => Promise<InvestmentProfileSnapshot>;
   snapshots: () => Promise<LedgerAccountList[]>;
 }
@@ -80,6 +83,7 @@ function supportsJournalHabit(q: string) {
   return (
     trade.test(q) &&
     journalHabit.test(q) &&
+    !isTradeTimingRequest(q) &&
     !habitReference.test(text) &&
     !monthlyHabit.test(text.replaceAll(/\s+/gu, ""))
   );
@@ -362,6 +366,7 @@ async function reviewMonthlyLedger(
     readRange: tools.historyRange,
     investigate: tools.investigate,
     profile: tools.profile,
+    prices: tools.prices,
     today,
     signal,
   };

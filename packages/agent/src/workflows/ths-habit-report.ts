@@ -11,10 +11,16 @@ import {
   type HabitGroup,
   type HabitTrade,
   habitRule,
+  type TimingGroup,
 } from "@milo/domain";
 import { rangeLabel } from "./ths-comparison-report.js";
 import type { HabitScope } from "./ths-habit-query.js";
 import { tradingStyleReport } from "./ths-style-report.js";
+import {
+  timingEvidence,
+  timingLabels,
+  timingSummary,
+} from "./ths-timing-report.js";
 import { textField } from "./ths-trade-detail.js";
 
 type Mask = (value: string | null) => string;
@@ -58,11 +64,24 @@ function limitSummary(g: HabitGroup, rules: string[]) {
   return ` · ${label}共 ${g.trades.length} 笔，${amounts.join("，")}${more}`;
 }
 function cardGroup(
-  g: HabitGroup,
+  g: HabitGroup | TimingGroup,
   number: number,
   mask: Mask,
   limits?: string[]
 ): HabitItem {
+  if (g.kind === "timing") {
+    const { date, account, status } = g;
+    const name = instrument(g.trades[0]?.row ?? {}, mask);
+    return {
+      number,
+      kind: "timing",
+      breaches: [],
+      days: 1,
+      timing: { date, account, status },
+      title: `${date} · 账户 ${account} · ${name} · ${timingLabels[status]}`,
+      ...counts(g.trades),
+    };
+  }
   return {
     number,
     kind: g.kind,
@@ -191,7 +210,8 @@ export function renderHabits(
   rules: string[],
   directory: StoredThsMonth,
   months: StoredThsMonth[],
-  notice?: string
+  notice?: string,
+  timing: TimingGroup[] = []
 ): ChatResponse {
   const accounts = [
     ...directory.accounts,
@@ -199,12 +219,15 @@ export function renderHabits(
   ];
   const mask: Mask = (v) => textField({ accounts }, v);
   const { period, account, offset, count, view, evidence } = scope;
-  const groups = analysis[view];
+  const groups = view === "timing" ? timing : analysis[view];
   const limits = view === "deviations" ? rules : undefined;
   const page = groups
     .slice(offset, offset + size)
     .map((g, i) => cardGroup(g, offset + i + 1, mask, limits));
   const habits: ReviewHabits = {
+    ...(scope.priceRevision === undefined
+      ? {}
+      : { priceRevision: scope.priceRevision }),
     start: period.start,
     end: period.end,
     account,
@@ -220,7 +243,10 @@ export function renderHabits(
     bothCount: analysis.both.length,
     deviationCount: analysis.deviations.length,
   };
-  let body = describe(scope, analysis, rules);
+  let body =
+    view === "timing"
+      ? timingSummary(scope, analysis, timing)
+      : describe(scope, analysis, rules);
   if (evidence) {
     const g = groups[evidence.group - 1];
     if (!g) {
@@ -236,6 +262,9 @@ export function renderHabits(
       trade && selected
         ? detail(selected, trade, months, mask)
         : `G${group} 共 ${g.trades.length} 笔。按日期从新到旧排列，同日仅按原记录展示，无法确认成交先后。选 E 编号查看原始月报中的费用和备注。`;
+    if (g.kind === "timing") {
+      body = `${timingEvidence(g, mask)}\n\n${body}`;
+    }
   }
   return {
     review: scope,

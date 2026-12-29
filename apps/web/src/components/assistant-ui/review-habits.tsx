@@ -38,7 +38,7 @@ function Heading({ report, run }: { report: ReviewHabits; run: Run }) {
         </span>
       </div>
       {run !== undefined && (
-        <div className="grid grid-cols-3 gap-1 @sm:grid-cols-5">
+        <div className="grid grid-cols-3 gap-1 @lg:grid-cols-6">
           {Object.values(habitViews).map((label) =>
             label === current ? (
               <span
@@ -62,6 +62,12 @@ function Heading({ report, run }: { report: ReviewHabits; run: Run }) {
             )
           )}
         </div>
+      )}
+      {view === "timing" && !evidence && report.count > 0 && (
+        <p className="text-muted-foreground text-xs leading-5">
+          先列涨后买入和跌后卖出，再列未命中和无法核对的记录，各按时间倒序。
+          {run ? "选一组查看两日收盘价或缺少的依据。" : ""}
+        </p>
       )}
       {view === "style" && !evidence && report.count > 0 && (
         <p className="text-muted-foreground text-xs leading-5">
@@ -322,6 +328,7 @@ export function ReviewHabitsCard({
   const handler = active ? run : undefined;
   // The first answer and a selected trade begin with source notes above the card.
   const showAnswer =
+    (report.view === "timing" && report.evidence !== undefined) ||
     (!report.evidence && report.offset === 0) ||
     report.evidence?.selected !== undefined;
   useEffect(() => {

@@ -1,3 +1,5 @@
+import { isTradeTimingRequest } from "./timing-intent.js";
+
 // This check is intentionally broader than execution. A mixed or unsupported
 // personal review request must never get forwarded to a provider.
 const report =
@@ -17,6 +19,9 @@ const tradingStyle = /(?:操作|交易|投资|买卖)风格|历史决策|决策�
 const english =
   /\b(?:comprehensive|in.depth|diagnose|investigate|explain|why)\b.{0,50}\b(?:portfolio|trades?|investment[s]?|loss(?:es)?|lost|gains?|drawdown)\b/iu;
 export function isInvestigationRequest(text: string): boolean {
+  if (isTradeTimingRequest(text)) {
+    return false;
+  }
   const normalized = text.normalize("NFKC");
   const q = normalized.replaceAll(/\s+/gu, "");
   return (

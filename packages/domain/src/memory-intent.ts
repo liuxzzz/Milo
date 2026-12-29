@@ -1,4 +1,5 @@
 import { isInvestigationRequest } from "./investigation-intent.js";
+import { isTradeTimingRequest } from "./timing-intent.js";
 
 // This is a routing and privacy check only. A separate local command must
 // validate the specific memory and requested edit before anything is saved.
@@ -82,6 +83,7 @@ function privateIntent(text: string) {
     limited ||
     habitReference.test(question) ||
     isTradeStyleRequest(question) ||
+    isTradeTimingRequest(question) ||
     frequency.test(compact) ||
     roundTrip.test(compact) ||
     deviation.test(compact) ||

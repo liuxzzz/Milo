@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { StoredThsMonth, ThsHistoryAccount } from "@milo/contracts";
 import { analyzeThsHabits, habitRule } from "./ths-habits.js";
+import { analyzeTradeTiming, priceTemplate } from "./ths-trade-timing.js";
 import { describeTradingStyle } from "./ths-trading-style.js";
 
 type Row = ThsHistoryAccount["transactions"][number];
@@ -460,4 +461,118 @@ test("a sparse record with a renamed symbol, no trades or a single month cannot 
   assert.equal(empty.repeatedActivity, null);
   assert.equal(empty.medianDaily, null);
   assert.equal(empty.activeMonths, 0);
+});
+
+const tradeDay = "2026-01-07";
+const quote = {
+  date: tradeDay,
+  market: "1",
+  symbol: "000101",
+  baseDate: "2026-01-05",
+  priorDate: "2026-01-06",
+  baseClose: "100",
+  priorClose: "103",
+  adjustment: "前复权",
+  currency: "CNY",
+  source: "示例",
+} as const;
+function candidate(key: string, ...operations: string[]) {
+  const book = stock(
+    key,
+    ...operations.map((v) => row("01-07", v, quote.symbol))
+  );
+  const items = [
+    {
+      symbol: quote.symbol,
+      market: quote.market,
+      type: "stock",
+      name: "证券",
+      profit: "-789",
+    },
+  ];
+  book.attribution = {
+    total: "-789",
+    items,
+    days: [{ date: tradeDay, profit: "-789", items }],
+  };
+  return book;
+}
+function timing(data: StoredThsMonth, priorClose = "103") {
+  const analysis = read(data, [data], { ...range, end: jan });
+  return analyzeTradeTiming(analysis, [data], [{ ...quote, priorClose }]);
+}
+
+test("timing uses pre-trade closes, exact inclusive thresholds and side-specific groups", () => {
+  const a = candidate("a", "买入", "买入");
+  const b = candidate("b", "卖出");
+  const mixed = candidate("c", "买入", "卖出");
+  const fund: ThsHistoryAccount = {
+    ...candidate("d", "申购"),
+    kind: "fund",
+    cleared: null,
+  };
+  const current = month(jan, a, b, mixed, fund);
+  const original = structuredClone(current);
+  const groups = timing(current);
+  assert.deepEqual(
+    groups.map((g) => [g.account, g.status, g.trades.length]),
+    [
+      [1, "rise", 2],
+      [2, "other", 1],
+      [3, "mixed", 2],
+    ]
+  );
+  assert.equal(groups[0]?.unspecifiedCurrency, true);
+  assert.deepEqual(
+    timing(current, "97").map((g) => [g.account, g.status]),
+    [
+      [2, "fall"],
+      [1, "other"],
+      [3, "mixed"],
+    ]
+  );
+  for (const price of ["102.9999999999999999", "97.0000000000000001", "100"]) {
+    assert.deepEqual(
+      timing(current, price).map((g) => g.status),
+      ["other", "other", "mixed"]
+    );
+  }
+  assert.deepEqual(priceTemplate(current), {
+    keys: [{ date: tradeDay, symbol: quote.symbol, market: quote.market }],
+    skipped: 1,
+  });
+  assert.deepEqual(current, original);
+});
+test("timing never substitutes a transaction price, daily P&L, fund or conflicting instrument", () => {
+  const foreign = candidate("a", "买入");
+  const second = candidate("b", "买入");
+  const third = candidate("c", "卖出");
+  const fourth = candidate("d", "买入");
+  const fifth = candidate("e", "买入");
+  const sixth = candidate("f", "买入");
+  foreign.currency = "USD";
+  second.statementCurrency = "HKD";
+  third.attribution = undefined;
+  const change = (book: ThsHistoryAccount) => {
+    const item = book.attribution?.days[0]?.items?.[0];
+    assert.ok(item);
+    return item;
+  };
+  change(fourth).market = "2";
+  change(fifth).type = "fund";
+  sixth.attribution?.days[0]?.items?.push({ ...change(sixth), market: "2" });
+  const current = month(jan, foreign, second, third, fourth, fifth, sixth);
+  const groups = timing(current);
+  assert.deepEqual(
+    groups.map((g) => g.status),
+    ["currency", "currency", "identity", "missing", "identity", "identity"]
+  );
+  assert.ok(groups.every((g) => !(g.quote || g.change)));
+  assert.deepEqual(priceTemplate(current), {
+    keys: [
+      { date: tradeDay, symbol: quote.symbol, market: "1" },
+      { date: tradeDay, symbol: quote.symbol, market: "2" },
+    ],
+    skipped: 3,
+  });
 });

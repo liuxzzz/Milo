@@ -892,3 +892,17 @@ test("trade style and past decisions remain local across later successful holdin
     ],
     "已同步的月份"
   ));
+
+test("price timing requests and evidence stay out of subsequent holdings model history", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "追涨杀跌",
+      "我是不是经常追高？",
+      "我上个月有没有跌后卖出？",
+      "全面分析一下我的交易时机",
+      "Do I chase rallies and panic sell?",
+      "review my trading timing",
+    ],
+    "已同步的月份"
+  ));

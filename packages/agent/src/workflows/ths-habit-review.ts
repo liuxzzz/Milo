@@ -4,8 +4,13 @@ import {
   type InvestmentProfileSnapshot,
   investmentRules,
   type StoredThsMonth,
+  type TradePriceBook,
 } from "@milo/contracts";
-import { analyzeThsHabits, type HabitGroup } from "@milo/domain";
+import {
+  analyzeThsHabits,
+  analyzeTradeTiming,
+  type HabitGroup,
+} from "@milo/domain";
 import type { ReadThsRange } from "./ths-cycle-evidence.js";
 import {
   type HabitQuery,
@@ -17,6 +22,7 @@ import { readPeriodHistory } from "./ths-period-review.js";
 
 interface Turn {
   data: StoredThsMonth;
+  prices: (() => Promise<TradePriceBook>) | undefined;
   prior: HabitScope | undefined;
   profile: (() => Promise<InvestmentProfileSnapshot>) | undefined;
   readRange: ReadThsRange | undefined;
@@ -24,6 +30,14 @@ interface Turn {
   today: string;
 }
 const stale = "相关月报或投资原则已经更新，请重新查「操作习惯」再选编号。";
+function staleReport(view: HabitScope["view"]) {
+  return {
+    text:
+      view === "timing"
+        ? "相关月报或投资原则已更新。可问「重新核对所选月全部账户追涨杀跌」，再选择区间和账户。"
+        : stale,
+  };
+}
 const missing = "请从当前页选择有效的 G 分组编号或 E 流水编号。";
 function onPage(
   n: number | undefined,
@@ -34,7 +48,11 @@ function onPage(
   );
 }
 
-function move(query: HabitQuery, scope: HabitScope, groups: HabitGroup[]) {
+function move(
+  query: HabitQuery,
+  scope: HabitScope,
+  groups: readonly Pick<HabitGroup, "trades">[]
+) {
   const { action, number, prior } = query;
   if (!prior || action === "report") {
     return;
@@ -78,7 +96,10 @@ function move(query: HabitQuery, scope: HabitScope, groups: HabitGroup[]) {
     scope.evidence.selected = undefined;
   }
 }
-function wrongPage(scope: HabitScope, groups: HabitGroup[]) {
+function wrongPage(
+  scope: HabitScope,
+  groups: readonly Pick<HabitGroup, "trades">[]
+) {
   const { evidence } = scope;
   return (
     scope.count !== groups.length ||
@@ -86,6 +107,22 @@ function wrongPage(scope: HabitScope, groups: HabitGroup[]) {
   );
 }
 
+function previousPeriod({ prior, period }: HabitQuery) {
+  return prior?.period.start === period.start && prior.period.end === period.end
+    ? prior.period
+    : undefined;
+}
+function changedPrices(
+  { prior, action, view }: HabitQuery,
+  revision: string | null
+) {
+  return (
+    prior &&
+    action !== "report" &&
+    view === "timing" &&
+    prior.priceRevision !== revision
+  );
+}
 async function run(turn: Turn, query: HabitQuery): Promise<ChatResponse> {
   const { data, readRange, today, signal } = turn;
   const { prior, period, account, view } = query;
@@ -93,15 +130,12 @@ async function run(turn: Turn, query: HabitQuery): Promise<ChatResponse> {
     prior &&
     (prior.month !== data.month || prior.revision !== data.revision)
   ) {
-    return { text: stale };
+    return staleReport(view);
   }
   if (period.end > today) {
     return { text: "请指定截至今天的日期范围。" };
   }
-  const expected =
-    prior?.period.start === period.start && prior.period.end === period.end
-      ? prior.period
-      : undefined;
+  const expected = previousPeriod(query);
   const months = await readPeriodHistory(
     { data, readRange, today, signal, prior: undefined },
     period,
@@ -114,7 +148,7 @@ async function run(turn: Turn, query: HabitQuery): Promise<ChatResponse> {
   signal.throwIfAborted();
   const profileRevision = profile?.revision ?? null;
   if (prior && prior.profileRevision !== profileRevision) {
-    return { text: stale };
+    return staleReport(view);
   }
   const rules = investmentRules(profile?.profile ?? null);
   const analysis = analyzeThsHabits(data, months, {
@@ -125,15 +159,26 @@ async function run(turn: Turn, query: HabitQuery): Promise<ChatResponse> {
   if (typeof analysis === "string") {
     return { text: analysis };
   }
-  const groups = analysis[view];
+  const book = view === "timing" ? await turn.prices?.() : undefined;
+  signal.throwIfAborted();
+  const priceRevision = book?.revision ?? null;
+  if (changedPrices(query, priceRevision)) {
+    return { text: "行情已变更。请重新查询对应区间的「追涨杀跌」，再选编号。" };
+  }
+  const timing =
+    view === "timing"
+      ? analyzeTradeTiming(analysis, months, book?.rows ?? [])
+      : [];
+  const groups = view === "timing" ? timing : analysis[view];
   if (prior && query.action !== "report" && wrongPage(prior, groups)) {
-    return { text: stale };
+    return staleReport(view);
   }
   const scope: HabitScope = {
     kind: "habits",
     month: data.month,
     revision: data.revision,
     profileRevision,
+    ...(view === "timing" ? { priceRevision } : {}),
     period: {
       start: period.start,
       end: period.end,
@@ -145,7 +190,7 @@ async function run(turn: Turn, query: HabitQuery): Promise<ChatResponse> {
     count: groups.length,
   };
   const notice = move(query, scope, groups);
-  return renderHabits(scope, analysis, rules, data, months, notice);
+  return renderHabits(scope, analysis, rules, data, months, notice, timing);
 }
 
 export function reviewHabits(turn: Turn, question: string) {

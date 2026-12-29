@@ -128,6 +128,7 @@ test("group shortcuts only submit visible groups, other views and available page
     "G1",
     "G6",
     "交易风格",
+    "追涨杀跌",
     "反复交易",
     "同日双向",
     "原则偏差",
@@ -315,6 +316,7 @@ test("explicit trading rules only prefill a single memory edit, independent of h
     "操作习惯",
     "同日双向",
     "我最近是不是频繁交易",
+    "我是不是经常追涨杀跌？拿实际交易记录分析一下。",
     "G1",
     "E2",
   ]) {

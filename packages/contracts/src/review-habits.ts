@@ -6,8 +6,16 @@ export const habitPageSize = 6;
 const ordinal = z.int().positive();
 const count = z.int().nonnegative();
 const offset = count.multipleOf(habitPageSize);
-const view = z.enum(["days", "repeated", "both", "deviations", "style"]);
+const view = z.enum([
+  "days",
+  "repeated",
+  "both",
+  "deviations",
+  "style",
+  "timing",
+]);
 const account = ordinal.optional();
+const priceRevision = z.uuid().nullable().optional();
 const page = { count, offset };
 const selection = { group: ordinal, selected: ordinal.optional() };
 
@@ -33,6 +41,7 @@ export const habitScopeSchema = z
     month: thsMonthKey,
     revision: z.uuid(),
     profileRevision: z.uuid().nullable(),
+    priceRevision,
     period: reviewPeriodSchema,
     view,
     account,
@@ -52,16 +61,58 @@ export const habitScopeSchema = z
     const version = v.period.versions[index];
     return (
       (version === undefined || version === v.revision) &&
+      (v.view === "timing") === (v.priceRevision !== undefined) &&
       validOffset(v) &&
       (!v.evidence || visible(v.evidence.group, v))
     );
   });
 
 const label = z.string().trim().min(1).max(600);
+const timing = z.strictObject({
+  date: z.iso.date(),
+  account: ordinal,
+  status: z.enum([
+    "rise",
+    "fall",
+    "other",
+    "mixed",
+    "missing",
+    "identity",
+    "currency",
+  ]),
+});
+export type TimingStatus = z.infer<typeof timing>["status"];
+function validTimingGroup(g: {
+  kind: string;
+  days: number;
+  buys: number;
+  sells: number;
+  breaches: number[];
+  timing?: z.infer<typeof timing> | undefined;
+}) {
+  if (g.kind !== "timing") {
+    return !g.timing;
+  }
+  if (!g.timing || g.days !== 1 || g.breaches.length) {
+    return false;
+  }
+  const { status } = g.timing;
+  if (status === "mixed") {
+    return g.buys > 0 && g.sells > 0;
+  }
+  if (status === "rise") {
+    return g.sells === 0;
+  }
+  if (status === "fall") {
+    return g.buys === 0;
+  }
+  return g.buys === 0 || g.sells === 0 || status === "identity";
+}
 const group = z
   .strictObject({
     number: ordinal,
-    kind: z.enum(["day", "month", "repeat", "both"]),
+    kind: z.enum(["day", "month", "repeat", "both", "timing"]),
+    timing: timing.optional(),
     title: label,
     buys: count,
     sells: count,
@@ -73,6 +124,7 @@ const group = z
   })
   .refine(
     (g) =>
+      validTimingGroup(g) &&
       g.days <= g.buys + g.sells &&
       (g.kind !== "day" || g.days === 1) &&
       (g.kind !== "both" || (g.days === 1 && g.buys > 0 && g.sells > 0)) &&
@@ -120,6 +172,7 @@ const evidence = z
 const report = z.strictObject({
   start: z.iso.date(),
   end: z.iso.date(),
+  priceRevision,
   account,
   view,
   ...page,
@@ -154,6 +207,9 @@ function validEvidence(r: ReviewHabits) {
     e.rows.every(
       (row, i) =>
         (r.view !== "style" || row.date.slice(0, 7) === parent.title) &&
+        (!parent.timing ||
+          (row.date === parent.timing.date &&
+            row.account === parent.timing.account)) &&
         row.date >= r.start &&
         row.date <= r.end &&
         row.date <= (e.rows[i - 1]?.date ?? r.end) &&
@@ -168,6 +224,7 @@ const kindFor = {
   repeated: "repeat",
   both: "both",
   style: "month",
+  timing: "timing",
 } as const;
 
 function validMonths(r: ReviewHabits) {
@@ -212,9 +269,44 @@ function validMonths(r: ReviewHabits) {
     r.total - buys - sells >= r.activeDays - days
   );
 }
+function validTiming(r: ReviewHabits) {
+  if (r.view !== "timing") {
+    return r.priceRevision === undefined;
+  }
+  if (r.priceRevision === undefined || r.count > r.total) {
+    return false;
+  }
+  let buys = 0;
+  let sells = 0;
+  for (const g of r.groups) {
+    const item = g.timing;
+    if (
+      !item ||
+      item.date < r.start ||
+      item.date > r.end ||
+      (r.account && item.account !== r.account)
+    ) {
+      return false;
+    }
+    if (
+      !r.priceRevision &&
+      ["rise", "fall", "other", "currency"].includes(item.status)
+    ) {
+      return false;
+    }
+    buys += g.buys;
+    sells += g.sells;
+  }
+  return (
+    buys <= r.buys &&
+    sells <= r.sells &&
+    buys + sells + r.count - r.groups.length <= r.total
+  );
+}
 export const reviewHabitsSchema = report.refine((r) => {
   const sizes = {
     style: r.count,
+    timing: r.count,
     days: r.activeDays,
     repeated: r.repeatCount,
     both: r.bothCount,
@@ -234,6 +326,7 @@ export const reviewHabitsSchema = report.refine((r) => {
     r.groups.filter((g) => g.breaches.length).length <= r.deviationCount &&
     r.count === sizes[r.view] &&
     validMonths(r) &&
+    validTiming(r) &&
     matchesPage(r.groups, r) &&
     r.groups.every(
       (g) =>
@@ -281,6 +374,7 @@ export function belongsToHabits(input: {
     s.period.start === r.start &&
     s.period.end === r.end &&
     s.view === r.view &&
+    s.priceRevision === r.priceRevision &&
     s.account === r.account &&
     s.offset === r.offset &&
     s.count === r.count &&

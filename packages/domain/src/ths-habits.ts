@@ -29,7 +29,7 @@ export interface HabitAnalysis {
   days: HabitGroup[];
   deviations: HabitGroup[];
   excluded: number;
-  identified: number;
+  identified: Set<HabitTrade>;
   repeated: HabitGroup[];
   skipped: number[];
   style: HabitGroup[];
@@ -452,7 +452,7 @@ export function analyzeThsHabits(
     repeated,
     both,
     style,
-    identified: items.reduce((sum, item) => sum + item.trades.length, 0),
+    identified: new Set(items.flatMap((item) => item.trades)),
     ...comparison,
     warnings: [...warnings],
   };

@@ -119,8 +119,14 @@ export {
   thsRedemptionCurrencyIssue,
   thsRedemptionInstrumentIssue,
 } from "./ths-redemption.js";
+export {
+  analyzeTradeTiming,
+  priceTemplate,
+  type TimingGroup,
+} from "./ths-trade-timing.js";
 export { describeTradingStyle } from "./ths-trading-style.js";
 export { compareThsTrend } from "./ths-trend.js";
+export { isTradeTimingRequest } from "./timing-intent.js";
 export {
   formatSingleTrade,
   formatTradeReport,

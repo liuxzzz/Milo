@@ -5,6 +5,7 @@ import { type ReviewAction, reviewTarget } from "./review-action";
 export type HabitsAction = ReviewAction<string>;
 export const habitViews = {
   style: "交易风格",
+  timing: "追涨杀跌",
   days: "交易频率",
   repeated: "反复交易",
   both: "同日双向",

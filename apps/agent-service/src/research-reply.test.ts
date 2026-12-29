@@ -333,3 +333,19 @@ test("personal investigations preempt remote tools, notes and tracking", async (
   );
   assert.deepEqual(requests, []);
 });
+
+test("private market timing prompts and prior evidence never enter research messages", async (t) => {
+  const { send, requests } = session(t);
+  const timing = user("追涨杀跌");
+  assert.ok((await send([timing])).text.includes("已同步的月份"));
+  assert.equal(requests.length, 0);
+  await send([
+    timing,
+    assistant("private-example"),
+    user("上一页"),
+    assistant("涨后买入 private-page"),
+    user("毛利率如何"),
+  ]);
+  assert.equal(requests.length, 1);
+  assert.ok(!requests[0]?.includes("private-"));
+});

@@ -121,4 +121,5 @@ export {
   createThsHistoryRepository,
   ThsHistoryConflict,
 } from "./ths-history.js";
+export { tradePriceRepository } from "./trade-prices.js";
 export { TradeJournalConflict, tradeRepository } from "./trades.js";

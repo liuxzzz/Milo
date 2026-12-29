@@ -94,7 +94,7 @@ export function describeTradingStyle(analysis: HabitAnalysis) {
     repeatedTrades,
     repeatedActivity,
     notes: noted,
-    unclassified: trades.length - analysis.identified,
+    unclassified: trades.length - analysis.identified.size,
     bothDays: new Set(analysis.both.map((g) => g.key)).size,
     affected: new Set(deviations.flatMap((g) => g.trades)).size,
     switches: {

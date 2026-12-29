@@ -42,6 +42,8 @@ import {
   validMonth,
 } from "./history-ui";
 
+import { TradePrices } from "./trade-prices";
+
 interface PickerProps {
   hasHoldings: boolean;
   local: boolean;
@@ -300,6 +302,9 @@ function HistoryPicker({
           </Button>
         )}
       </div>
+      {workspace !== undefined && summary !== undefined && valid === true && (
+        <TradePrices key={summary.month} month={summary.month} />
+      )}
       {workspace !== undefined && (
         <ReviewLinks {...workspace} allocation={allocation} syncing={syncing} />
       )}

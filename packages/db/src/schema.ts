@@ -12,6 +12,7 @@ import type {
   PeriodicPlan,
   StoredFilingEvidence,
   ThsMonth,
+  TradePrice,
   WatchMetric,
 } from "@milo/contracts";
 import { relations, sql } from "drizzle-orm";
@@ -476,5 +477,25 @@ export const conversationTurns = miloSchema.table(
   },
   (row) => [
     index("conversation_turn_order").on(row.conversationId, row.sequence),
+  ]
+);
+
+// Owner-provided closing observations never alter a provider report.
+export const tradePriceBooks = miloSchema.table(
+  "trade_price_books",
+  {
+    ownerId: text("owner_id").primaryKey(),
+    revision: uuid("revision").notNull(),
+    importedAt: timestamp("imported_at", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    rows: jsonb("rows").$type<TradePrice[]>().notNull(),
+  },
+  (t) => [
+    check(
+      "trade_price_rows",
+      sql`jsonb_typeof(${t.rows}) = 'array' AND jsonb_array_length(${t.rows}) <= 2000`
+    ),
   ]
 );
