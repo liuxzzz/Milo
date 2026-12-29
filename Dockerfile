@@ -13,14 +13,19 @@ RUN --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked pnpm fetch
 COPY . .
 RUN --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked pnpm install --prefer-offline --frozen-lockfile
 RUN pnpm build
-RUN --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked pnpm --filter @milo/agent-service deploy --prod --legacy /output/agent
+
+FROM build AS agent-deploy
+# Package from the shared lockfile without changing the development symlinks.
+RUN --network=none --mount=type=cache,id=milo-pnpm,target=/pnpm/store,sharing=locked \
+    pnpm --filter @milo/agent-service --config.inject-workspace-packages=true \
+    --config.offline=true deploy --prod /output/agent
 
 FROM node:24.22.3-bookworm-slim AS agent
 ENV NODE_ENV=production
 ENV AGENT_HOST=0.0.0.0
 ENV AGENT_PORT=4111
 WORKDIR /app
-COPY --from=build --chown=node:node /output/agent ./
+COPY --from=agent-deploy --chown=node:node /output/agent ./
 RUN install -d -o node -g node -m 0700 /home/node/model
 USER node
 EXPOSE 4111
