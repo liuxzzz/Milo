@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { authorizedAgent } from "@/server/internal-auth";
 import { LedgerHttpError, ledgerJson } from "@/server/ledger-access";
 import { importHoldings } from "@/server/services/ledger";
 
@@ -6,16 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const token = process.env.MILO_CHAT_TOKEN;
-  const provided = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${token}`);
-  if (
-    !(
-      token &&
-      provided.length === expected.length &&
-      timingSafeEqual(provided, expected)
-    )
-  ) {
+  if (!authorizedAgent(request)) {
     return ledgerJson({ status: "unavailable" }, 403);
   }
   try {

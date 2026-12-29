@@ -116,6 +116,7 @@ export {
 } from "./chat-research.js";
 
 export * from "./conversations.js";
+export { historySyncRepository } from "./history-sync.js";
 export { readHoldingFilings } from "./holding-filings.js";
 export { holdingWatchRepository } from "./holding-watch.js";
 export {

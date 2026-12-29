@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { localCopyTime } from "@/lib/ledger-sync";
 import { cn } from "@/lib/utils";
+import { HistoryRange } from "./history-range";
 import {
   allocationMode,
   currentMonth,
@@ -41,7 +42,6 @@ import {
   takeFirstMonth,
   validMonth,
 } from "./history-ui";
-
 import { TradePrices } from "./trade-prices";
 
 interface PickerProps {
@@ -89,6 +89,8 @@ function HistoryPicker({
   const valid = validMonth(selected, latest);
   const action = syncAction(Boolean(summary), syncing);
   const connect = needsConnection || expired;
+  const [range, setRange] = useState(false);
+  const openRange = useCallback(() => setRange(true), []);
 
   const load = useCallback(async (notice = "") => {
     pending.current?.abort();
@@ -114,6 +116,16 @@ function HistoryPicker({
     return () => pending.current?.abort();
   }, [load]);
   const retry = useCallback(() => load(), [load]);
+  const closeRange = useCallback(
+    (unauthorized: boolean) => {
+      if (unauthorized) {
+        setExpired(true);
+      }
+      setRange(false);
+      void load();
+    },
+    [load]
+  );
   const choose = useCallback(
     (event: ChangeEvent<HTMLInputElement> | MouseEvent<HTMLButtonElement>) => {
       setSelected(event.currentTarget.value);
@@ -183,12 +195,32 @@ function HistoryPicker({
         : result.message
     );
   }, [rows, valid, selected, syncing, summary, load, onEnter, local]);
+  if (range) {
+    return (
+      <HistoryRange
+        month={selected}
+        needsConnection={connect}
+        onBack={closeRange}
+      />
+    );
+  }
   return (
     <>
       <div>
-        <label className="text-sm font-medium" htmlFor={id}>
-          复盘月份
-        </label>
+        <div className="flex flex-wrap items-center justify-between">
+          <label className="text-sm font-medium" htmlFor={id}>
+            复盘月份
+          </label>
+          <Button
+            className="text-success min-h-11 px-2 text-[13px]"
+            disabled={syncing}
+            onClick={openRange}
+            type="button"
+            variant="ghost"
+          >
+            按区间补齐月报
+          </Button>
+        </div>
         <Input
           aria-describedby={`${id}-history`}
           aria-invalid={!valid}
@@ -205,30 +237,15 @@ function HistoryPicker({
           className="text-muted-foreground mt-2 text-[13px] leading-5"
           id={`${id}-history`}
         >
-          跨月复盘请逐月同步。
+          跨月复盘可按区间核对缺少的月份和同步进度。
         </p>
       </div>
-      {rows && rows.length > 0 && (
-        <section aria-label="本机已同步的月份">
-          <p className="text-muted-foreground mb-2 text-sm">本机已同步</p>
-          <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto p-1">
-            {rows.map((row) => (
-              <Button
-                aria-pressed={row.month === selected}
-                className="aria-pressed:bg-accent h-11 px-3 font-mono text-[13px]"
-                disabled={syncing}
-                key={row.month}
-                onClick={choose}
-                type="button"
-                value={row.month}
-                variant="ghost"
-              >
-                {row.month}
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
+      <SavedMonths
+        choose={choose}
+        rows={rows}
+        selected={selected}
+        syncing={syncing}
+      />
       <div
         aria-live="polite"
         className="text-muted-foreground border-border border-t pt-4 text-sm leading-6 tabular-nums"
@@ -309,6 +326,43 @@ function HistoryPicker({
         <ReviewLinks {...workspace} allocation={allocation} syncing={syncing} />
       )}
     </>
+  );
+}
+
+function SavedMonths({
+  rows,
+  selected,
+  syncing,
+  choose,
+}: {
+  rows: ThsMonthSummary[] | null;
+  selected: string;
+  syncing: boolean;
+  choose: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  if (!rows?.length) {
+    return null;
+  }
+  return (
+    <section aria-label="本机已同步的月份">
+      <p className="text-muted-foreground mb-2 text-sm">本机已同步</p>
+      <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto p-1">
+        {rows.map((row) => (
+          <Button
+            aria-pressed={row.month === selected}
+            className="aria-pressed:bg-accent h-11 px-3 font-mono text-[13px]"
+            disabled={syncing}
+            key={row.month}
+            onClick={choose}
+            type="button"
+            value={row.month}
+            variant="ghost"
+          >
+            {row.month}
+          </Button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -461,7 +515,7 @@ export function FirstMonthDialog({
           单独同步月报
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
+      <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
         <DialogTitle>单独同步月报</DialogTitle>
         <DialogDescription className="leading-6">
           只读取所选月份的账本记录，不会替换持仓。同步后可在本机查流水和盈亏，无需模型密钥。
@@ -544,7 +598,7 @@ export function HistoryDialog({
           )}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
+      <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
         <DialogTitle>同花顺账本复盘</DialogTitle>
         <DialogDescription className="leading-6">
           复盘问题和账本数据留在本机，不会发给 DeepSeek。

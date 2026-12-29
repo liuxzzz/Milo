@@ -43,7 +43,9 @@ function sameContents(previous: ThsMonth, next: ThsMonth) {
   );
 }
 
-export function createThsHistoryRepository(db: Database) {
+export function createThsHistoryRepository(
+  db: Pick<Database, "transaction" | "select">
+) {
   return {
     async read(ownerId: string, month: string): Promise<StoredThsMonth | null> {
       const [row] = await db

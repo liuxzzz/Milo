@@ -14,6 +14,7 @@ import {
   createLedgerRepository,
   createMandateRepository,
   createThsHistoryRepository,
+  historySyncRepository,
   holdingWatchRepository,
   periodicRepository,
   readHoldingFilings,
@@ -24,6 +25,7 @@ import {
 import { isTradeHabitRequest } from "@milo/domain";
 import { reviewEntryHint } from "./chat-privacy.js";
 import { parseServiceConfig } from "./config.js";
+import { startHistoryWorker } from "./history-worker.js";
 import { replyToHoldings } from "./holdings-reply.js";
 import { createHealthServer } from "./http.js";
 import { startMandateWorker } from "./mandate-worker.js";
@@ -175,6 +177,11 @@ const main = async () => {
     enabledMandateSources(config.filingReview.userAgent),
     () => logger.error("Unable to poll for scheduled mandates")
   );
+  const stopHistory = startHistoryWorker(
+    historySyncRepository(database.db),
+    config.chatToken,
+    () => logger.error("Unable to advance ledger history sync")
+  );
   const stopPeriodic = startPeriodicWorker(
     periodicRepository(database.db),
     () => logger.error("Unable to process scheduled ledger reviews"),
@@ -182,7 +189,7 @@ const main = async () => {
   );
   const stopServices = async () => {
     try {
-      await Promise.all([stopWorker(), stopPeriodic()]);
+      await Promise.all([stopWorker(), stopPeriodic(), stopHistory()]);
     } finally {
       await closeResources();
     }

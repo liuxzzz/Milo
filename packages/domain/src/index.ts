@@ -31,6 +31,7 @@ export {
   secMetricSchema,
   smicMetricSchema,
 } from "./filing-interests.js";
+export * from "./history-sync.js";
 export {
   type HoldingIssuerMatch,
   type HoldingIssuerReport,

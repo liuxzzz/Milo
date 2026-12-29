@@ -169,6 +169,13 @@
       "when": 1798518120984,
       "tag": "0023_holding_watch",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798519123305,
+      "tag": "0024_history_sync",
+      "breakpoints": true
     }
   ]
 }

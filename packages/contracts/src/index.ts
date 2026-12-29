@@ -39,30 +39,8 @@ export const ledgerStatusSchema = z.strictObject({
   holdingCount: z.int().nonnegative(),
 });
 
-// Only fixed reason codes can leave an unsuccessful read of the remote ledger.
-export const ledgerImportReasonSchema = z.enum([
-  "account_mismatch",
-  "position_mismatch",
-  "period_mismatch",
-  "currency_mismatch",
-  "incomplete",
-  "pagination",
-  "invalid_data",
-  "rate_limited",
-  "timeout",
-  "unavailable",
-]);
-export type LedgerImportReason = z.infer<typeof ledgerImportReasonSchema>;
-export const ledgerSyncFailureSchema = z.object({
-  error: z.discriminatedUnion("code", [
-    z.object({
-      code: z.literal("ledger_import_failed"),
-      reason: ledgerImportReasonSchema,
-    }),
-    z.object({ code: z.literal("ledger_auth_unavailable") }),
-  ]),
-});
-
+export * from "./history-sync.js";
+export * from "./ledger-issues.js";
 export type LedgerAccount = z.infer<typeof ledgerAccountSchema>;
 export type LedgerHolding = z.infer<typeof ledgerHoldingSchema>;
 export type LedgerAccountList = z.infer<typeof ledgerAccountListSchema>;

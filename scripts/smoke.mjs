@@ -175,3 +175,18 @@ assert.ok(
   "Unexpected holding alert response"
 );
 process.stdout.write("PASS Local holding watch and alert inbox\n");
+
+const range = await fetch(new URL("/api/ledger/history/sync", webUrl), {
+  signal: AbortSignal.timeout(5000),
+});
+assert.equal(range.status, 200, "Could not read local monthly sync progress");
+const progress = await range.json().catch(() => null);
+assert.ok(
+  typeof progress?.today === "string" &&
+    progress.plan === null &&
+    (progress.job === null || typeof progress.job?.status === "string"),
+  "Unexpected monthly sync progress"
+);
+process.stdout.write(
+  "PASS Local monthly sync progress without an external request\n"
+);

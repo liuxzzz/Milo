@@ -25,6 +25,8 @@ The setup script creates a local `.env` from `.env.example` and generates a rand
 
 If you have neither a Tonghuashun snapshot nor a saved month, select **单独同步月报** and choose a month. If prompted, connect Tonghuashun on the host computer. When you return, reopen **单独同步月报**, check the month and select **同步并开始复盘**. This imports the monthly report without importing positions or replacing a CSV.
 
+For a longer review, open **按区间补齐月报** from **单独同步月报** or **本机复盘**. Choose 1–13 consecutive months. **核对范围** checks local coverage. Once you confirm, the host fetches missing or short reports in order, waiting at least 40 seconds between months. You can close the tab and return to check progress. After an interruption, choose **上次范围** and review the remaining gaps. To fetch new trades for a day already covered, use **重新同步** for that month.
+
 For a first holdings import, select **连接同花顺** on the host and then **同步持仓** when you return. From a monthly report, open **持仓设置** to find these controls. If you have CSV holdings, only **替换并同步** authorizes replacing them. Authorization and imports require network access. You can save investment principles and set up daily, weekly, or monthly reviews before connecting a ledger. Use **设置 DeepSeek** later if you want to enable holdings chat. Your current review stays local.
 
 **Holdings chat with DeepSeek**

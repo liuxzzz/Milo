@@ -3,6 +3,9 @@ import type {
   ConversationTurn,
   FilingDecision,
   FilingSource,
+  HistoryFailure,
+  HistoryJob,
+  HistoryPlan,
   HoldingWatchResult,
   InvestmentPreferences,
   LedgerAccount,
@@ -548,5 +551,39 @@ export const holdingAlerts = miloSchema.table(
     index("holding_alert_unread")
       .on(row.ownerId)
       .where(sql`${row.readAt} IS NULL`),
+  ]
+);
+
+// Only one confirmed range can run for this owner. Imported months keep their
+// own revision history when a later range replaces this progress record.
+export const historySyncs = miloSchema.table(
+  "history_syncs",
+  {
+    ownerId: text("owner_id").primaryKey(),
+    id: uuid("id").notNull(),
+    plan: jsonb("plan").$type<HistoryPlan>().notNull(),
+    status: text("status").$type<HistoryJob["status"]>().notNull(),
+    startedAt: timestamp("started_at", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    nextAt: timestamp("next_at", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    completed: integer("completed").notNull(),
+    failure: text("failure").$type<HistoryFailure>(),
+    attempt: uuid("attempt"),
+    tries: integer("tries").notNull(),
+  },
+  (r) => [
+    check(
+      "history_sync_state",
+      sql`${r.status} IN ('waiting','running','stopped','failed','completed') AND (${r.status}='running')=(${r.attempt} IS NOT NULL) AND (${r.status}='failed')=(${r.failure} IS NOT NULL)`
+    ),
+    check(
+      "history_sync_counts",
+      sql`${r.completed} BETWEEN 0 AND 13 AND ${r.tries} BETWEEN 0 AND 2`
+    ),
   ]
 );
