@@ -69,10 +69,49 @@ function statementReader(
 }
 
 type StatementReader = ReturnType<typeof statementReader>;
+// A stock series can repeat the opening valuation once on the following
+// calendar day, still before this month. Keep the original reference only
+// when all three balances agree exactly and the repeat has explicit zero P&L.
+function repeatedOpening(
+  trend: Record<string, unknown>[],
+  { startDate, endDate }: StatementReader["range"]
+) {
+  const [first, second, current] = trend;
+  if (!(first && second && current)) {
+    return false;
+  }
+  const date = parseDay(second.time);
+  if (date >= startDate) {
+    return false;
+  }
+  const prior = parseDay(first.time);
+  const firstDay = parseDay(current.time);
+  const profit = amount(second.dailyProfitLoss);
+  if (
+    firstDay < startDate ||
+    firstDay > endDate ||
+    Date.parse(date) - Date.parse(prior) !== 86_400_000 ||
+    !profit ||
+    !zeroAmount.test(profit)
+  ) {
+    return false;
+  }
+  const previousMonth = new Date(startDate);
+  previousMonth.setUTCDate(0);
+  if (!prior.startsWith(previousMonth.toISOString().slice(0, 7))) {
+    return false;
+  }
+  return ["netValueIndex", "netAsset", "totalAsset"].every((key) => {
+    const before = amount(first[key]);
+    return before !== null && before === amount(second[key]);
+  });
+}
+
 function profitSummary(
   raw: unknown,
   reader: StatementReader,
-  emptyFund: boolean
+  kind: ThsHistoryAccount["kind"],
+  inactive: boolean
 ) {
   const data = reader.summary(raw);
   const { startDate, endDate: through } = reader.range;
@@ -87,7 +126,7 @@ function profitSummary(
   const trend = data.netValueTrend.map(reader.row);
   // An inactive fund can echo a single quote from a different month.
   // Never attach an undated total to the requested period in this case.
-  if (emptyFund && trend.length === 1) {
+  if (kind === "fund" && inactive && trend.length === 1) {
     const date = parseDay(trend[0]?.time);
     if (date < startDate || date > through) {
       return {
@@ -101,7 +140,11 @@ function profitSummary(
   // It is not a daily profit for the requested month.
   // It may precede a weekend or an exchange holiday.
   let openingNav: ThsHistoryAccount["openingNav"];
+  const repeated = kind === "stock" && repeatedOpening(trend, reader.range);
   const daily = trend.flatMap((row, index) => {
+    if (index === 1 && repeated) {
+      return [];
+    }
     const date = parseDay(row.time);
     if (index === 0 && date < startDate && trend.length > 1) {
       const netValue = amount(row.netValueIndex);
@@ -299,7 +342,8 @@ async function readAccount(
   const profit = profitSummary(
     await call("queryPnlSummary", range),
     reader,
-    kind === "fund" && !cash && !transactions.length
+    kind,
+    !(cash || transactions.length)
   );
   // The calendar endpoint expects the whole month. The shared schema still
   // bounds returned days by the actual Shanghai cutoff and rejects duplicates.

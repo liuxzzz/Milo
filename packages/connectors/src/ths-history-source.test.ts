@@ -194,3 +194,73 @@ test("matching fund aliases, omitted fields and inactive fund quotes remain supp
     assets: { fundId: "F", custId: other, fund: null },
   });
 });
+
+const reference = {
+  time: "20261029",
+  totalAsset: "1200",
+  netAsset: "1100",
+  netValueIndex: "1.0325",
+  dailyProfitLoss: "6",
+};
+const repeated = { ...reference, time: "20261030", dailyProfitLoss: "0.00" };
+test("one flat extra pre-month stock quote keeps the opening reference without adding a day", async () => {
+  const result = await read({
+    pnl: { ...summary, netValueTrend: [reference, repeated, day] },
+  });
+  assert.deepEqual(result.accounts[0]?.openingNav, {
+    date: "2026-10-29",
+    netValue: "1.0325",
+  });
+  assert.deepEqual(
+    result.accounts[0]?.daily.map((item) => item.date),
+    ["2026-11-15"]
+  );
+  assert.equal(result.accounts[0]?.profit, "20");
+});
+test("a second prior point cannot hide activity, uncertain balances, a wrong account or unordered dates", async () => {
+  await Promise.all([
+    ...[
+      { dailyProfitLoss: null },
+      { dailyProfitLoss: "1e-30" },
+      { netValueIndex: "1.032500001" },
+      { netAsset: null },
+      { totalAsset: "1201" },
+      { fundKey: other },
+      { currency: "USD" },
+      { truncated: true },
+      { time: reference.time },
+      { time: "20261028" },
+      { time: "20261201" },
+    ].map((fields) =>
+      reject({
+        pnl: {
+          ...summary,
+          netValueTrend: [reference, { ...repeated, ...fields }, day],
+        },
+      })
+    ),
+    reject({ pnl: { ...summary, netValueTrend: [reference, repeated] } }),
+    reject({
+      pnl: {
+        ...summary,
+        netValueTrend: [
+          reference,
+          repeated,
+          { ...repeated, time: "20261031" },
+          day,
+        ],
+      },
+    }),
+    reject({
+      pnl: {
+        ...summary,
+        netValueTrend: [{ ...reference, time: "20260930" }, repeated, day],
+      },
+    }),
+    reject({
+      accounts: { fund_id: [{ id: "F", name: "示例" }] },
+      assets: { fund: cash },
+      pnl: { ...summary, netValueTrend: [reference, repeated, day] },
+    }),
+  ]);
+});
