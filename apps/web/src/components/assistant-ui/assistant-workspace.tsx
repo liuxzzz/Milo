@@ -20,11 +20,7 @@ import {
   type ReviewPositionChart,
   type ReviewTimeline,
 } from "@milo/contracts";
-import {
-  isAllocationScenarioRequest,
-  isPeriodicRequest,
-  isPersonalMemoryRequest,
-} from "@milo/domain";
+import { isAllocationScenarioRequest } from "@milo/domain";
 import {
   type ReactNode,
   useCallback,
@@ -35,12 +31,13 @@ import {
 } from "react";
 import { allocationAction, latestAllocation } from "./allocation-ui";
 import { calendarTarget } from "./calendar-ui";
-import { readDraft, writeDraft } from "./chat-session";
+import { localPanelFor, readDraft, writeDraft } from "./chat-session";
 import {
   addConversation,
   ConversationApiError,
   conversationApi,
   errorText,
+  watchBusyConversation,
 } from "./conversation-api";
 import { bindCurveAction } from "./curve-ui";
 import { habitsTarget } from "./habits-ui";
@@ -62,10 +59,7 @@ import {
   validMonth,
 } from "./history-ui";
 import { bindInvestigation } from "./investigation-ui";
-import { MemoryDialog } from "./memory-dialog";
-import { PeriodicDialog } from "./periodic-dialog";
-import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
-import { parseMemoryEdit } from "./personal-memory";
+import { type LocalPanel, LocalTools } from "./local-tools";
 import { positionTarget } from "./position-ui";
 import { bindReviewAction, type ReviewRequest } from "./review-action";
 import { MiloThread } from "./thread";
@@ -154,15 +148,9 @@ export function AssistantWorkspace({
   modelConfigured: boolean;
 }) {
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
-  const inbox = usePeriodicInbox();
-  const [periodic, setPeriodic] = useState<string | null>(null);
-  const openPeriodic = useCallback(() => setPeriodic(""), []);
-  const closePeriodic = useCallback(() => setPeriodic(null), []);
+  const [panel, setPanel] = useState<LocalPanel | null>(null);
   const [syncPrompt, setSyncPrompt] = useState<string | null>(null);
   const clearPrompt = useCallback(() => setSyncPrompt(null), []);
-  const [memory, setMemory] = useState<string | null>(null);
-  const openMemory = useCallback(() => setMemory(""), []);
-  const closeMemory = useCallback(() => setMemory(null), []);
   const [before, setBefore] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const canSelect = useCallback(
@@ -188,49 +176,53 @@ export function AssistantWorkspace({
   const alive = useRef<boolean>(false);
   const initialized = useRef<boolean>(false);
   const version = useRef(0);
-  const load = useCallback(async () => {
+  const reload = useCallback(async (signal?: AbortSignal) => {
     version.current += 1;
     const revision = version.current;
-    if (!initialized.current) {
-      await addConversation(id);
-      initialized.current = true;
-    }
-    const page = conversationPageSchema.parse(await conversationApi(path));
-    if (!alive.current || revision !== version.current) {
-      return;
-    }
-    setTurns(page.turns);
-    setBefore(page.before);
-    setRemoteBusy(
-      Boolean(page.busyUntil && Date.parse(page.busyUntil) > Date.now())
-    );
-    setReady(true);
-    setError("");
-  }, []);
-  const reload = useCallback(async () => {
+    const current = () =>
+      alive.current && !signal?.aborted && revision === version.current;
     try {
-      await load();
+      if (!initialized.current) {
+        await addConversation(id, signal);
+        if (!current()) {
+          return;
+        }
+        initialized.current = true;
+      }
+      const page = conversationPageSchema.parse(
+        await conversationApi(path, undefined, signal)
+      );
+      if (!current()) {
+        return;
+      }
+      setTurns(page.turns);
+      setBefore(page.before);
+      setRemoteBusy(
+        Boolean(page.busyUntil && Date.parse(page.busyUntil) > Date.now())
+      );
+      setReady(true);
+      setError("");
     } catch (cause) {
-      if (alive.current) {
+      if (current()) {
         setError(errorText(cause));
       }
     }
-  }, [load]);
+  }, []);
   useEffect(() => {
+    const controller = new AbortController();
     alive.current = true;
-    void reload();
+    void reload(controller.signal);
     return () => {
       alive.current = false;
       version.current += 1;
+      controller.abort();
     };
   }, [reload]);
 
   useEffect(() => {
-    if (!remoteBusy) {
-      return;
+    if (remoteBusy) {
+      return watchBusyConversation(reload);
     }
-    const timer = window.setInterval(reload, 1500);
-    return () => window.clearInterval(timer);
   }, [remoteBusy, reload]);
 
   const recoverConflict = useCallback(
@@ -316,16 +308,10 @@ export function AssistantWorkspace({
       if (!question) {
         return;
       }
-      if (isPeriodicRequest(question)) {
+      const kind = localPanelFor(question);
+      if (kind) {
         writeDraft("", draftId);
-        setPeriodic(question);
-        return;
-      }
-      // Memory commands open a local confirmation form. Never append the
-      // text to the shared transcript or send it as a holdings question.
-      if (isPersonalMemoryRequest(question) || parseMemoryEdit(question)) {
-        writeDraft("", draftId);
-        setMemory(question);
+        setPanel({ kind, command: question });
         return;
       }
       // Keep hypothetical allocations on this host even when the composer
@@ -523,6 +509,9 @@ export function AssistantWorkspace({
   );
   const curveAction = bindCurveAction(lastTurn, month, blocked, submitReview);
   const interrupted = lastTurn?.answer === null && sameScope(lastTurn, month);
+  const busyNotice = error
+    ? "连接中断，正在重新读取对话…"
+    : "Milo 正在完成这段对话的回答…";
   const issue = error || (interrupted ? "上次提问还没有收到回答。" : "");
   const messages = useMemo(() => displayMessages(turns), [turns]);
   const runtime = useExternalStoreRuntime({
@@ -561,23 +550,22 @@ export function AssistantWorkspace({
         )}
         ledger={ledger}
         local={local}
+        localTools={
+          <LocalTools
+            onChange={setPanel}
+            onReview={reportBlocked ? undefined : reviewEdition}
+            onSync={blocked ? undefined : setSyncPrompt}
+            panel={panel}
+          />
+        }
         model={model}
         modelConfigured={modelConfigured}
         month={month}
-        notice={remoteBusy ? "Milo 正在完成这段对话的回答…" : notice}
-        onMemory={openMemory}
-        onOlder={before ? older : undefined}
-        onPeriodic={openPeriodic}
+        notice={remoteBusy ? busyNotice : notice}
+        onOlder={before && !remoteBusy ? older : undefined}
         onRetry={retry}
         onSelectMonth={selectMonth}
         paging={paging}
-        periodicButton={
-          <PeriodicButton
-            failed={inbox.failed}
-            onOpen={openPeriodic}
-            unread={inbox.unread}
-          />
-        }
         positionAction={bindReviewAction(
           positionTarget(lastTurn, month, blocked),
           submitReview
@@ -589,18 +577,6 @@ export function AssistantWorkspace({
         syncPrompt={syncPrompt}
         timelineAction={timelineAction(lastTurn, month, blocked, submitReview)}
       />
-      {periodic !== null && (
-        <PeriodicDialog
-          command={periodic}
-          onClose={closePeriodic}
-          onReview={reportBlocked ? undefined : reviewEdition}
-          onSync={blocked ? undefined : setSyncPrompt}
-          onUpdate={inbox.refresh}
-        />
-      )}
-      {memory !== null && (
-        <MemoryDialog command={memory} onClose={closeMemory} />
-      )}
     </AssistantRuntimeProvider>
   );
 }

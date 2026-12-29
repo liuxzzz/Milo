@@ -103,9 +103,9 @@ function answer(habits: ReviewHabits): ConversationTurn {
   });
 }
 
-test("the habits shortcut can restart after a completed report", () => {
+test("the habits card labels its selected month and can restart after a completed report", () => {
   const review = answer(days);
-  assert.equal(historyLabel(month, review.review), "操作习惯");
+  assert.equal(historyLabel(month, review.review), "所选月 2025-11");
   assert.deepEqual(startMonthlyReport(month, "操作习惯", review), {
     local: true,
     historyMonth: month,

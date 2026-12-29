@@ -15,8 +15,13 @@ import {
   reviewPositionChartSchema,
   reviewTimelineSchema,
 } from "@milo/contracts";
-import { isPeriodicRequest, isPersonalMemoryRequest } from "@milo/domain";
-import { ArrowUp, CornerDownRight, RefreshCw, Square } from "lucide-react";
+import {
+  ArrowUp,
+  ChartNoAxesColumn,
+  CornerDownRight,
+  RefreshCw,
+  Square,
+} from "lucide-react";
 import {
   type ChangeEvent,
   type ReactNode,
@@ -55,6 +60,7 @@ import { InvestigationEvidence } from "./review-investigation";
 import { ReviewPosition } from "./review-position";
 import { ReviewTimelineCard } from "./review-timeline";
 import type { TimelineAction } from "./timeline-ui";
+import { composerInputId } from "./use-dialog-focus";
 import type { LedgerConnection } from "./use-ledger";
 
 function SourceText({ children }: { children?: ReactNode }) {
@@ -158,13 +164,15 @@ function useReviewCards() {
     historyLabel,
   } = metadata;
   const review = typeof historyLabel === "string";
+  const cards = review ? metadata : {};
+  const label = review ? `本机 · ${historyLabel}` : undefined;
   return {
-    historyLabel,
-    charts: metadata.charts,
-    calendars: metadata.calendars,
-    curves: metadata.curves,
-    holdingFilings: metadata.holdingFilings,
-    allocationChart: metadata.allocationChart,
+    origin: cards.allocationChart === undefined ? label : "本机核算",
+    charts: cards.charts,
+    calendars: cards.calendars,
+    curves: cards.curves,
+    holdingFilings: cards.holdingFilings,
+    allocationChart: cards.allocationChart,
     drawdownDays:
       !review || drawdownDays === undefined
         ? undefined
@@ -214,7 +222,7 @@ function ConversationMessage({
   curveAction: CurveAction | undefined;
 }) {
   const {
-    historyLabel,
+    origin,
     charts,
     closures,
     calendars,
@@ -242,14 +250,12 @@ function ConversationMessage({
         </div>
       ) : (
         <>
-          <p className="mb-1 flex flex-wrap items-baseline gap-x-3 font-serif text-xl font-semibold tracking-tight">
-            Milo
-            {typeof historyLabel === "string" && (
-              <span className="text-success font-sans text-xs font-medium tracking-normal tabular-nums">
-                本机复盘 · {historyLabel}
-              </span>
-            )}
-          </p>
+          <span className="sr-only">Milo：</span>
+          {origin !== undefined && (
+            <p className="text-success mb-1 text-xs font-medium tabular-nums">
+              {origin}
+            </p>
+          )}
           {positionChart !== undefined && (
             <ReviewPosition ask={positionAction?.ask} chart={positionChart} />
           )}
@@ -271,16 +277,14 @@ function ConversationMessage({
               <MessagePrimitive.Parts />
             </div>
           )}
-          {typeof historyLabel === "string" && charts !== undefined && (
-            <ReviewFigures charts={charts} />
-          )}
-          {typeof historyLabel === "string" && calendars !== undefined && (
+          {charts !== undefined && <ReviewFigures charts={charts} />}
+          {calendars !== undefined && (
             <ReviewCalendarList
               ask={calendarAction?.ask}
               calendars={calendars}
             />
           )}
-          {typeof historyLabel === "string" && curves !== undefined && (
+          {curves !== undefined && (
             <ReviewCurveList ask={curveAction?.ask} curves={curves} />
           )}
           {drawdownDays !== undefined && (
@@ -309,14 +313,13 @@ function ConversationMessage({
             <ReviewHabitsCard ask={habitsAction?.ask} report={habits} />
           )}
           <InvestigationEvidence action={investigationAction} />
-          {typeof historyLabel === "string" &&
-            allocationChart !== undefined && (
-              <ReviewAllocation
-                ask={allocationAction?.ask}
-                chart={allocationChart}
-              />
-            )}
-          {typeof historyLabel === "string" && holdingFilings !== undefined && (
+          {allocationChart !== undefined && (
+            <ReviewAllocation
+              ask={allocationAction?.ask}
+              chart={allocationChart}
+            />
+          )}
+          {holdingFilings !== undefined && (
             <ReviewHoldingFilings
               ask={allocationAction?.ask}
               canOpenArchive={allocationAction?.canOpenArchive === true}
@@ -336,8 +339,6 @@ interface Controls {
   model: ReactNode;
   modelConfigured: boolean;
   month: string | null;
-  onMemory: () => void;
-  onPeriodic: () => void;
   onSelectMonth: (month: string | null, report?: MonthlyQuestion) => void;
   resumeMonth: string | null;
   syncPrompt: string | null;
@@ -415,7 +416,7 @@ function composerLabels(month: string | null, hasHoldings: boolean) {
   if (month === allocationMode) {
     return {
       label: "本机持仓分布问题",
-      prompt: "输入 H1 看明细，也可以问「试算 H1 调至 10%」或「持仓财报」",
+      prompt: "问持仓分布、调仓试算或持仓财报",
     };
   }
   return month
@@ -437,8 +438,6 @@ function Composer({
   model,
   modelConfigured,
   month,
-  onMemory,
-  onPeriodic,
   clearPrompt,
   resumeMonth,
   syncPrompt,
@@ -460,11 +459,7 @@ function Composer({
   }, [aui, id]);
   const saveDraft = useCallback(
     (event: ChangeEvent<HTMLTextAreaElement>) => {
-      const text = event.target.value;
-      writeDraft(
-        isPersonalMemoryRequest(text) || isPeriodicRequest(text) ? "" : text,
-        id
-      );
+      writeDraft(event.target.value, id);
     },
     [id]
   );
@@ -511,6 +506,7 @@ function Composer({
           "placeholder:text-muted-foreground block max-h-[min(30dvh,12rem)] min-h-14 w-full resize-none bg-transparent px-2 py-1.5 text-base leading-7 outline-none sm:text-[17px]",
           month && "min-h-[4.25rem] sm:min-h-14"
         )}
+        id={composerInputId}
         maxLength={maxQuestionLength}
         onChange={saveDraft}
         placeholder={ready ? prompt : "正在读取对话…"}
@@ -519,36 +515,33 @@ function Composer({
         submitMode="enter"
         unstable_insertNewlineOnTouchEnter
       />
-      <div className="flex items-center gap-1 sm:gap-2">
+      <div
+        className={cn(
+          "flex items-center min-[361px]:gap-1 sm:gap-2",
+          month && "flex-wrap"
+        )}
+      >
         {!month && model}
         <HistoryDialog
           clearPrompt={clearPrompt}
           disabled={disabled}
-          hasHoldings={hasHoldings}
           local={local}
           month={month}
+          needsConnection={ledger.snapshot?.authorized === false}
           onEnter={switchMode}
-          onMemory={onMemory}
-          onPeriodic={onPeriodic}
           syncPrompt={syncPrompt}
         />
         <div className="flex-1" />
         {month && modelConfigured && hasHoldings ? (
           <Button
             aria-label="切回 DeepSeek 持仓问答"
-            className="text-muted-foreground h-11 px-2 text-[13px]"
+            className="text-muted-foreground h-11 px-1 text-[13px] min-[361px]:px-2"
             disabled={disabled}
             onClick={holdings}
             type="button"
             variant="link"
           >
-            {month === allocationMode ? (
-              "切回 DeepSeek"
-            ) : (
-              <>
-                切回<span className="hidden sm:inline">DeepSeek</span>持仓
-              </>
-            )}
+            切回 DeepSeek
           </Button>
         ) : (
           <SyncButton ledger={ledger} local={local} running={running} />
@@ -557,7 +550,7 @@ function Composer({
           <ComposerPrimitive.Cancel asChild>
             <Button
               aria-label="停止回答"
-              className="size-11 shrink-0 rounded-full"
+              className="ml-auto size-11 shrink-0 rounded-full"
               onClick={refocus}
               size="icon"
               type="button"
@@ -569,7 +562,7 @@ function Composer({
           <ComposerPrimitive.Send asChild>
             <Button
               aria-label="发送问题"
-              className="size-11 shrink-0 rounded-full"
+              className="ml-auto size-11 shrink-0 rounded-full"
               onClick={refocus}
               size="icon"
               type="submit"
@@ -591,11 +584,11 @@ interface ThreadProps extends Controls {
   habitsAction: HabitsAction | undefined;
   id: string;
   investigationAction: InvestigationAction | undefined;
+  localTools: ReactNode;
   notice: string;
   onOlder: (() => Promise<void>) | undefined;
   onRetry: () => Promise<void>;
   paging: boolean;
-  periodicButton: ReactNode;
   positionAction: PositionAction | undefined;
   ready: boolean;
   recoveredDraft: { question: string } | null;
@@ -615,12 +608,10 @@ export function MiloThread({
   model,
   modelConfigured,
   month,
-  onMemory,
-  onPeriodic,
   clearPrompt,
   resumeMonth,
   syncPrompt,
-  periodicButton,
+  localTools,
   onSelectMonth,
   id,
   ready,
@@ -652,7 +643,7 @@ export function MiloThread({
       <ThreadPrimitive.Viewport
         aria-label="对话记录"
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5",
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5",
           empty && "hidden"
         )}
         scrollToBottomOnInitialize
@@ -692,29 +683,13 @@ export function MiloThread({
       </ThreadPrimitive.Viewport>
       <div
         className={cn(
-          "mx-auto flex w-full max-w-[44.5rem] shrink-0 flex-col px-5",
+          "mx-auto flex w-full max-w-[44.5rem] shrink-0 flex-col px-3 sm:px-5",
           empty
             ? "my-auto pt-10 pb-[max(2.5rem,12dvh)]"
             : "pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-8"
         )}
       >
         {empty && <h1 className="milo-signature mb-9 text-center">Milo</h1>}
-        {empty && month === allocationMode && hasHoldings && (
-          <div className="mb-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-            <Button
-              className="bg-sheet min-h-11 rounded-full"
-              disabled={!ready || running || ledger.pending}
-              onClick={showAllocation}
-              type="button"
-              variant="outline"
-            >
-              查看持仓分布
-            </Button>
-            <span className="text-muted-foreground text-[13px]">
-              点「本机复盘」选择月份或查看投资原则
-            </span>
-          </div>
-        )}
         <div className="text-muted-foreground text-sm leading-6">
           <p aria-live="polite" className="mb-2 px-2 empty:hidden">
             {status}
@@ -755,32 +730,44 @@ export function MiloThread({
           model={model}
           modelConfigured={modelConfigured}
           month={month}
-          onMemory={onMemory}
-          onPeriodic={onPeriodic}
           onSelectMonth={onSelectMonth}
           ready={ready}
           resumeMonth={resumeMonth}
           running={running}
           syncPrompt={syncPrompt}
         />
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-2">
-          {month ? (
-            <p
-              className="text-success mr-auto text-[13px] leading-5 text-pretty"
-              role="status"
-            >
-              复盘仅在本机处理，不会发给 DeepSeek。
-            </p>
-          ) : (
-            <p
-              className="text-muted-foreground mr-auto text-[13px] leading-5 text-pretty"
-              role="status"
-            >
-              DeepSeek 会收到你的问题、相关持仓和近期持仓对话。
-            </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1">
+          <p
+            className={cn(
+              "mr-auto px-2 text-[13px] leading-5 text-pretty",
+              month ? "text-success" : "text-muted-foreground"
+            )}
+            role="status"
+          >
+            {month
+              ? "仅在本机处理"
+              : "DeepSeek 会收到问题、相关持仓和近期持仓对话。"}
+          </p>
+          {!(modelConfigured && hasHoldings) && (
+            <div className="min-w-0 sm:order-last">{model}</div>
           )}
-          {!(modelConfigured && hasHoldings) && model}
-          {periodicButton}
+          <div className="flex max-w-full flex-wrap items-center justify-center max-sm:basis-full sm:ml-auto">
+            {hasHoldings && (
+              <Button
+                aria-label="持仓分布"
+                className="text-muted-foreground min-h-11 min-w-11 gap-1.5 text-[13px] font-normal has-[>svg]:px-2"
+                disabled={!ready || running || ledger.pending}
+                onClick={showAllocation}
+                title="查看最新持仓分布"
+                type="button"
+                variant="ghost"
+              >
+                <ChartNoAxesColumn aria-hidden />
+                持仓分布
+              </Button>
+            )}
+            {localTools}
+          </div>
         </div>
       </div>
     </ThreadPrimitive.Root>

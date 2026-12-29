@@ -60,7 +60,6 @@ export function InvestigationEvidence({
       className="mt-4 space-y-3 border-t pt-3 text-sm"
       ref={card}
     >
-      <h4 className="font-medium">核对复盘依据</h4>
       {owners.map((account) => {
         const label = account ? `账户 ${account}` : "全部账户";
         const group = options.filter((a) => a.account === account);

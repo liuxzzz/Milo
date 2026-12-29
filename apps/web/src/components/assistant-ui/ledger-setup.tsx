@@ -38,7 +38,7 @@ function ledgerPrompt(
     return "同花顺已连接。点「同步持仓」导入当前持仓。";
   }
   return localReview
-    ? "连接同花顺后，可单独同步持仓或月报。"
+    ? "只读同步持仓或月报到本机。"
     : "授权后，持仓将只读同步到本机。";
 }
 

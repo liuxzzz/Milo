@@ -1,7 +1,4 @@
-import {
-  type ConversationTurn,
-  conversationSummarySchema,
-} from "@milo/contracts";
+import { conversationSummarySchema } from "@milo/contracts";
 
 export class ConversationApiError extends Error {
   readonly status: number;
@@ -41,16 +38,32 @@ export async function conversationApi(
   }
   return data;
 }
-export async function addConversation(
-  id: string,
-  imported?: ConversationTurn[]
-) {
+export async function addConversation(id: string, signal?: AbortSignal) {
   return conversationSummarySchema.parse(
-    await conversationApi("", { id, imported })
+    await conversationApi("", { id }, signal)
   );
 }
 export function errorText(cause: unknown) {
   return cause instanceof ConversationApiError
     ? cause.message
     : "连接中断，请重试。";
+}
+
+// A slow page read must complete before the next poll. A fixed interval can
+// invalidate every response on a connection slower than the polling period.
+export function watchBusyConversation(
+  reload: (signal: AbortSignal) => Promise<void>
+) {
+  const controller = new AbortController();
+  async function poll() {
+    await reload(controller.signal);
+    if (!controller.signal.aborted) {
+      timer = setTimeout(poll, 1500);
+    }
+  }
+  let timer = setTimeout(poll, 1500);
+  return () => {
+    controller.abort();
+    clearTimeout(timer);
+  };
 }

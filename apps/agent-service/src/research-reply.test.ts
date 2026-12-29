@@ -134,7 +134,7 @@ test("scenario routing preserves local holdings, CSV and monthly workflows", () 
     const hint = reviewEntryHint(
       chatRequestSchema.parse({ ...mode, messages })
     );
-    assert.ok(hint?.includes("「本机复盘」→「查看持仓分布」"));
+    assert.ok(hint?.includes("输入框下方的「持仓分布」"));
   }
   assert.equal(
     reviewEntryHint({ messages: [user("中芯国际毛利率是否降到10%")] }),
@@ -161,7 +161,7 @@ test("allocation scenarios bypass research, notes and issuer commands", async (t
     questions.map((q) => send([user(q)], randomUUID()))
   );
   for (const { text } of answers) {
-    assert.ok(text.includes("「本机复盘」→「查看持仓分布」"));
+    assert.ok(text.includes("输入框下方的「持仓分布」"));
     assert.ok(!text.includes("10%"));
   }
   const subsequent = await send(

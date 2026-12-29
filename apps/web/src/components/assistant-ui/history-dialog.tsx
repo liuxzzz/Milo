@@ -1,14 +1,7 @@
 "use client";
 
 import type { ThsMonthSummary } from "@milo/contracts";
-import {
-  ArrowUpRight,
-  Bell,
-  CalendarDays,
-  ChartNoAxesColumn,
-  NotebookPen,
-  RefreshCw,
-} from "lucide-react";
+import { CalendarDays, RefreshCw } from "lucide-react";
 import {
   type ChangeEvent,
   type MouseEvent,
@@ -45,12 +38,10 @@ import {
 import { TradePrices } from "./trade-prices";
 
 interface PickerProps {
-  hasHoldings: boolean;
   local: boolean;
   month: string | null;
+  needsConnection: boolean;
   onEnter: (month: string, report?: MonthlyQuestion) => void;
-  onMemory: () => void;
-  onPeriodic: () => void;
 }
 
 function syncAction(saved: boolean, syncing: boolean) {
@@ -60,21 +51,13 @@ function syncAction(saved: boolean, syncing: boolean) {
   return syncing ? { ...action, label: "正在同步…" } : action;
 }
 
-type WorkspaceLinks = Pick<
-  PickerProps,
-  "hasHoldings" | "onMemory" | "onPeriodic"
->;
-
 function HistoryPicker({
   local,
   month,
   onEnter,
-  workspace,
-  needsConnection = false,
-}: Pick<PickerProps, "local" | "month" | "onEnter"> & {
-  workspace?: WorkspaceLinks;
-  needsConnection?: boolean;
-}) {
+  workspace = false,
+  needsConnection,
+}: PickerProps & { workspace?: boolean }) {
   const id = useId();
   const latest = currentMonth();
   const [selected, setSelected] = useState(
@@ -127,13 +110,13 @@ function HistoryPicker({
     [load]
   );
   const choose = useCallback(
-    (event: ChangeEvent<HTMLInputElement> | MouseEvent<HTMLButtonElement>) => {
+    (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
       setSelected(event.currentTarget.value);
-      if (rows && !expired) {
+      if (rows) {
         setError("");
       }
     },
-    [rows, expired]
+    [rows]
   );
   const enter = useCallback(() => onEnter(selected), [onEnter, selected]);
   const openReport = useCallback(
@@ -147,7 +130,6 @@ function HistoryPicker({
     },
     [onEnter, summary, valid, syncing]
   );
-  const allocation = useCallback(() => onEnter(allocationMode), [onEnter]);
   const reconnect = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
       if (workspace || summary) {
@@ -221,66 +203,70 @@ function HistoryPicker({
             按区间补齐月报
           </Button>
         </div>
-        <Input
-          aria-describedby={`${id}-history`}
-          aria-invalid={!valid}
-          className="bg-sheet mt-2 h-12 min-w-0 font-mono"
-          disabled={syncing}
-          id={id}
-          max={latest}
-          onChange={choose}
-          placeholder="YYYY-MM"
-          type="month"
-          value={selected}
-        />
-        <p
-          className="text-muted-foreground mt-2 text-[13px] leading-5"
-          id={`${id}-history`}
-        >
-          跨月复盘可按区间核对缺少的月份和同步进度。
-        </p>
+        <div className="flex items-center gap-2">
+          <Input
+            aria-invalid={!valid}
+            className="bg-sheet h-12 min-w-0 flex-1 font-mono"
+            disabled={syncing}
+            id={id}
+            max={latest}
+            onChange={choose}
+            placeholder="YYYY-MM"
+            type="month"
+            value={selected}
+          />
+          {rows && rows.length > 0 && (
+            <select
+              aria-label="本机已同步的月份"
+              className="border-input bg-sheet focus-visible:outline-ring h-12 rounded-lg border px-2 text-sm focus-visible:outline-2"
+              disabled={syncing}
+              onChange={choose}
+              value=""
+            >
+              <option disabled value="">
+                已存 {rows.length} 期
+              </option>
+              {rows.map(({ month: saved }) => (
+                <option key={saved} value={saved}>
+                  {saved}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
-      <SavedMonths
-        choose={choose}
-        rows={rows}
-        selected={selected}
-        syncing={syncing}
-      />
       <div
         aria-live="polite"
-        className="text-muted-foreground border-border border-t pt-4 text-sm leading-6 tabular-nums"
+        className="text-muted-foreground text-[13px] leading-5 tabular-nums"
       >
         {!valid && <p>请选择不晚于 {latest} 的月份（北京时间）。</p>}
         {!(rows || error) && <p>正在读取本机记录…</p>}
         {rows !== null && valid && (
           <MonthStatus
             local={local}
-            needsConnection={needsConnection}
+            needsConnection={connect}
             summary={summary}
           />
         )}
         {error.length > 0 && <p className="text-destructive">{error}</p>}
       </div>
-      {workspace !== undefined &&
-        summary !== undefined &&
-        valid === true &&
-        monthlyReports.map(({ label, detail, question }) => (
-          <Button
-            className="bg-sheet h-auto min-h-14 w-full flex-wrap justify-start gap-y-1 whitespace-normal shadow-none"
-            disabled={syncing}
-            key={question}
-            onClick={openReport}
-            type="button"
-            value={question}
-            variant="outline"
-          >
-            {label}
-            <span className="text-muted-foreground text-xs font-normal">
-              {detail}
-            </span>
-            <ArrowUpRight aria-hidden className="ml-auto" />
-          </Button>
-        ))}
+      {workspace && summary !== undefined && valid === true && (
+        <div className="grid grid-cols-3 gap-2">
+          {monthlyReports.map(({ label, question }) => (
+            <Button
+              className="bg-sheet h-11 min-w-0 px-1 text-[13px] shadow-none"
+              disabled={syncing}
+              key={question}
+              onClick={openReport}
+              type="button"
+              value={question}
+              variant="outline"
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {!rows && error.length > 0 && (
           <Button className="h-11" onClick={retry} type="button">
@@ -319,50 +305,10 @@ function HistoryPicker({
           </Button>
         )}
       </div>
-      {workspace !== undefined && summary !== undefined && valid === true && (
+      {workspace && summary !== undefined && valid === true && (
         <TradePrices key={summary.month} month={summary.month} />
       )}
-      {workspace !== undefined && (
-        <ReviewLinks {...workspace} allocation={allocation} syncing={syncing} />
-      )}
     </>
-  );
-}
-
-function SavedMonths({
-  rows,
-  selected,
-  syncing,
-  choose,
-}: {
-  rows: ThsMonthSummary[] | null;
-  selected: string;
-  syncing: boolean;
-  choose: (event: MouseEvent<HTMLButtonElement>) => void;
-}) {
-  if (!rows?.length) {
-    return null;
-  }
-  return (
-    <section aria-label="本机已同步的月份">
-      <p className="text-muted-foreground mb-2 text-sm">本机已同步</p>
-      <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto p-1">
-        {rows.map((row) => (
-          <Button
-            aria-pressed={row.month === selected}
-            className="aria-pressed:bg-accent h-11 px-3 font-mono text-[13px]"
-            disabled={syncing}
-            key={row.month}
-            onClick={choose}
-            type="button"
-            value={row.month}
-            variant="ghost"
-          >
-            {row.month}
-          </Button>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -396,85 +342,6 @@ function MonthStatus({
     );
   }
   return <p>本机还没有这个月的数据。同步后可直接提问。</p>;
-}
-
-function ReviewLinks({
-  hasHoldings,
-  onMemory,
-  onPeriodic,
-  allocation,
-  syncing,
-}: WorkspaceLinks & { allocation: () => void; syncing: boolean }) {
-  return (
-    <>
-      <div className="border-border grid grid-cols-2 gap-2 border-t pt-3">
-        <Button
-          className="bg-sheet h-auto min-h-14 flex-wrap gap-x-1.5 gap-y-0.5 whitespace-normal shadow-none"
-          disabled={syncing}
-          onClick={onMemory}
-          type="button"
-          variant="outline"
-        >
-          <NotebookPen aria-hidden className="text-success" />
-          个人记忆
-          <span className="text-muted-foreground w-full text-xs font-normal">
-            目标、期限、风险偏好与原则
-          </span>
-        </Button>
-        <Button
-          className="bg-sheet h-auto min-h-14 flex-wrap gap-x-1.5 gap-y-0.5 whitespace-normal shadow-none"
-          disabled={syncing}
-          onClick={onPeriodic}
-          type="button"
-          variant="outline"
-        >
-          <Bell aria-hidden className="text-success" />
-          定期复盘
-          <span className="text-muted-foreground w-full text-xs font-normal">
-            日报、周报、月报
-          </span>
-        </Button>
-      </div>
-      {hasHoldings === true && (
-        <div>
-          <Button
-            className="bg-sheet min-h-14 w-full justify-start shadow-none"
-            disabled={syncing}
-            onClick={allocation}
-            type="button"
-            variant="outline"
-          >
-            <ChartNoAxesColumn aria-hidden className="text-success" />
-            查看持仓分布
-            <span className="text-muted-foreground text-xs font-normal">
-              无需月报
-            </span>
-            <ArrowUpRight aria-hidden className="ml-auto" />
-          </Button>
-          <p className="text-muted-foreground mt-2 text-[13px] leading-5">
-            选中持仓可试算目标仓位。问「持仓财报」查看本机已收录的披露，也可以为持仓公司新建跟踪委托。
-          </p>
-        </div>
-      )}
-      <details className="text-muted-foreground text-[13px] leading-5">
-        <summary className="focus-visible:outline-ring hover:text-foreground min-h-11 cursor-pointer rounded-sm py-3 focus-visible:outline-2">
-          复盘问法和数据要求
-        </summary>
-        <ul className="list-disc space-y-2 pl-5">
-          <li>问「最近两个月的净转入」，再问「按月明细」或「收益归因」。</li>
-          <li>
-            问「交易时间线」或「最近一次清仓的交易时间线」。选中股票卖出，可试算「假如当时没卖」。核对清仓成本需要从建仓到清仓的完整流水。
-          </li>
-          <li>
-            问「这周的仓位变化图」，Milo 还会核对本机已有的同花顺持仓快照。
-          </li>
-          <li>
-            也可以问「盈亏日历」「收益曲线和最大回撤」或「最近三个月，哪些股票持续拖累收益？」
-          </li>
-        </ul>
-      </details>
-    </>
-  );
 }
 
 export function FirstMonthDialog({
@@ -515,10 +382,10 @@ export function FirstMonthDialog({
           单独同步月报
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
+      <DialogContent className="bg-sheet max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain rounded-2xl p-5 sm:max-w-md sm:p-6">
         <DialogTitle>单独同步月报</DialogTitle>
         <DialogDescription className="leading-6">
-          只读取所选月份的账本记录，不会替换持仓。同步后可在本机查流水和盈亏，无需模型密钥。
+          只读同步所选月份，不会替换持仓。
         </DialogDescription>
         {month !== null && (
           <HistoryPicker
@@ -534,12 +401,10 @@ export function FirstMonthDialog({
 }
 
 export function HistoryDialog({
-  hasHoldings,
+  needsConnection,
   local,
   month,
   onEnter,
-  onMemory,
-  onPeriodic,
   syncPrompt,
   clearPrompt,
   disabled,
@@ -559,15 +424,7 @@ export function HistoryDialog({
     },
     [clearPrompt]
   );
-  const periodic = useCallback(() => {
-    setOpen(false);
-    onPeriodic();
-  }, [onPeriodic, setOpen]);
-  const memory = useCallback(() => {
-    setOpen(false);
-    onMemory();
-  }, [onMemory, setOpen]);
-  const modeLabel = month === allocationMode ? "持仓分布" : month;
+  const modeLabel = month === allocationMode ? null : month;
   const enter = useCallback(
     (value: string, report?: MonthlyQuestion) => {
       setOpen(false);
@@ -580,7 +437,7 @@ export function HistoryDialog({
       <DialogTrigger asChild>
         <Button
           className={cn(
-            "h-11 gap-1.5 px-2 text-[13px] has-[>svg]:px-2",
+            "h-11 gap-1.5 px-2 text-[13px] has-[>svg]:px-1 min-[361px]:has-[>svg]:px-2",
             month ? "text-success" : "text-muted-foreground font-normal"
           )}
           disabled={disabled}
@@ -588,27 +445,24 @@ export function HistoryDialog({
           variant="ghost"
         >
           <CalendarDays aria-hidden className="hidden sm:block" />
-          <span
-            className={month === allocationMode ? "max-sm:sr-only" : undefined}
-          >
-            本机复盘
-          </span>
+          本机复盘
           {modeLabel !== null && (
             <span className="font-mono text-xs">{modeLabel}</span>
           )}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto rounded-2xl p-5 sm:max-w-md sm:p-7">
-        <DialogTitle>同花顺账本复盘</DialogTitle>
+      <DialogContent className="bg-sheet max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain rounded-2xl p-5 sm:max-w-md sm:p-6">
+        <DialogTitle>月报复盘</DialogTitle>
         <DialogDescription className="leading-6">
-          复盘问题和账本数据留在本机，不会发给 DeepSeek。
+          只在本机复盘，不会发给 DeepSeek。
         </DialogDescription>
         {open === true && (
           <HistoryPicker
             local={local}
             month={syncPrompt ?? month}
+            needsConnection={needsConnection}
             onEnter={enter}
-            workspace={{ hasHoldings, onMemory: memory, onPeriodic: periodic }}
+            workspace
           />
         )}
       </DialogContent>

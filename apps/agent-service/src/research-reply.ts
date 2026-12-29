@@ -15,7 +15,7 @@ import {
 import { createChatTools } from "./chat-tools.js";
 
 export const memoryHint =
-  "请点「本机复盘」里的「个人记忆」，在本机查看或管理投资原则、偏好和投资期限。";
+  "请在首页打开「个人记忆」，管理本机复盘使用的投资原则、偏好和投资期限。";
 export const habitHint =
   "请点「本机复盘」，选择已同步的月份，再问「交易风格」「操作习惯」或「原则偏差」。";
 

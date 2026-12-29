@@ -2,64 +2,62 @@
 
 import { type ModelSettings, modelSettingsSchema } from "@milo/contracts";
 import { CalendarDays } from "lucide-react";
+import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { AssistantWorkspace } from "./assistant-workspace";
 import { FirstMonthDialog } from "./history-dialog";
 import {
   allocationMode,
   hasThsHoldings,
   readSelectedMonth,
+  rememberReviewForReconnect,
   savedMonths,
   savedReviewMonth,
-  saveSelectedMonth,
   validMonth,
   type WelcomeReport,
   welcomeReport,
   workspaceId,
 } from "./history-ui";
 import { LedgerSetup } from "./ledger-setup";
-import { MemoryLauncher } from "./memory-dialog";
-import { ModelControl, ModelForm, requestModel } from "./model-form";
-import { PeriodicDialog } from "./periodic-dialog";
-import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
+import { type LocalPanel, LocalTools } from "./local-tools";
+import { ModelControl, requestModel } from "./model-form";
 import { useLedger } from "./use-ledger";
 
-interface WelcomeLinks {
-  onReport?: ((month: string, question?: string) => void) | undefined;
-}
-
-function LocalControls({ onReport }: WelcomeLinks) {
-  const [open, setOpen] = useState(false);
-  const { unread, failed, refresh } = usePeriodicInbox();
-  const show = useCallback(() => setOpen(true), []);
-  const close = useCallback(() => setOpen(false), []);
-  return (
-    <div className="flex items-baseline gap-2">
-      <MemoryLauncher />
-      <PeriodicButton failed={failed} onOpen={show} unread={unread} />
-      {open === true && (
-        <PeriodicDialog
-          command=""
-          onClose={close}
-          onReview={onReport}
-          onSync={onReport}
-          onUpdate={refresh}
-        />
-      )}
-    </div>
-  );
-}
+const AssistantWorkspace = dynamic(
+  () =>
+    import("./assistant-workspace").then((module) => module.AssistantWorkspace),
+  {
+    loading: () => (
+      <p
+        className="text-muted-foreground grid h-full place-items-center text-sm"
+        role="status"
+      >
+        正在打开对话…
+      </p>
+    ),
+  }
+);
 
 function Welcome({
   children,
   onReport,
-}: WelcomeLinks & { children: ReactNode }) {
+}: {
+  children: ReactNode;
+  onReport?: (month: string, question?: string) => void;
+}) {
+  const [panel, setPanel] = useState<LocalPanel | null>(null);
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-5 pt-10 pb-[max(2.5rem,12dvh)]">
       <h1 className="milo-signature mb-9">Milo</h1>
       {children}
-      <LocalControls onReport={onReport} />
+      <div className="mt-3 flex items-center gap-2">
+        <LocalTools
+          onChange={setPanel}
+          onReview={onReport}
+          onSync={onReport}
+          panel={panel}
+        />
+      </div>
     </div>
   );
 }
@@ -146,6 +144,16 @@ function HoldingsChat({
   const offerMonth = sync
     ? ledger.snapshot !== null
     : review.result?.failed === false && month === null;
+  if (!ledger.snapshot && ledger.reading && !ledger.error) {
+    return (
+      <p
+        className="text-muted-foreground grid h-full place-items-center text-sm"
+        role="status"
+      >
+        正在读取本机持仓…
+      </p>
+    );
+  }
   const model = (
     <ModelControl local={local} onSave={onSave} settings={settings} />
   );
@@ -164,11 +172,6 @@ function HoldingsChat({
   return (
     <Welcome onReport={onReport}>
       <div className="milo-composer bg-sheet w-full max-w-2xl rounded-[22px] border p-3 sm:p-4">
-        {!settings.configured && (
-          <h2 className="text-success px-2 pb-1 text-sm font-medium">
-            仅使用本机复盘
-          </h2>
-        )}
         <LedgerSetup
           ledger={ledger}
           local={local}
@@ -247,17 +250,19 @@ export function WorkspaceShell() {
     setReport(null);
     setInitialMode(month);
   }, []);
-  const enterLocal = useCallback(() => {
-    saveSelectedMonth(workspaceId, allocationMode);
-    setInitialMode(allocationMode);
-  }, []);
   const [failure, setFailure] = useState(false);
   const load = useCallback(async (signal?: AbortSignal) => {
     setFailure(false);
     try {
       const value = await requestModel("GET", undefined, signal);
       if (!signal?.aborted) {
-        setSettings(modelSettingsSchema.parse(value));
+        const model = modelSettingsSchema.parse(value);
+        if (!model.configured) {
+          // Stay local after OAuth or a later key save until the owner switches.
+          rememberReviewForReconnect(undefined);
+          setInitialMode((current) => current ?? allocationMode);
+        }
+        setSettings(model);
       }
     } catch {
       if (!signal?.aborted) {
@@ -271,57 +276,26 @@ export function WorkspaceShell() {
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
+  if (!(settings || failure)) {
+    return (
+      <div className="grid min-h-full place-items-center" role="status">
+        <span className="sr-only">正在打开 Milo…</span>
+      </div>
+    );
+  }
   if (!settings) {
     return (
       <Welcome>
-        {failure === true && (
-          <>
-            <p className="text-muted-foreground text-sm" role="alert">
-              未能读取模型设置，请检查本机服务。
-            </p>
-            <Button
-              className="h-11"
-              onClick={retry}
-              type="button"
-              variant="link"
-            >
-              重新连接
-            </Button>
-          </>
-        )}
+        <p className="text-muted-foreground text-sm" role="alert">
+          未能读取模型设置，请检查本机服务。
+        </p>
+        <Button className="h-11" onClick={retry} type="button" variant="link">
+          重新连接
+        </Button>
       </Welcome>
     );
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  if (!settings.configured && initialMode === null && !report) {
-    return (
-      <Welcome onReport={openReport}>
-        {local ? (
-          <div className="w-full max-w-[372px]">
-            <ModelForm onSave={setSettings} settings={settings} />
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            如需 DeepSeek 持仓问答，请在运行 Milo 的电脑上设置模型。
-          </p>
-        )}
-        <div className="mt-5 w-full max-w-[372px] border-t pt-5 text-center">
-          <Button
-            className="bg-sheet h-12 w-full rounded-xl text-[15px]"
-            onClick={enterLocal}
-            type="button"
-            variant="outline"
-          >
-            <CalendarDays aria-hidden className="text-success" />
-            仅使用本机复盘
-          </Button>
-          <p className="text-muted-foreground mt-2 text-[13px] leading-5 text-pretty">
-            无需 API Key。可查看已同步的持仓和月报，或连接同花顺后手动同步。
-          </p>
-        </div>
-      </Welcome>
-    );
-  }
   return (
     <HoldingsChat
       initialMode={report?.kind === "sync" ? allocationMode : initialMode}

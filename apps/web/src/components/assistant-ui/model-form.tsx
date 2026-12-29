@@ -128,11 +128,7 @@ function KeyField({
   );
 }
 
-export function ModelForm({
-  settings,
-  onSave,
-  inDialog = false,
-}: ModelProps & { inDialog?: boolean }) {
+function ModelForm({ settings, onSave }: ModelProps) {
   const [key, setKey] = useState("");
   const [models, setModels] = useState(settings.models);
   const [selected, setSelected] = useState(settings.model ?? "");
@@ -209,8 +205,7 @@ export function ModelForm({
     setKey("");
     setError("");
   }, []);
-  const saveLabel = settings.configured || inDialog ? "保存" : "开始对话";
-  const action = choose ? saveLabel : "继续";
+  const action = choose ? "保存" : "验证密钥";
   const working = choose ? "正在保存…" : "正在验证…";
   const label = busy ? working : action;
   return (
@@ -327,7 +322,7 @@ export function ModelControl({
             ? "选择 DeepSeek 模型或更换 API Key。"
             : "填写密钥后会向 DeepSeek 验证可用模型。保存设置后，复盘问题仍留在本机。"}
         </DialogDescription>
-        <ModelForm inDialog onSave={save} settings={settings} />
+        <ModelForm onSave={save} settings={settings} />
       </DialogContent>
     </Dialog>
   );

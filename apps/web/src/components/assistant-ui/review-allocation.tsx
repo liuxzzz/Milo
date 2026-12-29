@@ -25,18 +25,12 @@ import {
   allocationCurrency,
   allocationOptions,
   allocationWidth,
-  latestAllocation,
 } from "./allocation-ui";
 import { allFilings } from "./holding-filings-ui";
 
 type Ask = AllocationAction["ask"];
 type Item = AllocationChart["items"][number];
 type Options = ReturnType<typeof allocationOptions>;
-const importTime = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 function AccountNumber({ chart, ask }: { chart: AllocationChart; ask: Ask }) {
   const select = useCallback(
@@ -79,56 +73,63 @@ function Filters({
   ask: Ask;
 }) {
   const { account, accounts, currencies, currency } = options;
+  const byAccount = chart.accountCount > 1;
+  const byCurrency = currencies.length > 1;
+  if (!(byAccount || byCurrency)) {
+    return null;
+  }
+  const accountPicker = accounts.length ? (
+    <Select onValueChange={ask} value={account}>
+      <SelectTrigger
+        aria-label="选择持仓账户"
+        className="w-full shadow-none data-[size=default]:h-11"
+      >
+        <SelectValue>{account}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {accounts.map((label) => (
+          <SelectItem className="min-h-11" key={label} value={label}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : (
+    <AccountNumber ask={ask} chart={chart} />
+  );
   return (
-    <div className="mt-3 grid grid-cols-2 gap-2">
-      {accounts.length ? (
-        <Select onValueChange={ask} value={account}>
+    <div
+      className={cn(
+        "mb-2 grid gap-2",
+        byAccount && byCurrency && "grid-cols-2"
+      )}
+    >
+      {byAccount && accountPicker}
+      {byCurrency && (
+        <Select onValueChange={ask} value={currency?.question}>
           <SelectTrigger
-            aria-label="选择持仓账户"
+            aria-label="选择持仓币种"
             className="w-full shadow-none data-[size=default]:h-11"
           >
-            <SelectValue>{account}</SelectValue>
+            <SelectValue>{currency?.label}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {accounts.map((label) => (
-              <SelectItem className="min-h-11" key={label} value={label}>
+            {currencies.map(({ label, question }) => (
+              <SelectItem className="min-h-11" key={question} value={question}>
                 {label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-      ) : (
-        <AccountNumber ask={ask} chart={chart} />
       )}
-      <Select
-        disabled={currencies.length === 1}
-        onValueChange={ask}
-        value={currency?.question}
-      >
-        <SelectTrigger
-          aria-label="选择持仓币种"
-          className="w-full shadow-none disabled:opacity-100 data-[size=default]:h-11"
-        >
-          <SelectValue>{currency?.label}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {currencies.map(({ label, question }) => (
-            <SelectItem className="min-h-11" key={question} value={question}>
-              {label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   );
 }
 
 function AccountCounts({ chart }: { chart: AllocationChart }) {
   return (
-    <div className="mt-3 border-y py-3">
-      <p className="text-muted-foreground text-xs">
-        各账户持仓条数 · 币种未知，无法核算市值占比
-      </p>
+    <div className="border-b py-3">
+      <p className="text-muted-foreground text-xs">各账户持仓条数</p>
       <ul className="mt-2 max-h-44 space-y-2 overflow-y-auto">
         {chart.byAccount?.map(({ account, count }) => (
           <li className="flex items-center gap-3 text-[13px]" key={account}>
@@ -146,48 +147,6 @@ function AccountCounts({ chart }: { chart: AllocationChart }) {
           </li>
         ))}
       </ul>
-    </div>
-  );
-}
-
-function Concentration({ chart }: { chart: AllocationChart }) {
-  if (chart.byAccount) {
-    return <AccountCounts chart={chart} />;
-  }
-  const { total, largestPercent, topThreePercent, count } = chart;
-  return (
-    <div className="mt-3 border-y py-3">
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
-        <div className="col-span-full sm:col-span-1">
-          <dt className="text-muted-foreground">
-            总市值 · {allocationCurrency(chart.currency)}
-          </dt>
-          <dd className="mt-1 font-mono text-base">{total ?? "无法计算"}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">最大单项占比</dt>
-          <dd className="mt-1 font-mono text-base">
-            {largestPercent === null ? "无法计算" : `${largestPercent}%`}
-          </dd>
-        </div>
-        {count > 1 && (
-          <div>
-            <dt className="text-muted-foreground">
-              前 {Math.min(3, count)} 项合计
-            </dt>
-            <dd className="mt-1 font-mono text-base">
-              {topThreePercent === null ? "无法计算" : `${topThreePercent}%`}
-            </dd>
-          </div>
-        )}
-      </dl>
-      {largestPercent === null && (
-        <p className="text-muted-foreground mt-2 text-xs leading-5">
-          {chart.currency === "unknown"
-            ? "币种未知，按原账户列出持仓，不合计市值或计算占比。"
-            : "市值不完整或总市值为零，无法计算占比。"}
-        </p>
-      )}
     </div>
   );
 }
@@ -271,6 +230,7 @@ function Holding({
       {ask ? (
         <Button
           aria-expanded={selected}
+          aria-label={`H${item.rank} ${item.name ?? item.symbol}，${selected ? "返回分布" : "查看持仓详情"}`}
           className={style}
           onClick={select}
           type="button"
@@ -298,7 +258,8 @@ function AllocationFigure({
     (event: MouseEvent<HTMLButtonElement>) => ask?.(event.currentTarget.value),
     [ask]
   );
-  const { offset, count, importedAt } = chart;
+  const { offset, count } = chart;
+  const paged = count > chart.items.length;
   const figure = useRef<HTMLElement>(null);
   const active = ask !== undefined;
   useEffect(() => {
@@ -328,98 +289,67 @@ function AllocationFigure({
       className="bg-sheet mt-4 min-w-0 scroll-mt-3 rounded-xl border p-3.5 text-sm wrap-anywhere tabular-nums sm:p-5"
       ref={figure}
     >
-      <figcaption className="flex flex-wrap items-center justify-between gap-x-2">
-        <div>
-          <span className="font-medium">
-            {chart.scenario !== undefined && "原持仓分布 · "}
-            {options.account} · {allocationCurrency(chart.currency)}
-          </span>
-          <span className="text-muted-foreground ml-2 text-xs">
-            共 {count} 项
-          </span>
-          <p className="text-muted-foreground mt-1 text-xs">
-            <time dateTime={importedAt}>
-              {importTime.format(new Date(importedAt))}
-            </time>{" "}
-            导入（北京时间）
-          </p>
-        </div>
-        {ask !== undefined && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="h-11 px-2 text-[13px]"
-              onClick={run}
-              title="查看全部持仓公司的财报"
-              type="button"
-              value={allFilings}
-              variant="secondary"
-            >
-              {allFilings}
-            </Button>
-            <Button
-              aria-label={latestAllocation}
-              className="text-success h-11 px-1 text-[13px]"
-              onClick={run}
-              type="button"
-              value={latestAllocation}
-              variant="link"
-            >
-              <span>
-                查看最新<span className="hidden sm:inline">持仓分布</span>
-              </span>
-            </Button>
-          </div>
-        )}
+      {/* The answer above already gives the scope, totals, warnings and source. */}
+      <figcaption className={chart.scenario ? "mb-2 font-medium" : "sr-only"}>
+        {chart.scenario ? "原持仓分布" : "持仓分布"} · {options.account} ·{" "}
+        {allocationCurrency(chart.currency)}
       </figcaption>
       {ask !== undefined && (
         <Filters ask={ask} chart={chart} options={options} />
       )}
-      <Concentration chart={chart} />
+      {chart.byAccount !== undefined && <AccountCounts chart={chart} />}
       <ol className="-mx-2 divide-y" start={offset + 1}>
         {chart.items.map((item) => (
           <Holding ask={ask} chart={chart} item={item} key={item.rank} />
         ))}
       </ol>
-      <div className="flex flex-wrap items-center justify-between gap-x-2 border-t pt-2">
-        <span className="text-muted-foreground text-xs">
-          第 {offset + 1}–{offset + chart.items.length} 项，共 {count} 项
-        </span>
-        {ask !== undefined && (options.back || options.more) && (
-          <div className="flex gap-1">
-            <Button
-              className="h-11 px-2 text-[13px]"
-              disabled={!options.back}
-              onClick={run}
-              type="button"
-              value="上一页"
-              variant="ghost"
-            >
-              上一页
-            </Button>
-            <Button
-              className="h-11 px-2 text-[13px]"
-              disabled={!options.more}
-              onClick={run}
-              type="button"
-              value="下一页"
-              variant="ghost"
-            >
-              下一页
-            </Button>
-          </div>
-        )}
-      </div>
-      {ask !== undefined && chart.selected !== undefined && (
-        <Button
-          className="mt-2 h-11 w-full px-2"
-          onClick={run}
-          type="button"
-          value="返回分布"
-          variant="secondary"
-        >
-          返回分布
-        </Button>
-      )}
+      {active || paged ? (
+        <div className="flex flex-wrap items-center gap-x-2 border-t pt-2">
+          {paged && (
+            <span className="text-muted-foreground mr-auto text-xs">
+              第 {offset + 1}–{offset + chart.items.length} 项，共 {count} 项
+            </span>
+          )}
+          {ask !== undefined && (
+            <>
+              {paged && (
+                <div className="flex gap-1">
+                  <Button
+                    className="h-11 px-2 text-[13px]"
+                    disabled={!options.back}
+                    onClick={run}
+                    type="button"
+                    value="上一页"
+                    variant="ghost"
+                  >
+                    上一页
+                  </Button>
+                  <Button
+                    className="h-11 px-2 text-[13px]"
+                    disabled={!options.more}
+                    onClick={run}
+                    type="button"
+                    value="下一页"
+                    variant="ghost"
+                  >
+                    下一页
+                  </Button>
+                </div>
+              )}
+              <Button
+                className="ml-auto h-11 px-2 text-[13px]"
+                onClick={run}
+                title="查看全部持仓公司的财报"
+                type="button"
+                value={allFilings}
+                variant="secondary"
+              >
+                {allFilings}
+              </Button>
+            </>
+          )}
+        </div>
+      ) : null}
     </figure>
   );
 }

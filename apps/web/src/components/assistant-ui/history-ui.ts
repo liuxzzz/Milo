@@ -126,17 +126,14 @@ export function welcomeReport(
 export const monthlyReports = [
   {
     label: "综合复盘",
-    detail: "查盈亏来源、回撤与操作偏差",
     question: "综合复盘",
   },
   {
-    label: "查看操作习惯",
-    detail: "交易风格、频率与原则偏差",
+    label: "操作习惯",
     question: "操作习惯",
   },
   {
-    label: "查看资产变动",
-    detail: "净转入、投资盈亏与差额",
+    label: "资产变动",
     question: "所选月资产变动",
   },
 ] as const;
@@ -171,12 +168,6 @@ export function historyLabel(
 ) {
   if (month === allocationMode) {
     return allocationLabel(review);
-  }
-  if (review?.kind === "investigation") {
-    return "综合复盘";
-  }
-  if (review?.kind === "habits") {
-    return "操作习惯";
   }
   if (review?.kind !== "ths") {
     return `所选月 ${month}`;

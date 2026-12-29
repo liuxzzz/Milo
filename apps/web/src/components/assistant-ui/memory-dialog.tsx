@@ -26,6 +26,7 @@ import {
   MemoryConflict,
   saveMemory,
 } from "./personal-memory-api";
+import { useDialogFocus } from "./use-dialog-focus";
 
 type Action =
   | { kind: "read"; command?: string }
@@ -178,26 +179,6 @@ function usePersonalMemory(command: string) {
   };
 }
 
-// Owners can manage or clear the profile before configuring any provider.
-export function MemoryLauncher() {
-  const [open, setOpen] = useState(false);
-  const show = useCallback(() => setOpen(true), []);
-  const close = useCallback(() => setOpen(false), []);
-  return (
-    <>
-      <Button
-        className="text-muted-foreground mt-3 min-h-11 text-[13px]"
-        onClick={show}
-        type="button"
-        variant="ghost"
-      >
-        个人记忆
-      </Button>
-      {open === true && <MemoryDialog command="" onClose={close} />}
-    </>
-  );
-}
-
 export function MemoryDialog({
   command,
   onClose,
@@ -219,6 +200,7 @@ export function MemoryDialog({
     reload,
     cancel,
   } = usePersonalMemory(command);
+  const focus = useDialogFocus(command);
   const change = useCallback(
     (open: boolean) => {
       if (!open && pending !== "save") {
@@ -231,13 +213,13 @@ export function MemoryDialog({
   return (
     <Dialog onOpenChange={change} open>
       <DialogContent
+        {...focus}
         className="bg-sheet max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain rounded-2xl p-5 sm:p-7"
         showCloseButton={pending !== "save"}
       >
         <DialogTitle className="pr-9 text-xl">个人记忆</DialogTitle>
         <DialogDescription className="text-[13px] leading-5">
-          只保存你确认的投资目标、期限、风险偏好和原则。内容留在本机，不会发给
-          DeepSeek。
+          确认后仅保存在本机，不会发给 DeepSeek。
         </DialogDescription>
         {error.length > 0 && (
           <p className="text-destructive text-sm leading-6" role="alert">

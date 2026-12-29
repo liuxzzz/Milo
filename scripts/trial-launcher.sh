@@ -229,7 +229,7 @@ trial_start() {
     curl --noproxy '*' -fsS --max-time 25 "http://127.0.0.1:$port/api/model" >/dev/null ||
         trial_fail 'Web 与 Agent 未能正常通信，请检查本机服务与 MILO_CHAT_TOKEN。'
     printf 'Milo 已就绪，请打开 http://localhost:%s\n' "$port"
-    printf '点「仅使用本机复盘」可跳过模型配置。用 Stop-Milo.command 停止服务并保留数据。\n'
+    printf '未配置模型时默认使用本机复盘。用 Stop-Milo.command 停止服务并保留数据。\n'
 }
 
 trial_stop() {

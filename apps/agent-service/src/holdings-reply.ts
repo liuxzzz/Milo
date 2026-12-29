@@ -190,7 +190,7 @@ function localReviewHint(content: string): string | undefined {
     mandateReview.test(compact) ||
     filingEnglish.test(question)
   ) {
-    return "请点「本机复盘」→「查看持仓分布」，再问「持仓财报」。Milo 会在本机查找已收录的披露和跟踪记录。";
+    return "请点输入框下方的「持仓分布」，再点「持仓财报」。本机复盘只查已收录的披露和跟踪记录。";
   }
   if (asksAboutPositionChange(question, compact)) {
     return "请点「本机复盘」选择月份，再问「仓位变化图」。核对仓位变化需要区间内的交易流水和期初、期末的持仓快照。";

@@ -10,11 +10,11 @@ import {
 export const investigationHint =
   "请在「本机复盘」中选择已同步的月份，点「综合复盘」，或问「最近三个月亏损的原因是什么」。";
 export const allocationHint =
-  "请点「本机复盘」→「查看持仓分布」，再发起调仓试算。试算只在本机进行，不会下单。";
+  "请点输入框下方的「持仓分布」，选中持仓后点「调仓试算」。本机复盘不会下单。";
 export const holdHint =
   "请点「本机复盘」选择已同步的月份，在「交易时间线」选定一笔股票卖出，再点「假如当时没卖」。";
 export const periodicHint =
-  "请打开「本机复盘」里的「定期复盘」查看报告或设置持仓变化提醒。确认后才会更改计划。";
+  "请在首页打开「定期复盘」，查看本机复盘报告或设置持仓变化提醒。确认后才会更改计划。";
 
 // Local workflows handle both CSV and imported holdings. Remote modes must
 // stop before choosing a model or reading any holdings for it.

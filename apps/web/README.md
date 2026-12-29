@@ -1,16 +1,16 @@
 # Milo Web 组件
 
-首页可以点「仅使用本机复盘」跳过模型设置。已有同花顺持仓快照时，直接进入本机分布或当前标签页选择的复盘月份。没有快照、只有 CSV 或持仓状态读取失败时，[入口组件](src/components/assistant-ui/workspace-shell.tsx)读取本机月报目录，优先恢复仍在目录里的已选月份，否则打开最近一期。空目录保留连接入口，读取失败可以单独重试。已配置模型且尚未选择本机模式时，可从连接页点「在本机复盘」进入已有月报。
+未配置模型时，首页直接使用本机复盘。已有同花顺持仓快照时，直接进入本机分布或当前标签页选择的复盘月份。没有快照、只有 CSV 或持仓状态读取失败时，[入口组件](src/components/assistant-ui/workspace-shell.tsx)读取本机月报目录，优先恢复仍在目录里的已选月份，否则打开最近一期。空目录保留连接入口，读取失败可以单独重试。已配置模型且尚未选择本机模式时，可从连接页点「在本机复盘」进入已有月报。
 
-同花顺持仓以来源和导入时间为准，已同步的空仓也可进入持仓分布。仅有月报时，输入框旁的「持仓设置」提供连接或手动同步入口。持仓问答还需要配置模型。点击「设置 DeepSeek」可打开模型表单，保存后仍在本机模式。页面通过同源 `/api/model` 连接常驻 Agent，读取设置时只返回可用模型与当前选择。密钥不会写入浏览器存储。
+同花顺持仓以来源和导入时间为准，已同步的空仓也可进入持仓分布。仅有月报时，输入框旁的「持仓设置」提供连接或手动同步入口。持仓问答还需要配置模型。点击「设置 DeepSeek」可打开模型表单。点「验证密钥」后选择模型并保存，已有的本机复盘继续保留。确认切到持仓问答时再点「切回 DeepSeek」。页面通过同源 `/api/model` 连接常驻 Agent，读取设置时只返回可用模型与当前选择。密钥不会写入浏览器存储。
 
 `use-ledger.ts` 负责一次性处理授权结果。在本机复盘模式，授权后需点「同步持仓」才能导入。持仓问答模式默认在授权返回后自动导入。已有 CSV 时两种模式都要明确确认替换。已同步的用户直接进入 assistant-ui 单会话。桌面和手机共用同一页面，首次授权和密钥设置限主机操作。
 
 持仓问答时浏览器向 `POST /api/conversations/[id]/messages` 发送 `id`、`question`、`after` 和 `holdingsOnly: true`。Web 按机主身份校验请求和历史版本。仅持仓问答的近期上下文会随本轮问题发送。账户序号及所需持仓数据会传给 DeepSeek。对话保存在主机 PostgreSQL，未发送的提问按标签页暂存。详见[开发说明](../../docs/DEVELOPMENT.zh-CN.md)。
 
-「本机复盘」里的「查看持仓分布」直接查询最新快照，无需先选月份。消息使用 `local: true` 和 `allocation: true`，不带 `historyMonth`。浏览器单独保存这个模式的草稿，重试沿用原消息编号。服务端只传本轮问题和上一轮的 `review` 范围，不向模型发送分布问答。
+输入框下的「持仓分布」直接查询最新快照，无需先选月份。消息使用 `local: true` 和 `allocation: true`，不带 `historyMonth`。浏览器单独保存这个模式的草稿，重试沿用原消息编号。服务端只传本轮问题和上一轮的 `review` 范围，不向模型发送分布问答。
 
-[持仓分布组件](src/components/assistant-ui/review-allocation.tsx)使用当轮的 `allocationChart` 回放。最新一轮可以切换账户、币种、翻页和按 H 编号查看持仓。旧图只读。未知币种组的 `byAccount` 记录各账户的持仓条数，按原序展示各行，不合并同码记录。详见[持仓分布验收](../../docs/DEVELOPMENT.zh-CN.md#持仓分布验收--2026-12-27)。
+[持仓分布组件](src/components/assistant-ui/review-allocation.tsx)使用当轮的 `allocationChart` 回放。有多个账户或币种时，最新一轮显示对应筛选器。每页最多 6 项，多页才显示翻页操作。点 H 编号所在行查看详情，再点一次返回分布。旧图只读。未知币种组的 `byAccount` 记录各账户的持仓条数，按原序展示各行，不合并同码记录。详见[持仓分布验收](../../docs/DEVELOPMENT.zh-CN.md#持仓分布验收--2026-12-27)。
 
 在分布图点击「持仓财报」或输入同名问题，按 `F1` 等编号选公司。选中持仓 `H1` 后也可点「H1 的财报」，再用「返回分布」回到原图。仅自动匹配同花顺股票持仓中的中芯国际、台积电、英伟达和苹果，跳过基金、CSV 持仓和无法确认公司的记录。
 
@@ -20,27 +20,27 @@
 
 点「新建委托」会打开[委托表单](src/components/assistant-ui/holding-mandate-dialog.tsx)，确认公司、问题和频率后点「保存委托」才会提交到 `POST /api/mandates`。
 
-[个人记忆](src/components/assistant-ui/memory-dialog.tsx)可从首次设置页或「本机复盘」打开。聊天里可逐次输入「记住我的投资目标是十年后退休」「把风险偏好改成单账户最大回撤不超过 15%」「记住我的投资期限是5年」「M1 改成关注毛利率」「忘记第1条原则」或「清空个人记忆」。命中本机规则时只打开弹窗，明确的单项操作会预填，点「确认保存」或「确认删除」才写入。识别到的指令不写入对话或发给 DeepSeek。规则无法覆盖所有输入，持仓问答中未识别的内容可能发给 DeepSeek，敏感内容请直接用弹窗填写。
+[个人记忆](src/components/assistant-ui/memory-dialog.tsx)可从欢迎页或对话输入框下方打开。聊天里可逐次输入「记住我的投资目标是十年后退休」「把风险偏好改成单账户最大回撤不超过 15%」「记住我的投资期限是5年」「M1 改成关注毛利率」「忘记第1条原则」或「清空个人记忆」。命中本机规则时只打开弹窗，明确的单项操作会预填，点「确认保存」或「确认删除」才写入。识别到的指令不写入对话或发给 DeepSeek。规则无法覆盖所有输入，持仓问答中未识别的内容可能发给 DeepSeek，敏感内容请直接用弹窗填写。
 
 [个人记忆请求](src/components/assistant-ui/personal-memory-api.ts)通过 `GET` 和 `PUT /api/investment-profile` 读写本机投资目标、期限、风险偏好和原则，原则按非空行从 `M1` 编号。写入携带 `expectedRevision`，冲突后「载入最新版」会替换草稿。清空时提交 `profile: null`，仍返回新版本，已有委托、持有理由、判断、对话和备份保留。
 
-目标和风险偏好各限单行 240 字。旧委托编辑器只修改期限和原则，保留其他字段。只有明确的单账户回撤上限会用于「综合复盘」，原文不写入回答。详见[个人记忆](../../docs/DEVELOPMENT.zh-CN.md#个人记忆)。
+目标和风险偏好各限单行 240 字。只有明确的单账户回撤上限会用于「综合复盘」，原文不写入回答。详见[个人记忆](../../docs/DEVELOPMENT.zh-CN.md#个人记忆)。
 
 单独保存「单只持仓占比不超过 20%」后可点「核对持仓」。`POST /api/investment-profile/check` 只提交 `expectedRevision` 和从 1 开始的 `number`。主机重读原则和最近同步的同花顺持仓，按全部账户同币种股票和基金总市值计算，不含现金。严格超过才算超限，数据不足时显示「无法核对」。
 
-新建委托时，选好公司并留空问题，可点「填入『按我的投资原则核对最新披露』」。表单与 Agent 共用[指标匹配规则](../../packages/domain/src/filing-interests.ts)，按来源预览当前原则匹配的指标。只写「先看现金流」时口径不明确，可改为「先看经营现金流」。换公司会清除自动填入的内容，手写的问题保留。每次检查重新读取原则，问题中明确指定的指标优先。
+新建委托时，选好公司并留空问题，可点「按我的投资原则核对最新披露」。表单与 Agent 共用[指标匹配规则](../../packages/domain/src/filing-interests.ts)，按来源预览当前原则匹配的指标。只写「先看现金流」时口径不明确，可改为「先看经营现金流」。换公司会清除自动填入的内容，手写的问题保留。每次检查重新读取原则，问题中明确指定的指标优先。
 
-「本机复盘」通过同源 `/api/ledger/history` 获取已存月份或同步一个月。消息使用 `local: true` 和 `historyMonth`，与持仓问答共用时间线，草稿和追问按模式及月份分开。主机读取所选月报，跳过模型和 CSV 复盘。空仓也能查看月报。月度回答的 `charts` 与正文保存在同一轮。`ReviewFigures` 只为带月份的回答呈现贡献图，重新打开对话时不按最新账本重算历史图表。
+「本机复盘」通过同源 `/api/ledger/history` 获取已存月份或同步一个月。下拉列表只列已存月份。选中已存月份后，可直接查看综合复盘、操作习惯或资产变动，也可点「本机提问」仅切换月份。消息使用 `local: true` 和 `historyMonth`，与持仓问答共用时间线，草稿和追问按模式及月份分开。主机读取所选月报，跳过模型和 CSV 复盘。空仓也能查看月报。月度回答的 `charts` 与正文保存在同一轮。`ReviewFigures` 只为带月份的回答呈现贡献图，重新打开对话时不按最新账本重算历史图表。
 
 [按区间补齐月报](src/components/assistant-ui/history-range.tsx)可从首份月报或已有复盘进入。[进度请求](src/components/assistant-ui/history-range-api.ts)使用同源 `/api/ledger/history/sync`，只传月份范围、版本、任务编号和确认信息。打开时读取当前任务，等待或同步中每 4 秒回读。停止需二次确认，确认期间暂停轮询。操作后以回读为准，发生冲突或结果不明确时须重新读取。返回月份选择会刷新目录，保留输入草稿。详见[服务与恢复流程](../../docs/DEVELOPMENT.zh-CN.md#按区间补齐月报)。
 
-选已同步的月份，点「查看操作习惯」在本机查询，保留输入草稿。[操作习惯卡片](src/components/assistant-ui/review-habits.tsx)按当轮 `habits` 回放，`review.kind` 为 `habits`。可切换交易风格、交易频率、反复交易、同日双向和原则偏差。「交易风格」按从新到旧的月份列出买卖笔数占比。问「分析过去一年的交易风格」可回看滚动一年。点 `G1` 查分组流水，再点 `E1` 查原月报费用和备注，点「返回操作习惯」回到原分组页。仅所选月的最新回答可追问，月报或个人记忆更新后需重新查询。
+选已同步的月份，点「操作习惯」在本机查询，保留输入草稿。[操作习惯卡片](src/components/assistant-ui/review-habits.tsx)按当轮 `habits` 回放，`review.kind` 为 `habits`。可切换交易风格、交易频率、反复交易、同日双向和原则偏差。「交易风格」按从新到旧的月份列出买卖笔数占比。问「分析过去一年的交易风格」可回看滚动一年。点 `G1` 查分组流水，再点 `E1` 查原月报费用和备注，点「返回操作习惯」回到原分组页。仅所选月的最新回答可追问，月报或个人记忆更新后需重新查询。
 
 在「本机复盘」展开[补充交易前行情](src/components/assistant-ui/trade-prices.tsx)，用 `GET /api/ledger/trade-prices?month=YYYY-MM` 读取模板标识。不带月份返回本机已存行情。文件在浏览器预览，确认时以 `PUT` 提交原文、预期版本和显式确认标记。空值清空，保留新版本。保存冲突或回包不符时必须重新载入。选择「操作习惯」中的「追涨杀跌」按分组查看达到 3% 的操作、其他可比记录和缺口。只有这个视图要求 `priceRevision`，变更后禁止沿用旧页和编号。
 
 在「个人记忆」逐条保存[交易原则](../../packages/domain/src/ths-habits.ts)，例如「每日交易不超过3笔」「每月交易不超过10笔」或「同一证券同日不双向交易」。笔数上限只核对全部账户合计，同日双向按同一账户、同一代码识别。报告只按生成时保存的原则回看，无法确定交易当时的原则。交易明细和核对结果不发给 DeepSeek。
 
-[定期复盘](src/components/assistant-ui/periodic-dialog.tsx)可从首页铃铛或「本机复盘」打开。每日、每周、每月计划默认关闭，聊天指令只预填，分别确认后才启停。按北京时间，每日 09:00 复盘前一日，每周一 09:00 复盘上周，每月 1 日 09:00 复盘上个自然月。可选「全部提醒」或「仅原则偏差」。[首页铃铛](src/components/assistant-ui/periodic-inbox.tsx)只轮询未读数量，提醒仅在 Milo 内显示。
+[定期复盘](src/components/assistant-ui/periodic-dialog.tsx)可从欢迎页或对话输入框下方打开。每日、每周、每月计划默认关闭，聊天指令只预填，分别确认后才启停。按北京时间，每日 09:00 复盘前一日，每周一 09:00 复盘上周，每月 1 日 09:00 复盘上个自然月。可选「全部提醒」或「仅原则偏差」。[首页铃铛](src/components/assistant-ui/periodic-inbox.tsx)只轮询未读数量，提醒仅在 Milo 内显示。
 
 两种提醒都包含待补同步的月份。点「打开月报同步」手动补齐。[报告详情](src/components/assistant-ui/periodic-report.tsx)保留生成时的核对结果和月报来源。继续查收益归因、交易频率或原则偏差时，沿用原日期区间，按最新本机记录和原则重新提问。
 
@@ -90,7 +90,7 @@
 - `postcss.config.mjs`：Tailwind PostCSS 插件。
 - `src/app/globals.css`：Tailwind 入口、语义主题变量与基础样式；背景为 `#F5F3EF`、正文为 `#191615`。
 - `src/components/assistant-ui`：Agent 聊天组件与本地 runtime 适配。
-- `src/components/magicui`：Magic UI 源组件与必要的本地适配。
+- `src/components/magicui`：预留给按需引入的 Magic UI 源组件。
 - `src/components/ui`：shadcn 源组件。
 - `src/lib/utils.ts`：导出当前 shadcn 使用的 `cn` 类名合并函数。
 
@@ -112,6 +112,6 @@ pnpm check
 pnpm --filter @milo/web typecheck
 ```
 
-只添加当前需要的组件。生成后核对 API、语义标签、主题、焦点和 reduced-motion 行为，再接入页面；不要直接覆盖已经适配的组件。Magic UI DotPattern 保留官方出处、MIT 许可和本地修改说明；shadcn 源组件许可见 `THIRD_PARTY_NOTICES.md`。
+只添加当前需要的组件。生成后核对 API、语义标签、主题、焦点和 reduced-motion 行为，再接入页面；不要直接覆盖已经适配的组件。引入 Magic UI 组件时需保留官方出处、许可和本地修改说明。shadcn 源组件许可见 `THIRD_PARTY_NOTICES.md`。
 
 参考：[Tailwind Next.js 安装](https://tailwindcss.com/docs/installation/framework-guides/nextjs)、[Magic UI 安装](https://magicui.design/docs/installation)、[shadcn 手动安装](https://ui.shadcn.com/docs/installation/manual)。

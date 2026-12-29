@@ -285,7 +285,7 @@ export function createChatTools(
     refresh_holdings: createTool({
       id: "refresh_holdings",
       description:
-        "本人要求导入、同步或连接同花顺持仓时执行。CSV 请引导到首页导入。需要授权则原样给出本机授权链接。",
+        "本人要求导入、同步或连接同花顺持仓时执行。不要用同花顺同步代替 CSV 导入。需要授权则原样给出本机授权链接。",
       inputSchema: emptyInput,
       execute: () =>
         perform(async () => {
@@ -300,7 +300,7 @@ export function createChatTools(
             return {
               status: result.status,
               message:
-                "未更新持仓。若确认用同花顺整批替换当前快照，请说「导入同花顺持仓」。若要导入 CSV，请在首页打开「导入持仓快照」。",
+                "未更新持仓。若确认用同花顺整批替换当前快照，请说「导入同花顺持仓」。对话不支持导入 CSV。",
             };
           }
           if (result.status === "snapshot_changed") {

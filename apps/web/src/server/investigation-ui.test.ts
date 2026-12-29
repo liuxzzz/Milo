@@ -8,6 +8,7 @@ import {
   type InvestigationScope,
   investigationActions,
 } from "@milo/contracts";
+import { historyLabel } from "../components/assistant-ui/history-ui";
 import { bindInvestigation } from "../components/assistant-ui/investigation-ui";
 import { chatPayload } from "../lib/chat-context";
 
@@ -43,6 +44,10 @@ function saved(): ConversationTurn {
     review: scope,
   });
 }
+test("a cross-month investigation retains the selected chat month above its report", () => {
+  assert.equal(historyLabel(month, scope), "所选月 2026-12");
+});
+
 test("only visible, local, complete review evidence can enqueue another turn", () => {
   const last = saved();
   const queue: string[] = [];

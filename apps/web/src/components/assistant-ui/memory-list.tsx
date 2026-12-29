@@ -282,22 +282,15 @@ export function MemoryList({
           </ol>
         ) : (
           <p className="text-muted-foreground mt-2 text-sm leading-6">
-            还没有投资原则。试试「记住我优先看经营现金流」。
+            还没有投资原则。
           </p>
         )}
       </section>
-      <div className="text-muted-foreground space-y-1 rounded-lg border p-3 text-[13px] leading-5">
-        {!rules.some(({ value }) => holdingLimitPercent(value)) && (
-          <p>写下「单只持仓占比不超过 20%」，即可用最新快照核对这条上限。</p>
-        )}
-        <p>
-          在「本机复盘」选好月份，点「查看操作习惯」，可按当前原则回看交易。例如「每日交易不超过3笔」「每月交易不超过10笔」或「同一证券同日不双向交易」。
+      {!rules.some(({ value }) => holdingLimitPercent(value)) && (
+        <p className="text-muted-foreground text-[13px] leading-5">
+          例如「单只持仓占比不超过 20%」，保存后可用最新持仓核对。
         </p>
-        <p>
-          在财报委托中写「按我的投资原则核对」，Milo
-          会参考可识别的研究指标。委托点名的指标优先。
-        </p>
-      </div>
+      )}
       {profile !== null && (
         <Button
           className="text-destructive min-h-11 px-2"

@@ -33,7 +33,9 @@ The setup script creates a local `.env` from `.env.example` and generates a rand
 
 ## Your first conversation
 
-**Local review without a model key.** Select **仅使用本机复盘** to review saved holdings and filings. If you only have monthly reports, Milo opens the last saved month you selected in this tab or the latest available month. Select **本机复盘** to change months. Try asking for account results (各账户盈亏) or transactions (交易流水).
+These steps describe the current source build. In the published v0.2.0 archive, select **仅使用本机复盘** first. Allocation, memory and scheduled reviews are in **本机复盘**. The archive uses **继续** and **开始对话** for model setup.
+
+**Local review** opens directly when no model is configured. You can review saved holdings and filings. If you only have monthly reports, Milo opens the last saved month you selected in this tab or the latest available month. In **本机复盘**, select a saved month for **综合复盘**, **操作习惯** or **资产变动**. Choose **本机提问** to ask about account results (各账户盈亏) or transactions (交易流水).
 
 If you have neither a Tonghuashun snapshot nor a saved month, select **单独同步月报** and choose a month. If prompted, connect Tonghuashun on the host computer. When you return, reopen **单独同步月报**, check the month and select **同步并开始复盘**. This imports the monthly report without importing positions or replacing a CSV.
 
@@ -43,18 +45,19 @@ For a first holdings import, select **连接同花顺** on the host and then **�
 
 **Holdings chat with DeepSeek**
 
-1. On the host computer, enter a [DeepSeek API key](https://platform.deepseek.com/api_keys) and click **继续**. Milo checks the key with DeepSeek and lists the models available to it.
-2. Pick a model and click **开始对话**. To change the key or the model later, select the model name in the composer.
-3. Click **连接同花顺** and grant read-only access on Tonghuashun. Milo imports your current stock and fund holdings when you return. An existing grant with no local snapshot also starts an import.
-4. Ask “What stocks and funds do I hold?”, “How concentrated are the largest three positions in each currency?” or “What about just the second account?”.
+1. On the host, open **设置 DeepSeek**, enter a [DeepSeek API key](https://platform.deepseek.com/api_keys) and select **验证密钥** to see the available models.
+2. Pick a model and select **保存**. Your review stays local. Once you have a Tonghuashun snapshot, select **切回 DeepSeek** to enable holdings chat. Check the data sharing notice below the composer.
+3. Ask “What stocks and funds do I hold?” or “How concentrated are the largest three positions in each currency?” To update the model or key, select the model name in the holdings chat composer.
+
+If a model is already configured and the tab has no local review selected, Milo imports holdings on return from authorization or when it finds a valid grant without a snapshot. Replacing CSV holdings still requires confirmation.
 
 Milo reopens your conversation and reads the local snapshot. Click the position count to refresh it. Milo cannot place orders and does not provide live quotes.
 
 If a sync returns incomplete data or conflicting accounts, dates or currencies, Milo explains the problem and keeps the saved copy. Select **本机提问** to use a saved month. If the connection drops after submission, Milo checks the local records. Review the saved time and counts before syncing again. **重新读取** only reads local records.
 
-Open **本机复盘** and choose **查看持仓分布** to view the latest holdings snapshot without syncing a month. Choose an account and currency, then select a position such as `H1` for details. Each page lists up to six positions. Use **返回分布** to return to the list or **查看最新持仓分布** to start over after a sync.
+Choose **持仓分布** below the composer to view the latest snapshot without syncing a month. Account and currency filters appear when there is a choice. Select a position such as `H1` for details and select it again to return. Each page lists up to six positions. After a sync, choose **持仓分布** again to see the new snapshot.
 
-Milo divides each position’s market value by the total value of securities in that currency across the selected accounts. Cash is excluded. The chart reports the largest weight and the combined weight of up to three leading positions. If the ledger omits holding currencies, Milo shows a count of records by account and leaves their market weights unspecified.
+Milo divides each position’s market value by the total value of securities in that currency across the selected accounts. Cash is excluded. The answer gives the total value, the largest weight and the combined weight of up to three leading positions per currency. The chart lists individual positions. If the ledger omits holding currencies, Milo shows a count of records by account and leaves their market weights unspecified.
 
 Select a position and choose **调仓试算**, or ask “试算 H1 调至 10%”. Enter a target weight from 0 to 100 with up to four decimal places. Try “那 15% 呢？” to compare another target against the same snapshot. Milo holds the original total fixed, keeps sale proceeds in cash and funds increases by reducing the other positions in that currency in proportion to their values. The local estimate assumes unchanged prices and ignores taxes, fees, slippage and lot sizes. It leaves your holdings untouched and places no orders.
 
@@ -66,21 +69,21 @@ In the history, expand **核对结果与原文** to see the question and rationa
 
 To start tracking, select **新建委托**, confirm the company, question and frequency, then click **保存委托**. Scheduled SEC checks require `SEC_USER_AGENT` on the host.
 
-Open **个人记忆** during setup or under **本机复盘** in chat. Set your goal, horizon and risk preference separately and add principles one at a time. You can also type a single command such as **记住我的投资期限是5年**, **记住单只持仓占比不超过20%**, **M1 改成关注毛利率**, **忘记第1条原则** or **清空个人记忆**. Check the current rule number and preview, then select **确认保存** or **确认删除** to apply the change.
+Open **个人记忆** from the welcome screen or below the composer. Set your goal, horizon and risk preference separately and add principles one at a time. You can also type a single command such as **记住我的投资期限是5年**, **记住单只持仓占比不超过20%**, **M1 改成关注毛利率**, **忘记第1条原则** or **清空个人记忆**. Check the current rule number and preview, then select **确认保存** or **确认删除** to apply the change.
 
 Try **记住我的投资目标是十年后退休** to save a retirement goal. To check a drawdown limit for each account, enter **单账户最大回撤不超过 15%** under **风险偏好** and open **综合复盘**. Milo checks recorded NAV observations against the current cap. General preferences and portfolio-wide limits remain descriptive. Goals never trigger trades.
 
 Save **单只持仓占比不超过 20%** as a standalone rule and select **核对持仓**. Milo uses the last synced Tonghuashun snapshot across all accounts. It divides each position’s value by the combined value of stocks and funds in the same currency, excluding cash. A weight of exactly 20% is within the limit. **无法核对** means there is insufficient data to verify it.
 
-To check filings against your principles, save a rule such as **关注毛利率** or **优先看经营现金流**. When creating a mandate, choose a company, leave the question blank and select **填入「按我的投资原则核对最新披露」**. Review the metrics matched for that source before saving. Milo reads your current principles at each check. To keep tracking a specific metric, name it in the question. Named metrics take priority.
+To check filings against your principles, save a rule such as **关注毛利率** or **优先看经营现金流**. When creating a mandate, choose a company, leave the question blank and select **按我的投资原则核对最新披露**. Review the metrics matched for that source before saving. Milo reads your current principles at each check. To keep tracking a specific metric, name it in the question. Named metrics take priority.
 
 To change the focus, edit the original rule. For example, replace **关注毛利率** with **只看产能利用率**. Each rule applies independently, so metrics in other rules still count. Changes apply to checks picked up after the edit. Existing findings and separate follow-up questions stay intact.
 
-Select **本机复盘** to sync a single month, even if there are no open positions. Ask in Chinese about account profit and loss (各账户盈亏), transactions (交易流水), cash movements (资金变动), closed stock positions (清仓记录) or daily results (每日盈亏). Use **下一页** for more rows or **切回持仓** to resume holdings chat. Current-month queries run through today in Shanghai. The ledger may lag. For a different period, ask **这周主要赚在哪？** (what drove this week’s gains?) and follow up with **上周呢？** (and last week?) or **亏的呢？** (what lost money?). Weeks start on Monday in Shanghai.
+Select **本机复盘** to sync a single month, even if there are no open positions. Ask in Chinese about account profit and loss (各账户盈亏), transactions (交易流水), cash movements (资金变动), closed stock positions (清仓记录) or daily results (每日盈亏). Use **下一页** for more rows or **切回 DeepSeek** to resume holdings chat. Current-month queries run through today in Shanghai. The ledger may lag. For a different period, ask **这周主要赚在哪？** (what drove this week’s gains?) and follow up with **上周呢？** (and last week?) or **亏的呢？** (what lost money?). Weeks start on Monday in Shanghai.
 
-In **本机复盘**, choose a synced month and select **查看操作习惯**. Milo checks trading frequency, repeated trades, same-day buys and sells, and deviations from your principles on the host. Select a group such as `G1`, then an entry such as `E1` to check the original fee and note. Choose **返回操作习惯** to return to the groups.
+In **本机复盘**, choose a synced month and select **操作习惯**. Milo checks trading frequency, repeated trades, same-day buys and sells, and deviations from your principles on the host. Select a group such as `G1`, then an entry such as `E1` to check the original fee and note. Choose **返回操作习惯** to return to the groups.
 
-Choose **查看资产变动** or ask **10月到11月净转入多少，实际赚了多少**. Milo separates the asset change, net deposits, investment profit or loss, and any unexplained difference for each account. Dividends appear separately. Follow up with **只看账户1**, **按月明细**, **收益归因**, or **交易时间线**. For a partial date range Milo uses only available asset and daily profit records. It cannot allocate monthly transfers to individual days.
+Choose **资产变动** or ask **10月到11月净转入多少，实际赚了多少**. Milo separates the asset change, net deposits, investment profit or loss, and any unexplained difference for each account. Dividends appear separately. Follow up with **只看账户1**, **按月明细**, **收益归因**, or **交易时间线**. For a partial date range Milo uses only available asset and daily profit records. It cannot allocate monthly transfers to individual days.
 
 Ask **根据我过去一年的交易，分析一下我的投资风格** to review activity over the trailing year, which can span 13 monthly reports. For year-to-date activity ask **今年的交易风格**. In **交易风格**, open any active month to check its records. A change in trade direction across dates cannot establish a holding period or explain why you traded.
 
@@ -88,7 +91,7 @@ Ask **我是不是经常追涨杀跌？** to compare each stock trade day with t
 
 Save trading rules separately in **个人记忆**. Examples include **每日交易不超过3笔** and **每月交易不超过10笔**. These caps apply across all accounts and are skipped when you filter to one account. **同一证券同日不双向交易** checks for buys and sells of the same security in one account on the same day. A report compares past trades with the rules saved when it was generated. A deviation does not establish which rules applied at the time of the trade.
 
-Open **定期复盘** from the bell on the home screen or under **本机复盘**. Daily, weekly, and monthly reviews are off by default. Confirm each plan separately. At 09:00 Beijing time, a daily review covers the previous calendar day, including weekends and holidays. Missing profit figures stay unknown. The weekly review runs on Monday for the previous week. The monthly review runs on the first day of the month for the previous calendar month.
+Open **定期复盘** from the welcome screen or below the composer. Daily, weekly, and monthly reviews are off by default. Confirm each plan separately. At 09:00 Beijing time, a daily review covers the previous calendar day, including weekends and holidays. Missing profit figures stay unknown. The weekly review runs on Monday for the previous week. The monthly review runs on the first day of the month for the previous calendar month.
 
 Choose **全部提醒** for every report or **仅原则偏差** for deviations only. Alerts appear only in Milo. Both settings flag missing ledger months. Open **待补同步** and select **打开月报同步** to sync them manually. Follow-ups from a report use the same dates and the latest local records and principles.
 

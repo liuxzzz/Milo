@@ -608,7 +608,7 @@ test("filings and F references stay out of current and later holdings prompts", 
       "样例甲的三季报",
       "上次公告的原文呢？",
     ],
-    "查看持仓分布"
+    "输入框下方的「持仓分布」"
   ));
 
 test("private mandates, decisions and investment theses stay out of provider history", (t) =>
@@ -642,7 +642,7 @@ test("company tracking actions never reach the provider or its later history", (
       "帮我跟踪这家公司",
       "目前有哪些公司待判断？",
     ],
-    "查看持仓分布"
+    "输入框下方的「持仓分布」"
   ));
 
 test("allocation scenarios and their follow-ups never reach holdings prompts", (t) =>
@@ -660,7 +660,7 @@ test("allocation scenarios and their follow-ups never reach holdings prompts", (
       "假设中芯国际仓位为10%",
       "每周跟踪中芯国际，试算 H1",
     ],
-    "查看持仓分布"
+    "输入框下方的「持仓分布」"
   ));
 
 test("scenario guidance precedes missing snapshot and model errors", async () => {
@@ -670,7 +670,7 @@ test("scenario guidance precedes missing snapshot and model errors", async () =>
     undefined,
     { ...snapshot, importedAt: null, accounts: [] }
   );
-  assert.ok(answer.text.includes("「本机复盘」→「查看持仓分布」"));
+  assert.ok(answer.text.includes("输入框下方的「持仓分布」"));
   assert.ok(!answer.text.includes("10%"));
 });
 
@@ -681,9 +681,7 @@ test("filing questions point to the local allocation view without a month or mod
     undefined,
     { ...snapshot, accounts: [] }
   );
-  assert.ok(
-    answer.text.includes("「本机复盘」→「查看持仓分布」，再问「持仓财报」")
-  );
+  assert.ok(answer.text.includes("输入框下方的「持仓分布」，再点「持仓财报」"));
   assert.ok(!answer.text.includes("选择月份"));
 });
 

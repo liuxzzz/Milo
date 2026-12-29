@@ -58,10 +58,8 @@ export function PeriodicButton({
   unread,
   failed,
   onOpen,
-  disabled,
 }: Count & {
   onOpen: () => void;
-  disabled?: boolean;
 }) {
   const hasUnread = unread !== null && unread > 0;
   const Icon = hasUnread ? BellRing : Bell;
@@ -76,14 +74,13 @@ export function PeriodicButton({
         "min-h-11 min-w-11 gap-1.5 text-[13px] font-normal has-[>svg]:px-2",
         hasUnread ? "text-success" : "text-muted-foreground"
       )}
-      disabled={disabled}
       onClick={onOpen}
       title={label}
       type="button"
       variant="ghost"
     >
       <Icon aria-hidden />
-      <span className="hidden sm:inline">定期复盘</span>
+      定期复盘
       <span aria-atomic="true" aria-live="polite" className="sr-only">
         {status}
       </span>

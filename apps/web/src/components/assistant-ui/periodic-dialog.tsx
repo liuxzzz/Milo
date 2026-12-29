@@ -38,6 +38,7 @@ import {
   updatePlan,
   watchPeriodicInbox,
 } from "./periodic-ui";
+import { useDialogFocus } from "./use-dialog-focus";
 
 interface Props extends PeriodicLinks {
   command: string;
@@ -416,6 +417,7 @@ export function PeriodicDialog({
   const [watchWriting, setWatchWriting] = useState(false);
   const writing = watchWriting || pending === "save" || pending === "read";
   const title = useRef<HTMLHeadingElement>(null);
+  const focus = useDialogFocus(command);
   const change = useCallback(
     (open: boolean) => {
       if (!(open || writing)) {
@@ -448,6 +450,7 @@ export function PeriodicDialog({
   return (
     <Dialog onOpenChange={change} open>
       <DialogContent
+        {...focus}
         className="bg-sheet max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain rounded-2xl p-5 sm:p-7"
         showCloseButton={!writing}
       >

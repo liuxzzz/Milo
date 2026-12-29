@@ -29,7 +29,6 @@ export function HoldingMandateDialog({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const context = holdingMandateContext(company);
-  const title = useRef<HTMLHeadingElement>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const toggle = useCallback((next: boolean) => {
@@ -70,22 +69,20 @@ export function HoldingMandateDialog({
           </Button>
         </DialogTrigger>
         <DialogContent
-          className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-xl p-3 wrap-anywhere sm:p-5 [&_fieldset]:grid-cols-[minmax(0,1fr)] [&_fieldset>div]:min-w-0"
+          className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-xl p-5 wrap-anywhere sm:p-7 [&_fieldset]:grid-cols-[minmax(0,1fr)] [&_fieldset>div]:min-w-0"
           showCloseButton={!pending}
         >
-          <DialogTitle className="sr-only">新建财报跟踪委托</DialogTitle>
-          <DialogDescription className="pr-10 text-[13px] leading-5">
+          <DialogTitle className="pr-9">新建财报委托</DialogTitle>
+          <DialogDescription className="sr-only">
             请确认公司、问题和检查频率。更换跟踪公司不会改变这笔持仓的匹配结果。
           </DialogDescription>
           <MandateForm
             context={context}
             error={error}
-            existingDraft={false}
             onCancel={close}
             onCreate={save}
-            pending={pending ? "create" : null}
+            pending={pending}
             secConfigured={secConfigured}
-            titleRef={title}
           />
         </DialogContent>
       </Dialog>
