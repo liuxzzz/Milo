@@ -1,11 +1,15 @@
 import type { ReviewScope } from "@milo/contracts";
 import {
+  itemMatches,
+  readAccount,
+  securityIn,
+  symbolIssue,
+} from "./review-query.js";
+import {
   accountRef,
   allAccounts as resetAccount,
   wantsOne,
 } from "./ths-comparison-selection.js";
-import { itemMatches } from "./ths-contribution.js";
-import { readAccount, securityIn, symbolIssue } from "./ths-review.js";
 import { textField } from "./ths-trade-detail.js";
 import {
   type Evidence,

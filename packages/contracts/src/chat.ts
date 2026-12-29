@@ -43,13 +43,39 @@ const chatMessage = z.discriminatedUnion("role", [
   z.strictObject({ role: z.literal("user"), content }),
   z.strictObject({ role: z.literal("assistant"), content }),
 ]);
+// Routes, stored turns and Agent requests share the same routing flags.
+export const chatScopeFields = {
+  holdingsOnly: z.literal(true).optional(),
+  local: z.literal(true).optional(),
+  historyMonth: thsMonthKey.optional(),
+  allocation: z.literal(true).optional(),
+};
+
+export function matchesReviewMonth({
+  historyMonth,
+  local,
+  review,
+}: {
+  historyMonth?: string | undefined;
+  local?: true | undefined;
+  review?: z.infer<typeof reviewScopeSchema> | undefined;
+}) {
+  return historyMonth
+    ? local &&
+        (!review ||
+          ((review.kind === "ths" ||
+            review.kind === "habits" ||
+            review.kind === "investigation") &&
+            review.month === historyMonth))
+    : review?.kind !== "ths" &&
+        review?.kind !== "habits" &&
+        review?.kind !== "investigation";
+}
+
 export const chatRequestSchema = z
   .strictObject({
     filing: chatFilingSchema.optional(),
-    holdingsOnly: z.literal(true).optional(),
-    local: z.literal(true).optional(),
-    historyMonth: thsMonthKey.optional(),
-    allocation: z.literal(true).optional(),
+    ...chatScopeFields,
     review: reviewScopeSchema.optional(),
     turnsSinceFiling: z.int().min(0).max(23).optional(),
     draftId: z.uuid().optional(),
@@ -61,18 +87,7 @@ export const chatRequestSchema = z
   })
   .refine(allocationMode)
   .refine(localAllocationScope)
-  .refine(({ historyMonth, local, review }) =>
-    historyMonth
-      ? local &&
-        (!review ||
-          ((review.kind === "ths" ||
-            review.kind === "habits" ||
-            review.kind === "investigation") &&
-            review.month === historyMonth))
-      : review?.kind !== "ths" &&
-        review?.kind !== "habits" &&
-        review?.kind !== "investigation"
-  )
+  .refine(matchesReviewMonth)
   .refine(({ local, holdingsOnly, review, filing, draftId }) => {
     if (holdingsOnly) {
       return !(local || review || filing || draftId);
@@ -85,7 +100,9 @@ export const chatRequestSchema = z
       (Boolean(filing) &&
         turnsSinceFiling < messages.filter((m) => m.role === "user").length)
   );
-export const chatResponseSchema = z
+// Apply all evidence and chart checks to provider replies and stored turns.
+// safeExtend keeps these refinements when either envelope adds fields.
+export const reviewResultSchema = z
   .strictObject({
     charts: reviewChartsSchema.optional(),
     calendars: reviewCalendarsSchema.optional(),
@@ -99,7 +116,6 @@ export const chatResponseSchema = z
     holdingFilings: holdingFilingsSchema.optional(),
     review: reviewScopeSchema.optional(),
     draftId: z.uuid().optional(),
-    text: z.string().trim().min(1).max(16_000),
   })
   .refine(belongsToHabits)
   .refine(belongsToHoldingFilings)
@@ -110,5 +126,8 @@ export const chatResponseSchema = z
   .refine(belongsToCurve)
   .refine(belongsToDrawdown)
   .refine(belongsToCalendar);
+export const chatResponseSchema = reviewResultSchema.safeExtend({
+  text: z.string().trim().min(1).max(16_000),
+});
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 export type ChatResponse = z.infer<typeof chatResponseSchema>;

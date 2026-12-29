@@ -4,12 +4,13 @@ import type {
   StoredThsMonth,
 } from "@milo/contracts";
 import { compareThsPeriods, type Decimal } from "@milo/domain";
+import { itemMatches } from "./review-query.js";
 import type {
   Comparison,
   ComparisonEvidence,
   ComparisonScope,
 } from "./ths-comparison-evidence.js";
-import { contributionMatches, itemMatches } from "./ths-contribution.js";
+import { contributionMatches } from "./ths-contribution.js";
 import { textField } from "./ths-trade-detail.js";
 
 type Result = ReturnType<typeof compareThsPeriods>;

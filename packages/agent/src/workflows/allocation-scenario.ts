@@ -4,7 +4,7 @@ import {
   type ReviewScope,
 } from "@milo/contracts";
 import { findAllocationHolding } from "@milo/domain";
-import { readAccount } from "./ths-review.js";
+import { readAccount } from "./review-query.js";
 
 type Scope = Extract<ReviewScope, { kind: "allocation" }>;
 const guide =

@@ -7,7 +7,7 @@ import {
 } from "@milo/contracts";
 import { isInvestigationRequest } from "@milo/domain";
 import type { Period } from "./review-period.js";
-import { accountInQuestion, nextPage, readAccount } from "./ths-review.js";
+import { accountInQuestion, nextPage, readAccount } from "./review-query.js";
 import { previousPage } from "./ths-timeline.js";
 import { continuousDates } from "./ths-trend-dates.js";
 

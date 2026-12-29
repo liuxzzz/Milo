@@ -1,4 +1,5 @@
 import type { ChatResponse, StoredThsMonth } from "@milo/contracts";
+import { readAccount, securityIn, symbolIssue } from "./review-query.js";
 import { parseComparisonDates } from "./ths-comparison-dates.js";
 import {
   type ComparisonEvidence,
@@ -23,7 +24,6 @@ import {
   reviewThsPositions,
 } from "./ths-position-review.js";
 import type { RedemptionQuery } from "./ths-redemption-review.js";
-import { readAccount, securityIn, symbolIssue } from "./ths-review.js";
 import { seriesFocus } from "./ths-series-focus.js";
 import { textField } from "./ths-trade-detail.js";
 import {

@@ -6,6 +6,7 @@ import {
   timelinePageSize,
 } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
+import { nextPage } from "./review-query.js";
 import { closureReport } from "./ths-closure-report.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import {
@@ -23,7 +24,6 @@ import {
 import { checkOpenSale } from "./ths-open-sale.js";
 import type { PeriodTurn } from "./ths-period-review.js";
 import type { ReadPositionSnapshots } from "./ths-position-review.js";
-import { nextPage } from "./ths-review.js";
 import { backToTimeline, previousPage } from "./ths-timeline.js";
 import {
   recognized,

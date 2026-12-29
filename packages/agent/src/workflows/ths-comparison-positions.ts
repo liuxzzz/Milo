@@ -1,18 +1,17 @@
 import type { ChatResponse, LedgerAccountList } from "@milo/contracts";
+import { itemMatches, symbolIssue } from "./review-query.js";
 import type {
   ComparisonEvidence,
   ComparisonScope,
 } from "./ths-comparison-evidence.js";
 import { rangeLabel } from "./ths-comparison-report.js";
 import { chooseComparison } from "./ths-comparison-selection.js";
-import { itemMatches } from "./ths-contribution.js";
 import { positionItem } from "./ths-position-chart.js";
 import {
   positionDirectory,
   type ReadPositionSnapshots,
 } from "./ths-position-review.js";
 import { positionEvidence, positionText } from "./ths-position-text.js";
-import { symbolIssue } from "./ths-review.js";
 
 type Side = ComparisonEvidence["earlier"];
 interface Target {

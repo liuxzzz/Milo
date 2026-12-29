@@ -5,6 +5,12 @@ import type {
   ThsHistoryAccount,
 } from "@milo/contracts";
 import { positionPageSize as pageSize } from "@milo/contracts";
+import {
+  nextPage,
+  readAccount,
+  securityIn,
+  symbolIssue,
+} from "./review-query.js";
 import { parseThsPeriod } from "./ths-period.js";
 import {
   changedInstrument,
@@ -18,12 +24,6 @@ import {
   positionMatches,
   positionText,
 } from "./ths-position-text.js";
-import {
-  nextPage,
-  readAccount,
-  securityIn,
-  symbolIssue,
-} from "./ths-review.js";
 import { cashMovement, knownSymbol } from "./ths-stock-evidence.js";
 import { previousPage } from "./ths-timeline.js";
 import { textField } from "./ths-trade-detail.js";
@@ -518,7 +518,7 @@ function show(
     },
     text: [
       `${dates} · 股票仓位${filter && !picked ? ` · 已核实${filter}` : ""}`,
-      lines.map((line) => line.text).join(detail ? "\n\n" : "\n"),
+      lines.map((line) => line.text).join("\n"),
       guide,
       !picked && note,
       ...catalog.warnings,

@@ -6,7 +6,7 @@ import {
 } from "@milo/contracts";
 import { buildAllocation, isAllocationScenarioRequest } from "@milo/domain";
 import { scenarioQuery } from "./allocation-scenario.js";
-import { readAccount } from "./ths-review.js";
+import { readAccount } from "./review-query.js";
 
 type Scope = Extract<ReviewScope, { kind: "allocation" }>;
 const latest =

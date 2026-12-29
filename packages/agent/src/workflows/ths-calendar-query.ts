@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { nextPage } from "./review-query.js";
 import { endDay } from "./ths-cycle-evidence.js";
 import { parseThsPeriod } from "./ths-period.js";
-import { nextPage } from "./ths-review.js";
 import type { Scope } from "./ths-window-query.js";
 
 type Focus = NonNullable<Scope["calendar"]>["focus"];

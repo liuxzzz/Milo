@@ -1,10 +1,10 @@
 import type { ReviewScope } from "@milo/contracts";
+import { readAccount, securityIn, symbolIssue } from "./review-query.js";
 import type {
   Comparison,
   ComparisonEvidence,
   ComparisonScope,
 } from "./ths-comparison-evidence.js";
-import { readAccount, securityIn, symbolIssue } from "./ths-review.js";
 import { textField } from "./ths-trade-detail.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;

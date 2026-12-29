@@ -1,11 +1,11 @@
 import type { ChatResponse } from "@milo/contracts";
+import { nextPage, symbolIssue } from "./review-query.js";
 import { parseComparisonDates } from "./ths-comparison-dates.js";
 import { periodSeries } from "./ths-comparison-evidence.js";
 import { wantsOne } from "./ths-comparison-selection.js";
 import { parseThsPeriod } from "./ths-period.js";
 import { periodDirectory, reviewThsPeriod } from "./ths-period-review.js";
 import { reviewThsPositions } from "./ths-position-review.js";
-import { nextPage, symbolIssue } from "./ths-review.js";
 import { seriesFocus } from "./ths-series-focus.js";
 import { parseTrendDates } from "./ths-trend-dates.js";
 import {

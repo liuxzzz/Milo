@@ -5,6 +5,7 @@ import type {
   StoredThsMonth,
 } from "@milo/contracts";
 import { compareThsTrend } from "@milo/domain";
+import { itemMatches } from "./review-query.js";
 import type { periodSeries } from "./ths-comparison-evidence.js";
 import {
   comparisonPages,
@@ -12,7 +13,7 @@ import {
   securityTitle,
   signed,
 } from "./ths-comparison-report.js";
-import { contributionMatches, itemMatches } from "./ths-contribution.js";
+import { contributionMatches } from "./ths-contribution.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 export type Trend = NonNullable<Scope["trend"]>;

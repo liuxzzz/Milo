@@ -12,6 +12,7 @@ import {
 } from "@milo/domain";
 import { journalCharts } from "./review-charts.js";
 import { reviewPeriod } from "./review-period.js";
+import { mentions } from "./review-query.js";
 
 type Scope = Extract<ReviewScope, { kind: "journal" }>;
 const reference = /#(?<id>[A-Za-z0-9._-]{1,40})(?![A-Za-z0-9._-])/u;
@@ -53,7 +54,7 @@ const attribution =
   /持仓变化|仓位变化|仓位怎么变|归因|赚|亏|收益|贡献|总结|组合|表现|分红|转入|转出|复盘/u;
 const recentSide = /卖/u;
 const buySide = /买/u;
-const asciiToken = /[A-Za-z0-9_]/u;
+
 const ticker = /[A-Z0-9_]+(?:[.:/_-][A-Z0-9_]+)*/giu;
 const tickerContent = /[A-Z]|^\d{5,}$/iu;
 const quarterCode = /^(?:\d{4})?Q[1-4]$/iu;
@@ -111,30 +112,7 @@ function sideFilter(word: string) {
 const unsafe = /[\p{Cf}\p{Cc}<>[\]*~|\\`]/gu;
 const sanitize = (s: string) => s.replace(unsafe, " ");
 const missing =
-  "尚未导入交易流水。打开 Milo 首页的「交易流水」，选择 CSV 或填入示例，核对后确认导入。只读持仓快照不包含历史成交。";
-export function mentions(text: string, value: string) {
-  if (!value) {
-    return false;
-  }
-  const input = text.toUpperCase();
-  const token = value.toUpperCase();
-  let index = input.indexOf(token);
-  while (index >= 0) {
-    const before = input[index - 1] ?? "";
-    const after = input[index + token.length] ?? "";
-    if (
-      !(
-        (asciiToken.test(token[0] ?? "") && asciiToken.test(before)) ||
-        (asciiToken.test(token.at(-1) ?? "") && asciiToken.test(after))
-      )
-    ) {
-      return true;
-    }
-    index = input.indexOf(token, index + 1);
-  }
-  return false;
-}
-
+  "尚未导入交易流水。只读持仓快照不包含历史成交。查看同花顺的交易记录，请先同步对应月份的月报。";
 function viewOf(question: string, fallback: Scope["view"]): Scope["view"] {
   if (calendar.test(question)) {
     return "calendar";

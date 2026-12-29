@@ -5,6 +5,7 @@ import type {
 } from "@milo/contracts";
 import { timelinePageSize } from "@milo/contracts";
 import { thsTradeSide } from "@milo/domain";
+import { nextPage } from "./review-query.js";
 import { reviewThsCalendar } from "./ths-calendar-review.js";
 import { reviewThsCash } from "./ths-cash-review.js";
 import { reviewClosures } from "./ths-closure-review.js";
@@ -35,7 +36,6 @@ import {
 import {
   closingSelection,
   monthSource,
-  nextPage,
   renderThsList,
   reviewThsMonth,
 } from "./ths-review.js";

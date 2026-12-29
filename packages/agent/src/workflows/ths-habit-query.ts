@@ -9,7 +9,7 @@ import {
   isTradeTimingRequest,
 } from "@milo/domain";
 import type { Period } from "./review-period.js";
-import { nextPage, readAccount } from "./ths-review.js";
+import { nextPage, readAccount } from "./review-query.js";
 import { previousPage } from "./ths-timeline.js";
 import { continuousDates } from "./ths-trend-dates.js";
 

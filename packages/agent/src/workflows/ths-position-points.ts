@@ -8,7 +8,7 @@ import {
 } from "@milo/contracts";
 import { Decimal, thsCurrencyCode } from "@milo/domain";
 import { z } from "zod";
-import { positionInstrumentKey } from "./ths-contribution.js";
+import { positionInstrumentKey } from "./review-query.js";
 import { rangeMonths } from "./ths-cycle-evidence.js";
 import { mainlandMarket, mainlandStock } from "./ths-stock-evidence.js";
 

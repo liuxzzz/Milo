@@ -14,9 +14,10 @@ import {
   thsRedemptionInstrumentIssue,
   thsTradeSide,
 } from "@milo/domain";
+import { nextPage } from "./review-query.js";
 import { rangeMonths } from "./ths-cycle-evidence.js";
 import { type PeriodTurn, readPeriodHistory } from "./ths-period-review.js";
-import { nextPage, renderThsList } from "./ths-review.js";
+import { renderThsList } from "./ths-review.js";
 import { previousPage } from "./ths-timeline.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;

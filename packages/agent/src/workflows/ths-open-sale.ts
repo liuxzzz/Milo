@@ -4,7 +4,7 @@ import {
   thsCurrencyCode,
   thsTradeSide,
 } from "@milo/domain";
-import { itemMatches } from "./ths-contribution.js";
+import { itemMatches } from "./review-query.js";
 import { endDay, rangeMonths } from "./ths-cycle-evidence.js";
 import { selectPositionPoints } from "./ths-position-points.js";
 import type { ReadPositionSnapshots } from "./ths-position-review.js";

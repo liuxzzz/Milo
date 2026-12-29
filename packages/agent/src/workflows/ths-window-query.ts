@@ -1,9 +1,9 @@
 import type { ReviewScope } from "@milo/contracts";
+import { nextPage } from "./review-query.js";
 import { parseComparisonDates } from "./ths-comparison-dates.js";
 import { comparisonTag, wantsOne } from "./ths-comparison-selection.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import { parseThsPeriod } from "./ths-period.js";
-import { nextPage } from "./ths-review.js";
 import { backToTimeline, previousPage } from "./ths-timeline.js";
 
 export type Scope = Extract<ReviewScope, { kind: "ths" }>;

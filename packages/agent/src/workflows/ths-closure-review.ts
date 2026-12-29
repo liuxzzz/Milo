@@ -1,10 +1,11 @@
 import { type ChatResponse, timelinePageSize } from "@milo/contracts";
+import { nextPage } from "./review-query.js";
 import type { ClosureScope } from "./ths-closure-evidence.js";
 import { closureReport, type Drill } from "./ths-closure-report.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import { closingRows, staleHistory } from "./ths-cycle-evidence.js";
 import { type CyclePage, cycleOffset } from "./ths-cycle-text.js";
-import { closingSelection, nextPage, renderThsList } from "./ths-review.js";
+import { closingSelection, renderThsList } from "./ths-review.js";
 import {
   backToTimeline,
   previousPage,

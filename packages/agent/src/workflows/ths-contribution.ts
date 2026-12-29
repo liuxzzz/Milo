@@ -10,6 +10,7 @@ import {
   type ContributionLine,
   contributionRanking,
 } from "@milo/domain";
+import { itemMatches } from "./review-query.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Report = NonNullable<ReturnType<typeof attributeThsAccount>>;
@@ -124,23 +125,6 @@ export interface ContributionGroup {
   note: string;
 }
 type Group = ContributionGroup;
-export function itemMatches(type: string, filter: Scope["instrument"]) {
-  if (!filter) {
-    return true;
-  }
-  const normalized = type.toLowerCase();
-  return filter === "fund"
-    ? ["fund", "基金", "etf", "lof"].includes(normalized)
-    : normalized === "stock" || normalized === "股票";
-}
-
-// Position checks compare market and type across reports. Only confirmed
-// stock aliases can share an identity. Keep all other source labels intact.
-export function positionInstrumentKey(row: { market: string; type: string }) {
-  const type = itemMatches(row.type, "stock") ? "stock" : row.type;
-  return JSON.stringify([row.market, type]);
-}
-
 export function contributionMatches(
   book: ThsHistoryAccount,
   index: number,

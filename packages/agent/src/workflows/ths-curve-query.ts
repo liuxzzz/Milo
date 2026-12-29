@@ -1,6 +1,6 @@
 import { drawdownPageSize } from "@milo/contracts";
 import type { Period } from "./review-period.js";
-import { nextPage } from "./ths-review.js";
+import { nextPage } from "./review-query.js";
 import { continuousDates } from "./ths-trend-dates.js";
 import type { Turn } from "./ths-window-context.js";
 import type { Scope } from "./ths-window-query.js";

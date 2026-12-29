@@ -5,14 +5,18 @@ import type {
   ThsHistoryAccount,
 } from "@milo/contracts";
 import { timelinePageSize as pageSize } from "@milo/contracts";
-import { mentions } from "./journal-review.js";
 import { reviewPeriod } from "./review-period.js";
-
+import {
+  isAccountFilter,
+  nextPage,
+  readAccount,
+  type Security,
+  securityIn,
+  symbolIssue,
+} from "./review-query.js";
 import {
   contributionDirection,
   contributionQuestion,
-  itemMatches,
-  positionInstrumentKey,
   renderContribution,
   stripContributionWords,
 } from "./ths-contribution.js";
@@ -30,10 +34,6 @@ import {
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type View = Scope["view"];
-type Security = Pick<
-  ThsHistoryAccount["transactions"][number],
-  "name" | "symbol"
->;
 interface Line {
   date: string;
   ref?: string;
@@ -49,25 +49,18 @@ const titles = {
 };
 const guide =
   "可按日期查仓位变化、持仓成本和收益归因，也可查所选月的账户盈亏、交易流水、单笔详情、资金变动、清仓复盘和每日盈亏。";
-export const nextPage =
-  /^(?:请|继续|再看)?(?:下一页|下页|继续翻页)[呢吧。？！!?]*$/u;
 const allAccounts = /全部账户|所有账户|各账户|每个账户|所有账号|全部账号/u;
 const acrossAccounts = /(?:全部|所有)账[户号]/u;
 const allSymbols = /全部标的|所有标的|所有证券|全部证券|全部流水/u;
 const follows =
   /呢|刚才|只看|再看|继续|这只|那只|它|该证券|这个账户|那个账户|该账户/u;
-const accountOnly = /^(?:只看|再看|单看|仅看|查看|[请看的呢吧，。？！!?\s])*$/u;
 const accountReference = /这个账户|那个账户|该账户/u;
 const symbolReference = /这只|那只|它/u;
-const accountIndex =
-  /(?:账户|账号)\s*(?<after>(?:(?!一共)[0-9一二两三四五六七八九十])+)|第\s*(?<before>[0-9一二两三四五六七八九十]+)\s*个?(?:账户|账号)/gu;
 const unsupported =
   /收益率|回撤|年化|成本|胜率|仓位|持仓|实时|备注|这笔|那笔|第.{1,3}笔|推荐|买入|卖出|申购|赎回|加仓|减仓|合计|总共|最少|最小/u;
 const amountPrefix =
   /(?:一共|总共|累计|总)(?=净?[赚亏]了?多少|收益|盈亏|损益)|净(?=赚|亏|盈亏|收益)/gu;
 const refToken = /#\d+-\d+/gu;
-const codeToken = /^(?:#\d+-\d+|\d{4}-\d{2})$/u;
-const protectedParts = /(?<token>#\d+-\d+|\d{4}-\d{2})/gu;
 const incomeView = /归因|贡献|拖累|获利|赔/u;
 const investmentType = /股票|个股/u;
 const bothTypes = /股票.*基金|基金.*股票/u;
@@ -133,97 +126,6 @@ function unknownFilter(text: string, view: View, symbol?: string) {
   );
 }
 
-function accountNumber(value: string) {
-  const digits = "零一二三四五六七八九十";
-  if (value.length === 1 && digits.includes(value)) {
-    return digits.indexOf(value);
-  }
-  return Number(value.replace("两", "2"));
-}
-
-function securityLabels(accounts: ThsHistoryAccount[], extra: Security[]) {
-  const labels = new Map<string, Set<string | null>>();
-  function add(rows: Security[]) {
-    for (const row of rows) {
-      for (const name of [row.symbol, row.name]) {
-        if (!name) {
-          continue;
-        }
-        const word = name.toUpperCase();
-        const targets = labels.get(word) ?? new Set<string | null>();
-        targets.add(row.symbol);
-        labels.set(word, targets);
-      }
-    }
-  }
-  for (const account of accounts) {
-    add(account.transactions);
-    add(account.cleared ?? []);
-    add(account.attribution?.items ?? []);
-  }
-  add(extra);
-  return labels;
-}
-export function securityIn(
-  q: string,
-  accounts: ThsHistoryAccount[],
-  extra: Security[] = []
-) {
-  const labels = securityLabels(accounts, extra);
-  const chunks = q.toUpperCase().split(protectedParts);
-  const symbols = new Set<string | null>();
-  for (const word of [...labels.keys()].sort((a, b) => b.length - a.length)) {
-    for (const [index, part] of chunks.entries()) {
-      if (codeToken.test(part) || !mentions(part, word)) {
-        continue;
-      }
-      for (const symbol of labels.get(word) ?? []) {
-        symbols.add(symbol);
-      }
-      chunks[index] = part.replaceAll(word, " ");
-    }
-  }
-  const [symbol] = symbols;
-  return {
-    text: chunks.join(""),
-    symbol,
-    ambiguous: symbols.size > 1 || symbol === null,
-  };
-}
-
-export function symbolIssue(
-  accounts: ThsHistoryAccount[],
-  symbol: string,
-  instrument?: Scope["instrument"],
-  options?: { position: boolean }
-): string | undefined {
-  const matches = (row: Security) => row.symbol === symbol;
-  const selected = accounts.filter(
-    (account) =>
-      account.transactions.some(matches) ||
-      account.cleared?.some(matches) ||
-      account.attribution?.items.some(matches)
-  );
-  if (new Set(selected.map((account) => account.kind)).size > 1) {
-    return "股票和基金有相同代码，请再指定一个账户序号。";
-  }
-  const instruments = new Set(
-    selected.flatMap(
-      (a) =>
-        a.attribution?.items
-          .filter((r) => matches(r) && itemMatches(r.type, instrument))
-          .map((r) =>
-            options?.position
-              ? positionInstrumentKey(r)
-              : JSON.stringify([r.market, r.type])
-          ) ?? []
-    )
-  );
-  if (instruments.size > 1) {
-    return "相同代码对应多个市场或品种类型，无法唯一定位。请查看分账户的收益归因明细。";
-  }
-}
-
 function checkMonth(text: string, data: StoredThsMonth, today: string) {
   const period = reviewPeriod(text.replace(relativeMonth, ""), today);
   if (!period) {
@@ -237,38 +139,6 @@ function checkMonth(text: string, data: StoredThsMonth, today: string) {
   return (
     period.end === data.through || period.end === end.toISOString().slice(0, 10)
   );
-}
-
-export function readAccount(
-  question: string,
-  data: { accounts: readonly unknown[] },
-  period = "本月"
-) {
-  return accountInQuestion(question, data.accounts.length, period);
-}
-
-export function accountInQuestion(
-  question: string,
-  count: number,
-  period: string
-) {
-  const numbers: number[] = [];
-  const input = question.replace(
-    accountIndex,
-    (_, a: string | undefined, b: string, offset: number) => {
-      numbers.push(accountNumber(a ?? b));
-      const before = question.slice(0, offset);
-      return before.endsWith("股票") || before.endsWith("基金") ? "账户 " : " ";
-    }
-  );
-  const [explicit] = numbers;
-  if (
-    numbers.length > 1 ||
-    (numbers.length && !(explicit && explicit <= count))
-  ) {
-    return `请指定一个有效账户序号，${period}共有 ${count} 个账户。`;
-  }
-  return { explicit, input };
 }
 
 function scopeIssue(
@@ -819,9 +689,7 @@ function questionScope(question: string, prior?: Scope) {
   // Narrow the tied list by account without inheriting a symbol that
   // came only from opening an individual trade.
   const tiedFilter =
-    prior?.timelineOrigin?.tradeDay &&
-    question.search(accountIndex) !== -1 &&
-    accountOnly.test(question.replace(accountIndex, " "));
+    prior?.timelineOrigin?.tradeDay && isAccountFilter(question);
   return prior && (onPage || tiedFilter) ? listScope(prior) : prior;
 }
 

@@ -13,7 +13,8 @@ import {
   isHoldScenarioRequest,
   simulateThsHold,
 } from "@milo/domain";
-import { monthSource, renderThsList, securityIn } from "./ths-review.js";
+import { securityIn } from "./review-query.js";
+import { monthSource, renderThsList } from "./ths-review.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Row = ReviewTimeline["items"][number];

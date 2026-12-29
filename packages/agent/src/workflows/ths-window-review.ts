@@ -1,12 +1,12 @@
 import type { ChatResponse } from "@milo/contracts";
 import { timelinePageSize as pageSize } from "@milo/contracts";
+import { nextPage } from "./review-query.js";
 import { reviewThsComparison } from "./ths-comparison-review.js";
 import { comparisonTag } from "./ths-comparison-selection.js";
 import { requestedCycle } from "./ths-cycle-choice.js";
 import { reviewThsPeriod } from "./ths-period-review.js";
 import { reviewThsPositions } from "./ths-position-review.js";
 import { withRedemption } from "./ths-redemption-review.js";
-import { nextPage } from "./ths-review.js";
 import { backToTimeline, previousPage } from "./ths-timeline.js";
 import {
   selectWindow,

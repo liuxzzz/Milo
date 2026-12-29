@@ -1,4 +1,5 @@
 import type { ChatResponse, ReviewScope } from "@milo/contracts";
+import { itemMatches, nextPage } from "./review-query.js";
 import { parseComparisonDates } from "./ths-comparison-dates.js";
 import {
   type ComparisonEvidence,
@@ -15,11 +16,9 @@ import {
   positionIntent,
   wantsOne,
 } from "./ths-comparison-selection.js";
-import { itemMatches } from "./ths-contribution.js";
 import { parseThsPeriod } from "./ths-period.js";
 import type { PeriodTurn } from "./ths-period-review.js";
 import type { ReadPositionSnapshots } from "./ths-position-review.js";
-import { nextPage } from "./ths-review.js";
 import { seriesFocus } from "./ths-series-focus.js";
 import { textField } from "./ths-trade-detail.js";
 

@@ -24,8 +24,9 @@ import type { InvestigationPlanner } from "../agents/investigation-planner.js";
 import type { ReviewIntent } from "../agents/local-planner.js";
 import { reviewAllocation } from "./allocation-review.js";
 import { type FilingTools, reviewHoldingFilings } from "./holding-filings.js";
-import { hasUnknownTicker, mentions, reviewJournal } from "./journal-review.js";
+import { hasUnknownTicker, reviewJournal } from "./journal-review.js";
 import { portfolioCharts } from "./review-charts.js";
+import { mentions } from "./review-query.js";
 import { type ReadThsRange, reviewThsHistory } from "./ths-cycle-review.js";
 import { reviewHabits } from "./ths-habit-review.js";
 import { reviewInvestigation } from "./ths-investigation.js";
@@ -69,7 +70,7 @@ const shanghaiDay = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 const guide =
-  "本机复盘可以核对持仓快照和交易流水。试试「组合体检」「复盘全部流水」「最近一笔卖出赚了多少」或「2026年10月的收益归因」。\n\n查公告或发起跟踪，可打开「长期跟踪」或切换到 DeepSeek 研究。";
+  "本机复盘可以核对持仓快照和交易流水。试试「组合体检」「复盘全部流水」「最近一笔卖出赚了多少」或「2026年10月的收益归因」。\n\n查已收录的公告或发起跟踪，可在首页打开「持仓分布」，再点「持仓财报」。";
 
 // The CSV journal already reports buy/sell counts, fees and realized wins.
 // Principle checks, grouped activity and G/E evidence require a synced month.
@@ -143,7 +144,7 @@ function portfolioReply(
   const [current, previous] = snapshots;
   if (!current?.importedAt) {
     return {
-      text: "本机还没有持仓快照。打开 Milo 首页的「导入持仓快照」，可用同花顺只读授权或本地 CSV。交易流水单独复盘。",
+      text: "本机还没有持仓快照。请在首页连接同花顺并同步持仓。交易流水单独复盘。",
     };
   }
   const priorItem = prior?.kind === "portfolio" ? prior : undefined;

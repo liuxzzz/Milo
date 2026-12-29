@@ -8,7 +8,7 @@ import {
   type Decimal,
   readThsPosition,
 } from "@milo/domain";
-import { itemMatches } from "./ths-contribution.js";
+import { itemMatches } from "./review-query.js";
 import type { PeriodContext } from "./ths-period-review.js";
 import {
   selectPositionPoints,

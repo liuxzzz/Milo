@@ -5,7 +5,7 @@ import {
   thsTradeSide,
 } from "@milo/domain";
 import { z } from "zod";
-import { itemMatches } from "./ths-contribution.js";
+import { itemMatches } from "./review-query.js";
 import { type Closing, endDay, rangeMonths } from "./ths-cycle-evidence.js";
 import { knownSymbol } from "./ths-stock-evidence.js";
 

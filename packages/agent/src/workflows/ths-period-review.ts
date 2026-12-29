@@ -6,10 +6,10 @@ import type {
 } from "@milo/contracts";
 import { attributeThsPeriod } from "@milo/domain";
 import type { Period } from "./review-period.js";
+import { itemMatches, nextPage, readAccount } from "./review-query.js";
 import {
   type ContributionGroup,
   contributionMatches,
-  itemMatches,
   rankGroup,
   renderGroups,
 } from "./ths-contribution.js";
@@ -24,12 +24,7 @@ import {
   readPeriodHistory,
   sameRange,
 } from "./ths-period-evidence.js";
-import {
-  inheritsPeriod,
-  nextPage,
-  periodSelection,
-  readAccount,
-} from "./ths-review.js";
+import { inheritsPeriod, periodSelection } from "./ths-review.js";
 
 type Scope = Extract<ReviewScope, { kind: "ths" }>;
 type Snapshot = NonNullable<Scope["period"]>;
