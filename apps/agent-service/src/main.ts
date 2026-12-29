@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   createAgentRuntime,
   createDeepSeekChat,
+  createInvestigationPlanner,
   createLocalPlanner,
   localReview,
 } from "@milo/agent";
@@ -59,6 +60,9 @@ const main = async () => {
           logger.error("Failed to stop the previous chat runtime"),
       })
     : undefined;
+  const investigate = config.filingReview.model
+    ? createInvestigationPlanner(config.filingReview.model)
+    : undefined;
   const plan = config.filingReview.model
     ? createLocalPlanner(config.filingReview.model)
     : undefined;
@@ -106,6 +110,7 @@ const main = async () => {
                     request.allocation ? 1 : 2
                   ),
                 plan,
+                investigate,
               },
               signal
             );

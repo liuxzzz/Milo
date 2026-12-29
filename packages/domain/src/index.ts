@@ -37,6 +37,7 @@ export {
   type HoldingIssuerSelection,
   holdingIssuers,
 } from "./holding-issuers.js";
+export { isInvestigationRequest } from "./investigation-intent.js";
 export {
   issuerName,
   matchHoldingIssuer,

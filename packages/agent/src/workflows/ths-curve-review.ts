@@ -96,7 +96,7 @@ function selection(
   return { account, asset, list, filter };
 }
 
-function percentage(raw: string) {
+export function curvePercentage(raw: string) {
   const value = new Decimal(raw);
   if (value.isZero()) {
     return "0.00%";
@@ -136,7 +136,7 @@ function card(entry: Entry, source: Source) {
   };
   const lines = [
     title,
-    `截至 ${last.date}，累计收益率 ${percentage(last.returnPct)}，最大回撤 ${percentage(maxDrawdownPct)}。`,
+    `截至 ${last.date}，累计收益率 ${curvePercentage(last.returnPct)}，最大回撤 ${curvePercentage(maxDrawdownPct)}。`,
   ];
   if (drawdown) {
     const { peak, trough, recovery } = drawdown;

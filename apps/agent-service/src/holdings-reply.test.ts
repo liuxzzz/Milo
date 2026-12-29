@@ -850,3 +850,17 @@ test("hold scenarios stay off the holdings provider", (t) =>
     ],
     "交易时间线"
   ));
+
+test("diagnosis and its evidence do not enter holdings prompts", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "综合复盘",
+      "帮我全面分析最近亏损的原因，并找出我的决策问题",
+      "复盘依据 · 账户1的收益归因",
+      "我上个月为什么亏了钱",
+      "帮我复盘一下上个月的所有交易，看看哪些操作有问题。",
+      "Explain my recent portfolio losses",
+    ],
+    "综合复盘"
+  ));

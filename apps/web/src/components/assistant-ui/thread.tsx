@@ -40,6 +40,7 @@ import {
   hasThsHoldings,
   type MonthlyQuestion,
 } from "./history-ui";
+import type { InvestigationAction } from "./investigation-ui";
 import { HoldingsSetupDialog } from "./ledger-setup";
 import type { PositionAction } from "./position-ui";
 import { ReviewAllocation } from "./review-allocation";
@@ -50,6 +51,7 @@ import { ReviewDrawdownDaysCard } from "./review-drawdown-days";
 import { ReviewFigures } from "./review-figures";
 import { ReviewHabitsCard } from "./review-habits";
 import { ReviewHoldingFilings } from "./review-holding-filings";
+import { InvestigationEvidence } from "./review-investigation";
 import { ReviewPosition } from "./review-position";
 import { ReviewTimelineCard } from "./review-timeline";
 import type { TimelineAction } from "./timeline-ui";
@@ -186,8 +188,15 @@ function useReviewCards() {
   };
 }
 
+function activeAction<T extends { messageId: string }>(
+  id: string,
+  action: T | undefined
+) {
+  return id === action?.messageId ? action : undefined;
+}
 function ConversationMessage({
   user,
+  investigationAction,
   habitsAction,
   positionAction,
   timelineAction,
@@ -196,6 +205,7 @@ function ConversationMessage({
   curveAction,
 }: {
   user: boolean;
+  investigationAction: InvestigationAction | undefined;
   habitsAction: HabitsAction | undefined;
   positionAction: PositionAction | undefined;
   timelineAction: TimelineAction | undefined;
@@ -222,6 +232,7 @@ function ConversationMessage({
       data-closures-answer={closures ? "" : undefined}
       data-drawdown-answer={drawdownDays ? "" : undefined}
       data-habits-answer={habits ? "" : undefined}
+      data-investigation-answer={investigationAction?.messageId}
       data-timeline-answer={timeline ? "" : undefined}
     >
       {user ? (
@@ -297,6 +308,7 @@ function ConversationMessage({
           {habits !== undefined && (
             <ReviewHabitsCard ask={habitsAction?.ask} report={habits} />
           )}
+          <InvestigationEvidence action={investigationAction} />
           {typeof historyLabel === "string" &&
             allocationChart !== undefined && (
               <ReviewAllocation
@@ -578,6 +590,7 @@ interface ThreadProps extends Controls {
   error: string;
   habitsAction: HabitsAction | undefined;
   id: string;
+  investigationAction: InvestigationAction | undefined;
   notice: string;
   onOlder: (() => Promise<void>) | undefined;
   onRetry: () => Promise<void>;
@@ -590,6 +603,7 @@ interface ThreadProps extends Controls {
   timelineAction: TimelineAction | undefined;
 }
 export function MiloThread({
+  investigationAction,
   habitsAction,
   positionAction,
   timelineAction,
@@ -659,36 +673,16 @@ export function MiloThread({
             {({ message }) =>
               message.parts.length ? (
                 <ConversationMessage
-                  allocationAction={
-                    message.id === allocationAction?.messageId
-                      ? allocationAction
-                      : undefined
-                  }
-                  calendarAction={
-                    message.id === calendarAction?.messageId
-                      ? calendarAction
-                      : undefined
-                  }
-                  curveAction={
-                    message.id === curveAction?.messageId
-                      ? curveAction
-                      : undefined
-                  }
-                  habitsAction={
-                    message.id === habitsAction?.messageId
-                      ? habitsAction
-                      : undefined
-                  }
-                  positionAction={
-                    message.id === positionAction?.messageId
-                      ? positionAction
-                      : undefined
-                  }
-                  timelineAction={
-                    message.id === timelineAction?.messageId
-                      ? timelineAction
-                      : undefined
-                  }
+                  allocationAction={activeAction(message.id, allocationAction)}
+                  calendarAction={activeAction(message.id, calendarAction)}
+                  curveAction={activeAction(message.id, curveAction)}
+                  habitsAction={activeAction(message.id, habitsAction)}
+                  investigationAction={activeAction(
+                    message.id,
+                    investigationAction
+                  )}
+                  positionAction={activeAction(message.id, positionAction)}
+                  timelineAction={activeAction(message.id, timelineAction)}
                   user={message.role === "user"}
                 />
               ) : null

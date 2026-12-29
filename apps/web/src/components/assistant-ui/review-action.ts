@@ -24,12 +24,13 @@ type ReviewView =
   | "timeline"
   | "positions"
   | "comparison"
+  | "investigation"
   | "habits";
 
 function matchesView(turn: ConversationTurn, month: string, view: ReviewView) {
   const { review } = turn;
-  if (view === "habits") {
-    return review?.kind === "habits" && review.month === month;
+  if (view === "habits" || view === "investigation") {
+    return review?.kind === view && review.month === month;
   }
   if (review?.kind !== "ths" || review.month !== month) {
     return false;

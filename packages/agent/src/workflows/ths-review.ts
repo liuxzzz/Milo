@@ -244,6 +244,14 @@ export function readAccount(
   data: { accounts: readonly unknown[] },
   period = "本月"
 ) {
+  return accountInQuestion(question, data.accounts.length, period);
+}
+
+export function accountInQuestion(
+  question: string,
+  count: number,
+  period: string
+) {
   const numbers: number[] = [];
   const input = question.replace(
     accountIndex,
@@ -256,9 +264,9 @@ export function readAccount(
   const [explicit] = numbers;
   if (
     numbers.length > 1 ||
-    (numbers.length && !(explicit && data.accounts[explicit - 1]))
+    (numbers.length && !(explicit && explicit <= count))
   ) {
-    return `请指定一个有效账户序号，${period}共有 ${data.accounts.length} 个账户。`;
+    return `请指定一个有效账户序号，${period}共有 ${count} 个账户。`;
   }
   return { explicit, input };
 }

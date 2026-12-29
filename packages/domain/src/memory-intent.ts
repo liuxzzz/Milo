@@ -1,3 +1,5 @@
+import { isInvestigationRequest } from "./investigation-intent.js";
+
 // This is a routing and privacy check only. A separate local command must
 // validate the specific memory and requested edit before anything is saved.
 const reference = /(?<!\w)M\s*\d+(?!\w)/iu;
@@ -71,6 +73,9 @@ function privateIntent(text: string) {
     englishHabit.test(question)
   ) {
     return "habits";
+  }
+  if (isInvestigationRequest(question)) {
+    return "investigation";
   }
   if (
     memory.test(compact) ||

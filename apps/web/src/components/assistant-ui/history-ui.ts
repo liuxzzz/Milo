@@ -125,6 +125,11 @@ export function welcomeReport(
 
 export const monthlyReports = [
   {
+    label: "综合复盘",
+    detail: "查盈亏来源、回撤与操作偏差",
+    question: "综合复盘",
+  },
+  {
     label: "查看操作习惯",
     detail: "交易频率与原则偏差",
     question: "操作习惯",
@@ -166,6 +171,9 @@ export function historyLabel(
 ) {
   if (month === allocationMode) {
     return allocationLabel(review);
+  }
+  if (review?.kind === "investigation") {
+    return "综合复盘";
   }
   if (review?.kind === "habits") {
     return "操作习惯";

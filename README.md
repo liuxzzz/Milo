@@ -74,6 +74,8 @@ Choose **全部提醒** for every report or **仅原则偏差** for deviations o
 
 Ask **交易时间线** for the selected month's transaction timeline, or **11月30日到12月4日的交易时间线** for a date range. Each page shows up to six entries, newest first, by posting date or fund confirmation date. A shared date does not establish the order of execution. Select a row for its fee and note, then choose **返回时间线** to return to the same page. Monthly references look like `#1-3` and date-range references like `L1`.
 
+Choose **综合复盘** to cross-check cash flows, profit attribution, drawdowns, trades and saved rules. Expand an account to inspect the evidence, then choose **返回综合复盘**. An optional offline Ollama model can prioritize checks. [How the review works](docs/DEVELOPMENT.zh-CN.md#综合复盘)
+
 Select an ordinary stock sale and choose **假如当时没卖** to compare holding those shares with the actual net proceeds. Supply a valuation date and a hypothetical price in the original currency. Ask **那 15 呢？** to change only the price. This local comparison excludes later trades, distributions, splits, interest and exit fees. [Calculation details](docs/DEVELOPMENT.zh-CN.md#假如当时没卖)
 
 In a monthly report, try **交易流水**, **只看基金账户**, then **第一笔的手续费和备注**. Milo keeps the fund filter and asks you to choose a reference if several entries share that date. After paging, ask **本页第一笔的手续费** for the fee on the first visible row. Use **所有账户的最近一笔** to search across all accounts again.

@@ -78,6 +78,7 @@ export const conversationTurnSchema = z
           (t.review.drawdownPage || t.review.curveOrigin?.drawdownPage)) ||
         t.positionChart ||
         t.habits ||
+        t.review?.kind === "investigation" ||
         (t.review?.kind === "ths" && t.review.closures)
       ) ||
       Boolean(
@@ -105,9 +106,13 @@ export const conversationTurnSchema = z
     historyMonth
       ? local &&
         (!review ||
-          ((review.kind === "ths" || review.kind === "habits") &&
+          ((review.kind === "ths" ||
+            review.kind === "habits" ||
+            review.kind === "investigation") &&
             review.month === historyMonth))
-      : review?.kind !== "ths" && review?.kind !== "habits"
+      : review?.kind !== "ths" &&
+        review?.kind !== "habits" &&
+        review?.kind !== "investigation"
   )
   .refine(
     (t) =>

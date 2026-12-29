@@ -251,7 +251,7 @@ test("monthly shortcuts stay local to the selected month and preserve same-month
   };
   assert.deepEqual(
     monthlyReports.map(({ question }) => question),
-    ["操作习惯", "所选月资产变动"]
+    ["综合复盘", "操作习惯", "所选月资产变动"]
   );
   for (const { question } of monthlyReports) {
     for (const mode of [allocationMode, "", "2025-13", "9999-12"]) {

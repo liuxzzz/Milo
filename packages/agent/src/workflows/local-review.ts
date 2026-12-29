@@ -13,23 +13,26 @@ import {
   formatPortfolioReport,
   formatPortfolioScenario,
   isAllocationScenarioRequest,
+  isInvestigationRequest,
   isTradeHabitRequest,
   type PortfolioView,
   simulatePortfolio,
 } from "@milo/domain";
+import type { InvestigationPlanner } from "../agents/investigation-planner.js";
 import type { ReviewIntent } from "../agents/local-planner.js";
 import { reviewAllocation } from "./allocation-review.js";
 import { type FilingTools, reviewHoldingFilings } from "./holding-filings.js";
 import { hasUnknownTicker, mentions, reviewJournal } from "./journal-review.js";
 import { portfolioCharts } from "./review-charts.js";
 import { type ReadThsRange, reviewThsHistory } from "./ths-cycle-review.js";
-
 import { reviewHabits } from "./ths-habit-review.js";
+import { reviewInvestigation } from "./ths-investigation.js";
 
 interface ReviewTools {
   filings?: FilingTools;
   history?: (month: string) => Promise<StoredThsMonth | null>;
   historyRange?: ReadThsRange;
+  investigate?: InvestigationPlanner | undefined;
   journal: () => Promise<TradeJournal>;
   plan?:
     | ((question: string, signal: AbortSignal) => Promise<ReviewIntent>)
@@ -346,7 +349,7 @@ async function reviewMonthlyLedger(
   signal: AbortSignal,
   today: string
 ): Promise<ChatResponse> {
-  // This path never falls back to a different ledger or a model.
+  // The optional local planner sees only categorical signals during a comprehensive review.
   const data = await tools.history?.(month);
   signal.throwIfAborted();
   if (!data || data.month !== month) {
@@ -354,15 +357,24 @@ async function reviewMonthlyLedger(
       text: "本机还没有所选月份的同花顺数据。请在「本机复盘」中同步该月。",
     };
   }
+  const turn = {
+    data,
+    readRange: tools.historyRange,
+    investigate: tools.investigate,
+    profile: tools.profile,
+    today,
+    signal,
+  };
+  const investigation = reviewInvestigation(
+    turn,
+    q,
+    prior?.kind === "investigation" ? prior : undefined
+  );
+  if (investigation) {
+    return investigation;
+  }
   const habits = reviewHabits(
-    {
-      data,
-      prior: prior?.kind === "habits" ? prior : undefined,
-      readRange: tools.historyRange,
-      profile: tools.profile,
-      today,
-      signal,
-    },
+    { ...turn, prior: prior?.kind === "habits" ? prior : undefined },
     q
   );
   if (habits) {
@@ -388,6 +400,9 @@ export async function localReview(
   signal.throwIfAborted();
   const q = request.messages.at(-1)?.content.trim() ?? "";
   const prior = request.review;
+  if (!request.historyMonth && isInvestigationRequest(q)) {
+    return { text: "请在「本机复盘」中选择已同步的月份，再查综合复盘。" };
+  }
   if (
     !request.historyMonth &&
     isTradeHabitRequest(q) &&

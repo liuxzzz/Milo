@@ -2,9 +2,12 @@ import type { ChatRequest } from "@milo/contracts";
 import {
   isAllocationScenarioRequest,
   isHoldScenarioRequest,
+  isInvestigationRequest,
   isPeriodicRequest,
 } from "@milo/domain";
 
+export const investigationHint =
+  "请在「本机复盘」中选择已同步的月份，点「综合复盘」，或问「最近三个月亏损的原因是什么」。";
 export const allocationHint =
   "请点「本机复盘」→「查看持仓分布」，再发起调仓试算。试算只在本机进行，不会下单。";
 export const holdHint =
@@ -21,6 +24,9 @@ export function reviewEntryHint(request: ChatRequest): string | undefined {
   }
   if (isPeriodicRequest(question)) {
     return periodicHint;
+  }
+  if (!request.local && isInvestigationRequest(question)) {
+    return investigationHint;
   }
   if (!request.local && isAllocationScenarioRequest(question)) {
     return allocationHint;
@@ -49,9 +55,12 @@ export function modelHistory(
     if (
       privateQuestion(question.content) ||
       isHoldScenarioRequest(question.content) ||
+      isInvestigationRequest(question.content) ||
       replies.some(
         ({ content }) =>
-          isAllocationScenarioRequest(content) || isHoldScenarioRequest(content)
+          isInvestigationRequest(content) ||
+          isAllocationScenarioRequest(content) ||
+          isHoldScenarioRequest(content)
       )
     ) {
       // Keep turnsSinceFiling aligned and stop "track it" from falling

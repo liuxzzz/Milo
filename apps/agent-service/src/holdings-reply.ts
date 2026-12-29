@@ -11,6 +11,7 @@ import {
   Decimal,
   isAllocationScenarioRequest,
   isHoldScenarioRequest,
+  isInvestigationRequest,
   isPeriodicRequest,
   isPersonalMemoryRequest,
   isTradeHabitRequest,
@@ -20,6 +21,7 @@ import { chatHoldings } from "./chat-holdings.js";
 import {
   allocationHint,
   holdHint,
+  investigationHint,
   modelHistory,
   periodicHint,
 } from "./chat-privacy.js";
@@ -167,6 +169,9 @@ function localReviewHint(content: string): string | undefined {
   }
   if (isPeriodicRequest(content)) {
     return periodicHint;
+  }
+  if (isInvestigationRequest(content)) {
+    return investigationHint;
   }
   if (isPersonalMemoryRequest(content)) {
     return memoryHint;

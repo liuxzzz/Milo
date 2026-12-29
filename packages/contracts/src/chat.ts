@@ -65,9 +65,13 @@ export const chatRequestSchema = z
     historyMonth
       ? local &&
         (!review ||
-          ((review.kind === "ths" || review.kind === "habits") &&
+          ((review.kind === "ths" ||
+            review.kind === "habits" ||
+            review.kind === "investigation") &&
             review.month === historyMonth))
-      : review?.kind !== "ths" && review?.kind !== "habits"
+      : review?.kind !== "ths" &&
+        review?.kind !== "habits" &&
+        review?.kind !== "investigation"
   )
   .refine(({ local, holdingsOnly, review, filing, draftId }) => {
     if (holdingsOnly) {

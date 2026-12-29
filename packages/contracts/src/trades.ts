@@ -9,6 +9,7 @@ import {
   validDrawdownScope,
 } from "./review-drawdown-days.js";
 import { habitScopeSchema } from "./review-habits.js";
+import { investigationScopeSchema } from "./review-investigation.js";
 import { positionPageSize } from "./review-position-chart.js";
 import {
   reviewPeriodSchema,
@@ -262,6 +263,7 @@ export const reviewScopeSchema = z.discriminatedUnion("kind", [
   allocationScopeSchema,
   holdingFilingsScopeSchema,
   habitScopeSchema,
+  investigationScopeSchema,
   z
     .strictObject({
       kind: z.literal("ths"),

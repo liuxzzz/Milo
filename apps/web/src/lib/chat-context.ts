@@ -1,4 +1,5 @@
 import {
+  backToInvestigation,
   type ChatRequest,
   type ConversationTurn as ChatTurn,
   chatBodyLimit,
@@ -8,6 +9,7 @@ import {
   isHoldScenarioRequest,
 } from "@milo/domain";
 import { sameFiling } from "./chat-filing";
+import { recentInvestigation } from "./investigation-context";
 
 const maxQuestionLength = 4000;
 // Inbox actions explicitly request all accounts and an exact day or interval.
@@ -33,6 +35,9 @@ function priorReview(last: ChatTurn, turns: ChatTurn[], previous?: ChatTurn) {
     .slice(0, -1)
     .reverse()
     .find((turn) => turn.answer);
+  if (latest?.review?.kind === "investigation" && latest.id !== previous?.id) {
+    return;
+  }
   if (
     latest?.review?.kind === "ths" &&
     latest.review.hold &&
@@ -43,6 +48,15 @@ function priorReview(last: ChatTurn, turns: ChatTurn[], previous?: ChatTurn) {
   return latest?.review;
 }
 
+function localReviewContext(
+  last: ChatTurn,
+  turns: ChatTurn[],
+  historyTurns: ChatTurn[]
+) {
+  return last.historyMonth && backToInvestigation.test(last.question.trim())
+    ? recentInvestigation(historyTurns.slice(0, -1), last.historyMonth)
+    : priorReview(last, turns, historyTurns.at(-2));
+}
 // Retain complete, most recent exchanges under both the message and UTF-8 transport limits.
 export function chatPayload(historyTurns: ChatTurn[]) {
   const last = historyTurns.at(-1);
@@ -65,12 +79,13 @@ export function chatPayload(historyTurns: ChatTurn[]) {
       turn.holdingsOnly === last.holdingsOnly
   );
   if (last.local) {
+    const prior = localReviewContext(last, turns, historyTurns);
     return {
       body: JSON.stringify({
         local: true,
         allocation: last.allocation,
         historyMonth: last.historyMonth,
-        review: priorReview(last, turns, historyTurns.at(-2)),
+        review: prior,
         messages: [{ role: "user", content: last.question }],
       }),
       shortened: false,

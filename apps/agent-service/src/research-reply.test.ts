@@ -311,3 +311,19 @@ test("sale scenarios take precedence over cloud research, tracking and note writ
   );
   assert.deepEqual(requests, []);
 });
+
+test("personal investigations preempt remote tools, notes and tracking", async (t) => {
+  const { send, requests } = session(t);
+  await Promise.all(
+    [
+      "跟踪中芯国际，帮我查明上个月的亏损原因",
+      "记下这次投资理由，帮我综合复盘交易",
+      "复盘依据 · 账户1的交易时间线",
+      "我操作到底出了什么问题？",
+    ].map(async (question) => {
+      const reply = await send([user(question)], randomUUID());
+      assert.ok(reply.text.includes("综合复盘"), reply.text);
+    })
+  );
+  assert.deepEqual(requests, []);
+});

@@ -61,6 +61,7 @@ import {
   turnMode,
   validMonth,
 } from "./history-ui";
+import { bindInvestigation } from "./investigation-ui";
 import { MemoryDialog } from "./memory-dialog";
 import { PeriodicDialog } from "./periodic-dialog";
 import { PeriodicButton, usePeriodicInbox } from "./periodic-inbox";
@@ -552,6 +553,12 @@ export function AssistantWorkspace({
           submitReview
         )}
         id={draftId}
+        investigationAction={bindInvestigation(
+          turns,
+          month,
+          blocked,
+          submitReview
+        )}
         ledger={ledger}
         local={local}
         model={model}
