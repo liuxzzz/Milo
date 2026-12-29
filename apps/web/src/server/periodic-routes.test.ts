@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { periodicPlanSchema } from "@milo/contracts";
 import { createDatabase } from "@milo/db";
+import {
+  GET as holdings,
+  PUT as monitor,
+  PATCH as readAlert,
+} from "../app/api/periodic-reviews/holdings/route";
 import { GET, PATCH, PUT } from "../app/api/periodic-reviews/route";
 import { GET as unread } from "../app/api/periodic-reviews/unread/route";
 
@@ -113,5 +118,42 @@ test("no client-supplied owner, report contents, cursor ambiguity or delivery ti
       400
     ),
     rejects(PUT(request("PUT", { value: "private-value".repeat(100) })), 413),
+  ]);
+});
+
+test("holding alerts require the owner, a single cursor and confirmed versioned settings", async () => {
+  const input = { expectedRevision: null, enabled: true, confirm: true };
+  const outside = "https://example.org";
+  await Promise.all([
+    rejects(holdings(request("GET", undefined, "/holdings", outside)), 403),
+    rejects(monitor(request("PUT", input, "/holdings", outside)), 403),
+    rejects(
+      readAlert(
+        request("PATCH", { id: crypto.randomUUID() }, "/holdings", outside)
+      ),
+      403
+    ),
+    rejects(
+      holdings(request("GET", undefined, "/holdings?ownerId=private-value")),
+      400
+    ),
+    rejects(
+      holdings(request("GET", undefined, "/holdings?before=private-value")),
+      400
+    ),
+    rejects(
+      readAlert(
+        request("PATCH", { id: crypto.randomUUID(), readAt: "private-value" })
+      ),
+      400
+    ),
+    ...[
+      { expectedRevision: undefined },
+      { ownerId: "private-value" },
+      { confirm: false },
+      { through: "private-value" },
+    ].map((extra) =>
+      rejects(monitor(request("PUT", { ...input, ...extra })), 400)
+    ),
   ]);
 });

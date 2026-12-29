@@ -1,4 +1,4 @@
-import type { LedgerAccountList } from "@milo/contracts";
+import type { HoldingCrossing, LedgerAccountList } from "@milo/contracts";
 import { Decimal } from "decimal.js";
 import { labelsFor, scopedHoldings } from "./allocation.js";
 import type { PortfolioReport } from "./portfolio.js";
@@ -147,4 +147,80 @@ export function checkHoldingLimit(
     groups.push(unavailable("unknown", unknown.length));
   }
   return { limit, groups };
+}
+
+// A crossing needs the original unrounded amounts at both ends. The caller
+// has already matched every position and the complete account directory.
+function limitPositions(snapshot: LedgerAccountList) {
+  const { report, unknown } = scopedHoldings(snapshot);
+  if (unknown.length || report.warnings.length) {
+    return;
+  }
+  const raw = originalValues(snapshot, report.groups);
+  const result = new Map<
+    string,
+    {
+      item: Group["positions"][number];
+      currency: string;
+      value: Decimal;
+      total: Decimal;
+    }
+  >();
+  for (const { currency, positions, total } of report.groups) {
+    if (!total) {
+      return;
+    }
+    const entries = positions.map((item) => {
+      const id = key(currency, item.fund, item.symbol);
+      return { id, item, value: raw.get(id) };
+    });
+    let sum = new Exact(0);
+    for (const entry of entries) {
+      if (!entry.value?.gt(0)) {
+        return;
+      }
+      sum = sum.plus(entry.value);
+    }
+    for (const { item, id, value } of entries) {
+      if (value) {
+        result.set(id, { item, currency, value, total: sum });
+      }
+    }
+  }
+  return result;
+}
+
+export function newlyOverLimit(
+  previous: LedgerAccountList,
+  current: LedgerAccountList,
+  limit: string,
+  label: ReturnType<typeof labelsFor>
+) {
+  const prior = limitPositions(previous);
+  const latest = limitPositions(current);
+  if (!(prior && latest) || prior.size !== latest.size || !latest.size) {
+    return;
+  }
+  const results: HoldingCrossing[] = [];
+  for (const [id, { value, total, currency, item }] of latest) {
+    const old = prior.get(id);
+    if (!old) {
+      return;
+    }
+    if (
+      value.times(100).gt(total.times(limit)) &&
+      old.value.times(100).lte(old.total.times(limit))
+    ) {
+      results.push({
+        currency,
+        fund: item.fund,
+        name: label(item.name),
+        symbol: label(item.symbol) ?? "已隐藏",
+        before: weightPercent(old.value, old.total, limit),
+        after: weightPercent(value, total, limit),
+        limit,
+      });
+    }
+  }
+  return results;
 }

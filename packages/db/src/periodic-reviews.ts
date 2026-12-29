@@ -30,6 +30,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { unreadHoldingAlerts, watchStatus } from "./holding-watch.js";
 import type { createDatabase } from "./index.js";
 import {
   periodicEditions as editions,
@@ -194,9 +195,11 @@ async function inbox(
     .orderBy(desc(editions.createdAt), desc(editions.id))
     .limit(pageSize + 1);
   const items = page.slice(0, pageSize).map(editionResult);
+  const watch = await watchStatus(tx, ownerId);
   return {
     plans: settings.map(planResult),
-    unread: await unread(tx, ownerId),
+    ...(watch.revision ? { watch } : {}),
+    unread: (await unread(tx, ownerId)) + watch.unread,
     items,
     before: page.length > pageSize ? (items.at(-1)?.id ?? null) : null,
   };
@@ -434,7 +437,13 @@ export function periodicRepository(db: Database, ownerId = "local") {
       savePlan(db, ownerId, input, firstDueAt),
     read: (input: ReadPeriodicEdition, now: Date) =>
       markRead(db, ownerId, input, now),
-    unread: () => unread(db, ownerId),
+    unread: () =>
+      db.transaction(
+        async (tx) =>
+          (await unread(tx, ownerId)) +
+          (await unreadHoldingAlerts(tx, ownerId)),
+        { isolationLevel: "repeatable read", accessMode: "read only" }
+      ),
     inbox: (before?: string) =>
       db.transaction((tx) => inbox(tx, ownerId, before), {
         isolationLevel: "repeatable read",

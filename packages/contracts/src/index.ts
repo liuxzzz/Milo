@@ -107,6 +107,7 @@ export {
   holdingFilingPageSize,
   holdingFilingsSchema,
 } from "./holding-filings.js";
+export * from "./holding-watch.js";
 export {
   filingPreferences,
   type InvestmentPreferences,

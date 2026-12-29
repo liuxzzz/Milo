@@ -1,12 +1,19 @@
 import {
+  type ChangeWatch,
+  changeWatchSchema,
+  type HoldingAlert,
+  holdingAlertSchema,
+  holdingInboxSchema,
   type PeriodicEdition,
   periodicEditionSchema,
   periodicInboxSchema,
   periodicPlanSchema,
   periodicUnreadSchema,
+  readHoldingAlertSchema,
   readPeriodicEditionSchema,
   type SavePeriodicPlan,
   savePeriodicPlanSchema,
+  watchStatusSchema,
 } from "@milo/contracts";
 
 const endpoint = "/api/periodic-reviews";
@@ -127,6 +134,59 @@ export async function markPeriodicRead(
   const saved = periodicEditionSchema.safeParse(data).data;
   // A read receipt may change readAt alone. In particular, a missing-data
   // notice cannot acknowledge a newly generated report for the same period.
+  if (
+    !saved?.readAt ||
+    JSON.stringify({ ...saved, readAt: null }) !== JSON.stringify(original)
+  ) {
+    throw new PeriodicRequestError(uncertain);
+  }
+  return saved;
+}
+
+export async function loadHoldingInbox(
+  before: string | null,
+  signal: AbortSignal
+) {
+  if (
+    before !== null &&
+    !readHoldingAlertSchema.shape.id.safeParse(before).success
+  ) {
+    throw new PeriodicRequestError(invalid);
+  }
+  const suffix = before ? `/holdings?before=${before}` : "/holdings";
+  const data = await request("GET", suffix, signal);
+  const saved = holdingInboxSchema.safeParse(data).data;
+  if (!saved || saved.items.some((item) => item.id === before)) {
+    throw new PeriodicRequestError(invalid);
+  }
+  return saved;
+}
+export async function saveHoldingWatch(
+  input: ChangeWatch,
+  signal: AbortSignal
+) {
+  const draft = changeWatchSchema.safeParse(input).data;
+  if (!draft) {
+    throw new PeriodicRequestError(invalid);
+  }
+  const data = await request("PUT", "/holdings", signal, draft);
+  const saved = watchStatusSchema.safeParse(data).data;
+  if (
+    !saved?.revision ||
+    saved.revision.toLowerCase() === draft.expectedRevision?.toLowerCase() ||
+    saved.enabled !== draft.enabled
+  ) {
+    throw new PeriodicRequestError(uncertain);
+  }
+  return saved;
+}
+export async function markHoldingRead(item: HoldingAlert, signal: AbortSignal) {
+  const original = holdingAlertSchema.safeParse(item).data;
+  if (!original || original.readAt !== null) {
+    throw new PeriodicRequestError(invalid);
+  }
+  const data = await request("PATCH", "/holdings", signal, { id: original.id });
+  const saved = holdingAlertSchema.safeParse(data).data;
   if (
     !saved?.readAt ||
     JSON.stringify({ ...saved, readAt: null }) !== JSON.stringify(original)

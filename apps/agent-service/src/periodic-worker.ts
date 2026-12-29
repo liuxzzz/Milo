@@ -1,8 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { type PeriodicCadence, periodicCadenceSchema } from "@milo/contracts";
-import type { periodicRepository } from "@milo/db";
-import { buildPeriodicDigest, reviewWindow } from "@milo/domain";
+import type { holdingWatchRepository, periodicRepository } from "@milo/db";
+import {
+  buildPeriodicDigest,
+  checkHoldingChanges,
+  reviewWindow,
+} from "@milo/domain";
 
+type Watch = Pick<ReturnType<typeof holdingWatchRepository>, "tick">;
 type Repository = Pick<ReturnType<typeof periodicRepository>, "tick">;
 
 // Each period uses one atomic transaction with a synchronous local calculation.
@@ -11,7 +16,8 @@ export async function checkPeriodicReviews(
   repository: Repository,
   now: Date,
   signal: AbortSignal,
-  onFailure: () => void
+  onFailure: () => void,
+  watch?: Watch
 ) {
   const check = async (cadence: PeriodicCadence) => {
     signal.throwIfAborted();
@@ -32,13 +38,30 @@ export async function checkPeriodicReviews(
       return false;
     }
   };
-  const results = await Promise.all(periodicCadenceSchema.options.map(check));
+  const jobs = periodicCadenceSchema.options.map(check);
+  if (watch) {
+    jobs.push(
+      watch
+        .tick((input) => {
+          signal.throwIfAborted();
+          return checkHoldingChanges(input);
+        })
+        .catch(() => {
+          if (!signal.aborted) {
+            onFailure();
+          }
+          return false;
+        })
+    );
+  }
+  const results = await Promise.all(jobs);
   return results.some(Boolean);
 }
 
 export function startPeriodicWorker(
   repository: Repository,
-  onFailure: () => void
+  onFailure: () => void,
+  watch?: Watch
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -49,7 +72,8 @@ export function startPeriodicWorker(
         repository,
         new Date(),
         signal,
-        onFailure
+        onFailure,
+        watch
       );
       await delay(progressed ? 500 : 10_000, undefined, { signal });
     }

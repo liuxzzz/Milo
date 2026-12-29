@@ -36,6 +36,7 @@ export function planDue(plan: PeriodicPlan, now = Date.now()) {
 
 export function inboxDelay(inbox: PeriodicInbox, now = Date.now()) {
   const waiting =
+    inbox.watch?.pending ||
     inbox.plans.some((plan) => planDue(plan, now)) ||
     inbox.items.some((item) => item.body.kind === "missing");
   return waiting ? 5000 : 60_000;

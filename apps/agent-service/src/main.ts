@@ -14,6 +14,7 @@ import {
   createLedgerRepository,
   createMandateRepository,
   createThsHistoryRepository,
+  holdingWatchRepository,
   periodicRepository,
   readHoldingFilings,
   readInvestmentProfile,
@@ -176,7 +177,8 @@ const main = async () => {
   );
   const stopPeriodic = startPeriodicWorker(
     periodicRepository(database.db),
-    () => logger.error("Unable to process scheduled ledger reviews")
+    () => logger.error("Unable to process scheduled ledger reviews"),
+    holdingWatchRepository(database.db)
   );
   const stopServices = async () => {
     try {

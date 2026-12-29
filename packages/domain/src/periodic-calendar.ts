@@ -57,10 +57,23 @@ const filing = /财报|公告|披露|季报|年报|半年报|跟踪|追踪/u;
 const english =
   /\b(?:(?:daily|weekly|monthly|recurring|scheduled|periodic) (?:portfolio |investment |trading |account )?(?:reviews?|digests?|recaps?|reports?)|review (?:reminders?|inbox|schedule))\b/iu;
 
+const holdingAlert =
+  /(?:持仓|仓位)(?:数量|占比|权重|明细)?(?:有)?(?:变化|变动|改变|更新|超限|越限|超出上限|超过上限|发生变化).{0,10}(?:提醒|通知|监测|监控|推送|提示)|(?:提醒|通知|监测|监控|推送).{0,10}(?:持仓|仓位)(?:数量|占比|权重|明细)?(?:有)?(?:变化|变动|更新|超限|越限|发生变化)|(?:持仓|仓位)(?:有|发生)?(?:变化|变动|更新|超限)(?:时|后|了|就|马上|及时){1,3}告诉我|持仓提醒|仓位提醒/u;
+const englishHoldings =
+  /\b(?:(?:holdings?|positions?|portfolio) (?:changes? )?(?:alerts?|notifications?|monitoring)|(?:notify me|alert me|monitor).{0,24}(?:holdings?|positions?) (?:changes?|updates?))\b/iu;
+export function isHoldingWatchRequest(text: string) {
+  const q = text.normalize("NFKC").trim();
+  return (
+    holdingAlert.test(q.replaceAll(/\s+/gu, "")) ||
+    englishHoldings.test(q.replaceAll(/\s+/gu, " "))
+  );
+}
+
 export function isPeriodicRequest(text: string) {
   const q = text.normalize("NFKC").trim();
   const compact = q.replaceAll(/\s+/gu, "");
   return (
+    isHoldingWatchRequest(q) ||
     reminder.test(compact) ||
     daily.test(compact) ||
     (dailyAlert.test(compact) && !filing.test(compact)) ||

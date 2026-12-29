@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { watchStatusSchema } from "./holding-watch.js";
 import { thsMonthKey } from "./ths-history.js";
 
 const instant = z.iso.datetime();
@@ -195,6 +196,7 @@ export type PeriodicEdition = z.infer<typeof periodicEditionSchema>;
 export const periodicUnreadSchema = z.strictObject({ unread: count });
 export const periodicInboxSchema = periodicUnreadSchema
   .extend({
+    watch: watchStatusSchema.optional(),
     plans: z
       .array(periodicPlanSchema)
       .max(periodicCadenceSchema.options.length),
@@ -202,7 +204,8 @@ export const periodicInboxSchema = periodicUnreadSchema
     before: z.uuid().nullable(),
   })
   .refine(
-    ({ items, plans, before }) =>
+    ({ items, plans, before, unread, watch }) =>
+      unread >= (watch?.unread ?? 0) &&
       new Set(plans.map((p) => p.cadence)).size === plans.length &&
       new Set(items.map((i) => i.id)).size === items.length &&
       (!before || before === items.at(-1)?.id)

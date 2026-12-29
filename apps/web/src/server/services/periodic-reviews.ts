@@ -1,11 +1,13 @@
 import "server-only";
 import {
+  changeWatchSchema,
   periodicInboxSchema,
   periodicUnreadSchema,
+  readHoldingAlertSchema,
   readPeriodicEditionSchema,
   savePeriodicPlanSchema,
 } from "@milo/contracts";
-import { periodicRepository } from "@milo/db";
+import { holdingWatchRepository, periodicRepository } from "@milo/db";
 import { latestReviewDue } from "@milo/domain";
 import { readBoundedJson } from "../agent-client/chat";
 import { LedgerHttpError, ledgerJson } from "../ledger-access";
@@ -93,4 +95,48 @@ export function periodicErrorResponse(error: unknown) {
     },
     503
   );
+}
+
+export function loadHoldingInbox(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const before = params.get("before");
+  if (
+    params.size &&
+    (params.size !== 1 ||
+      !readHoldingAlertSchema.shape.id.safeParse(before).success)
+  ) {
+    throw invalid();
+  }
+  return holdingWatchRepository(businessDatabase()).inbox(before ?? undefined);
+}
+export async function changeHoldingWatch(request: Request) {
+  const input = changeWatchSchema.safeParse(
+    await readBoundedJson(request, 1024)
+  );
+  if (!input.success) {
+    throw invalid();
+  }
+  const saved = await holdingWatchRepository(businessDatabase()).save(
+    input.data
+  );
+  if (!saved) {
+    throw conflict();
+  }
+  return saved;
+}
+export async function readHoldingAlert(request: Request) {
+  const input = readHoldingAlertSchema.safeParse(
+    await readBoundedJson(request, 1024)
+  );
+  if (!input.success) {
+    throw invalid();
+  }
+  const item = await holdingWatchRepository(businessDatabase()).read(
+    input.data.id,
+    new Date()
+  );
+  if (!item) {
+    throw conflict();
+  }
+  return item;
 }

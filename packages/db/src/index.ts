@@ -117,6 +117,7 @@ export {
 
 export * from "./conversations.js";
 export { readHoldingFilings } from "./holding-filings.js";
+export { holdingWatchRepository } from "./holding-watch.js";
 export {
   createThsHistoryRepository,
   ThsHistoryConflict,

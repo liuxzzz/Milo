@@ -112,7 +112,7 @@ function positionBoundary(start: string, end: string) {
   )`;
 }
 
-async function readAccounts(
+export async function readAccounts(
   database: Pick<Database, "select">,
   ownerId: string
 ): Promise<LedgerAccountList> {

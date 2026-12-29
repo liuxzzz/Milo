@@ -3,6 +3,7 @@ import type {
   ConversationTurn,
   FilingDecision,
   FilingSource,
+  HoldingWatchResult,
   InvestmentPreferences,
   LedgerAccount,
   LedgerHolding,
@@ -13,6 +14,7 @@ import type {
   StoredFilingEvidence,
   ThsMonth,
   TradePrice,
+  WatchCheck,
   WatchMetric,
 } from "@milo/contracts";
 import { relations, sql } from "drizzle-orm";
@@ -497,5 +499,54 @@ export const tradePriceBooks = miloSchema.table(
       "trade_price_rows",
       sql`jsonb_typeof(${t.rows}) = 'array' AND jsonb_array_length(${t.rows}) <= 2000`
     ),
+  ]
+);
+
+// The cursor advances in the same transaction as any notification. The
+// archived ledger is the queue, so no second copy of every portfolio is made.
+export const holdingWatches = miloSchema.table(
+  "holding_watches",
+  {
+    ownerId: text("owner_id").primaryKey(),
+    revision: uuid("revision").notNull(),
+    enabled: boolean("enabled").notNull(),
+    through: timestamp("through", { withTimezone: true, precision: 3 }),
+    last: jsonb("last").$type<WatchCheck>(),
+  },
+  (row) => [
+    check(
+      "holding_watch_cursor",
+      sql`(${row.enabled} OR ${row.through} IS NULL) AND (${row.last} IS NULL OR ${row.through} IS NOT NULL)`
+    ),
+  ]
+);
+export const holdingAlerts = miloSchema.table(
+  "holding_alerts",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => holdingWatches.ownerId, { onDelete: "cascade" }),
+    previous: timestamp("previous", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    current: timestamp("current", {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+    source: text("source").$type<"ths" | "csv">().notNull(),
+    result: jsonb("result").$type<HoldingWatchResult>().notNull(),
+    readAt: timestamp("read_at", { withTimezone: true, precision: 3 }),
+  },
+  (row) => [
+    unique("holding_alert_snapshot").on(row.ownerId, row.current),
+    check(
+      "holding_alert_order",
+      sql`${row.previous}<${row.current} AND ${row.source} IN ('ths','csv')`
+    ),
+    index("holding_alert_unread")
+      .on(row.ownerId)
+      .where(sql`${row.readAt} IS NULL`),
   ]
 );

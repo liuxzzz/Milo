@@ -14,7 +14,7 @@ export const allocationHint =
 export const holdHint =
   "请点「本机复盘」选择已同步的月份，在「交易时间线」选定一笔股票卖出，再点「假如当时没卖」。";
 export const periodicHint =
-  "请打开「本机复盘」里的「定期复盘」查看报告或设置提醒。确认后才会更改计划。";
+  "请打开「本机复盘」里的「定期复盘」查看报告或设置持仓变化提醒。确认后才会更改计划。";
 
 // Local workflows handle both CSV and imported holdings. Remote modes must
 // stop before choosing a model or reading any holdings for it.

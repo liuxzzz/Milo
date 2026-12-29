@@ -906,3 +906,15 @@ test("price timing requests and evidence stay out of subsequent holdings model h
     ],
     "已同步的月份"
   ));
+
+test("holding watch settings and notifications do not enter model requests", (t) =>
+  verifyProviderIsolation(
+    t,
+    [
+      "持仓变化提醒",
+      "请关闭我的仓位变动提醒",
+      "持仓变化的时候通知我",
+      "monitor holdings changes",
+    ],
+    "定期复盘"
+  ));

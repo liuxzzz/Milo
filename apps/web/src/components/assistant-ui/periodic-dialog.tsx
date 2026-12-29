@@ -6,6 +6,7 @@ import type {
   PeriodicInbox,
   SavePeriodicPlan,
 } from "@milo/contracts";
+import { isHoldingWatchRequest } from "@milo/domain";
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HoldingWatch, WatchSummary } from "./holding-watch";
 import {
   loadPeriodicInbox,
   markPeriodicRead,
@@ -44,6 +46,7 @@ interface Props extends PeriodicLinks {
 }
 type View =
   | { kind: "list" }
+  | { kind: "watch"; command: string }
   | { kind: "edit"; draft: SavePeriodicPlan }
   | { kind: "report"; item: PeriodicEdition };
 type Request =
@@ -65,6 +68,10 @@ async function execute(action: Request, signal: AbortSignal) {
     );
     if (inbox.before && action.cursors.includes(inbox.before)) {
       throw new PeriodicRequestError("历史记录已变化，请载入最新版。");
+    }
+    if (action.command && isHoldingWatchRequest(action.command)) {
+      const view: View = { kind: "watch", command: action.command };
+      return { inbox, view, notice: "" };
     }
     const draft = commandDraft(action.command ?? "", inbox.plans);
     const view: View = draft ? { kind: "edit", draft } : list;
@@ -214,6 +221,12 @@ function useReports(command: string, onUpdate: () => void) {
     setNotice("");
     setView({ kind: "report", item });
   }, []);
+  const watch = useCallback(() => {
+    stopPoll.current?.();
+    setRefreshFailed(false);
+    setNotice("");
+    setView({ kind: "watch", command: "" });
+  }, []);
   const back = useCallback(() => {
     setNotice("");
     setView(list);
@@ -233,6 +246,7 @@ function useReports(command: string, onUpdate: () => void) {
     save,
     read,
     open,
+    watch,
     back,
   };
 }
@@ -290,12 +304,13 @@ function InboxList({
         <PlanSummary cadence="weekly" onEdit={edit} plans={plans} />
         <PlanSummary cadence="monthly" onEdit={edit} plans={plans} />
       </section>
+      <WatchSummary onOpen={reports.watch} watch={inbox.watch} />
       <section>
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <h3 className="font-medium">
-            收件箱{" "}
+            定期报告{" "}
             <span className="text-muted-foreground ml-1 text-xs font-normal">
-              {unread} 条未读提醒
+              {unread - (inbox.watch?.unread ?? 0)} 条未读提醒
             </span>
           </h3>
           <Button
@@ -398,7 +413,8 @@ export function PeriodicDialog({
 }: Props) {
   const reports = useReports(command, onUpdate);
   const { pending, error, notice, reload, view, page } = reports;
-  const writing = pending === "save" || pending === "read";
+  const [watchWriting, setWatchWriting] = useState(false);
+  const writing = watchWriting || pending === "save" || pending === "read";
   const title = useRef<HTMLHeadingElement>(null);
   const change = useCallback(
     (open: boolean) => {
@@ -440,11 +456,10 @@ export function PeriodicDialog({
           ref={title}
           tabIndex={-1}
         >
-          定期复盘
+          {view.kind === "watch" ? "持仓变化提醒" : "定期复盘"}
         </DialogTitle>
         <DialogDescription className="text-[13px] leading-5">
-          使用本机已同步的月报，时间按北京时间。只在 Milo
-          内提醒，不发送系统通知。
+          按北京时间核对已导入的本机数据。只在 Milo 内提醒，不发送系统通知。
         </DialogDescription>
         <p className="text-success text-sm empty:hidden" role="status">
           {status}
@@ -469,11 +484,20 @@ export function PeriodicDialog({
           className="min-w-0 space-y-3"
           disabled={pending !== null || error.length > 0}
         >
-          <Contents
-            onReview={onReview ? review : undefined}
-            onSync={onSync ? sync : undefined}
-            reports={reports}
-          />
+          {view.kind === "watch" ? (
+            <HoldingWatch
+              command={view.command}
+              onBack={reload}
+              onUpdate={onUpdate}
+              onWriting={setWatchWriting}
+            />
+          ) : (
+            <Contents
+              onReview={onReview ? review : undefined}
+              onSync={onSync ? sync : undefined}
+              reports={reports}
+            />
+          )}
         </fieldset>
       </DialogContent>
     </Dialog>

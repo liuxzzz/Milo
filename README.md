@@ -78,6 +78,8 @@ Open **定期复盘** from the bell on the home screen or under **本机复盘**
 
 Choose **全部提醒** for every report or **仅原则偏差** for deviations only. Alerts appear only in Milo. Both settings flag missing ledger months. Open **待补同步** and select **打开月报同步** to sync them manually. Follow-ups from a report use the same dates and the latest local records and principles.
 
+Open **持仓变化提醒** under the bell to opt in to local [holding change alerts](docs/DEVELOPMENT.zh-CN.md#持仓变化提醒). Each import is compared with the preceding snapshot from the same source. A change in a listing does not prove a trade. For consistently valued THS holdings, Milo can also flag the first crossing of a saved single-position limit. The watch does not connect to THS or send external notifications.
+
 Ask **交易时间线** for the selected month's transaction timeline, or **11月30日到12月4日的交易时间线** for a date range. Each page shows up to six entries, newest first, by posting date or fund confirmation date. A shared date does not establish the order of execution. Select a row for its fee and note, then choose **返回时间线** to return to the same page. Monthly references look like `#1-3` and date-range references like `L1`.
 
 Choose **综合复盘** to cross-check cash flows, profit attribution, drawdowns, trades and saved rules. Expand an account to inspect the evidence, then choose **返回综合复盘**. An optional offline Ollama model can prioritize checks. [How the review works](docs/DEVELOPMENT.zh-CN.md#综合复盘)

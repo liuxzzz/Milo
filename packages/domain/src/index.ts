@@ -37,6 +37,7 @@ export {
   type HoldingIssuerSelection,
   holdingIssuers,
 } from "./holding-issuers.js";
+export { checkHoldingChanges } from "./holding-watch.js";
 export { isInvestigationRequest } from "./investigation-intent.js";
 export {
   issuerName,
@@ -57,6 +58,7 @@ export {
   holdingLimitPercent,
 } from "./memory-limits.js";
 export {
+  isHoldingWatchRequest,
   isPeriodicRequest,
   latestReviewDue,
   reviewWindow,

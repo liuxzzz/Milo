@@ -162,6 +162,13 @@
       "when": 1798516961040,
       "tag": "0022_trade_price_books",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798518120984,
+      "tag": "0023_holding_watch",
+      "breakpoints": true
     }
   ]
 }

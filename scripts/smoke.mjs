@@ -159,3 +159,19 @@ assert.ok(
   "Expected only an unread periodic review count"
 );
 process.stdout.write("PASS Local periodic review unread count only\n");
+
+const holdingsWatch = await fetch(
+  new URL("/api/periodic-reviews/holdings", webUrl),
+  { signal: AbortSignal.timeout(5000) }
+);
+assert.equal(holdingsWatch.status, 200, "Could not read local holding alerts");
+const notifications = await holdingsWatch.json().catch(() => null);
+assert.ok(
+  typeof notifications?.watch?.enabled === "boolean" &&
+    Number.isSafeInteger(notifications.watch.unread) &&
+    notifications.watch.unread >= 0 &&
+    Array.isArray(notifications.items) &&
+    notifications.items.length <= 6,
+  "Unexpected holding alert response"
+);
+process.stdout.write("PASS Local holding watch and alert inbox\n");

@@ -133,3 +133,23 @@ test("shutdown waits for transactions in flight, aborts before calculation and n
   assert.equal(cancelled, 3);
   assert.equal(errors, 0);
 });
+
+test("a failed holding check cannot interrupt the report queue or expose account details", async () => {
+  const failures: unknown[][] = [];
+  const seen: string[] = [];
+  const result = await checkPeriodicReviews(
+    {
+      tick: (cadence) => {
+        seen.push(cadence);
+        return Promise.resolve(cadence === "daily");
+      },
+    },
+    new Date(),
+    new AbortController().signal,
+    (...args) => failures.push(args),
+    { tick: () => Promise.reject(new Error("private ledger")) }
+  );
+  assert.equal(result, true);
+  assert.equal(seen.length, 3);
+  assert.deepEqual(failures, [[]]);
+});
