@@ -8,5 +8,5 @@
     "jsx": "react-jsx",
     "noEmit": true
   },
-  "include": ["config", "src"]
+  "include": ["config", "src", "tests"]
 }

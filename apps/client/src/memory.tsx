@@ -1,9 +1,9 @@
 import type { InvestmentProfileSnapshot } from "@milo/contracts";
 import { Input, Text, Textarea, View } from "@tarojs/components";
 import { useState } from "react";
-import { api, describeError, openWebPage } from "./api";
+import { api, describeError } from "./api";
 import { useResource } from "./resource";
-import { Action, Empty, Failure, issuerName } from "./ui";
+import { Action, Failure, issuerName } from "./ui";
 
 export function Memory() {
   const profile = useResource(api.profile);
@@ -26,10 +26,11 @@ export function Memory() {
     setRationale("");
     setReviewQuestion("");
     try {
-      const { thesis } = await api.thesis(source, issuerId);
-      setRationale(thesis?.rationale ?? "");
-      setReviewQuestion(thesis?.reviewQuestion ?? "");
+      const latest = await api.thesis(source, issuerId);
+      setRationale(latest.rationale);
+      setReviewQuestion(latest.reviewQuestion);
     } catch (failure) {
+      setSelected("");
       setError(describeError(failure));
     } finally {
       setBusy(false);
@@ -44,6 +45,9 @@ export function Memory() {
     setError("");
     try {
       const page = await api.theses(theses.data.nextCursor);
+      if (page.nextCursor === theses.data.nextCursor) {
+        throw new Error("投资理由列表已变化，请刷新后重试。");
+      }
       theses.setData({
         entries: [...theses.data.entries, ...page.entries],
         nextCursor: page.nextCursor,
@@ -57,9 +61,6 @@ export function Memory() {
 
   return (
     <View className="stack">
-      <Text ariaRole="heading" className="section-title">
-        投资记忆
-      </Text>
       {profile.error && (
         <Failure message={profile.error} retry={profile.reload} />
       )}
@@ -73,23 +74,18 @@ export function Memory() {
           snapshot={profile.data}
         />
       )}
-      <View className="section-heading">
-        <Text ariaRole="heading" className="card-title">
-          已记录的投资理由
-        </Text>
-      </View>
+      <Text ariaRole="heading" className="section-title">
+        投资理由
+      </Text>
       {theses.error && <Failure message={theses.error} retry={theses.reload} />}
       {error && <Failure message={error} />}
       {theses.loading && !theses.data && (
         <Text className="muted">正在读取投资理由…</Text>
       )}
       {theses.data?.entries.length === 0 && (
-        <Empty
-          description="你确认保存的投资理由会出现在这里，供后续披露复查时对照。"
-          title="还没有投资理由"
-        >
-          <Action onClick={() => openWebPage("/")}>到研究工作台记录</Action>
-        </Empty>
+        <Text className="muted">
+          暂无记录。在持仓财报中新建委托时，可填写首次持有理由。
+        </Text>
       )}
       {theses.data?.entries.map((item) => {
         const key = `${item.source}:${item.issuerId}`;
@@ -172,7 +168,9 @@ function Profile({
 
   return (
     <View className="card stack">
-      <Text className="card-title">我的投资偏好</Text>
+      <Text ariaRole="heading" className="card-title">
+        投资偏好
+      </Text>
       {editing ? (
         <>
           <View className="field">

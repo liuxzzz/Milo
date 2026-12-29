@@ -73,7 +73,7 @@ export function Tasks() {
           当前可跟踪中芯国际。配置 SEC 来源后，可跟踪美国 SEC 发行人。
         </Text>
       )}
-      {tasks.data?.mandates.length === 0 && (
+      {!creating && tasks.data?.mandates.length === 0 && (
         <Empty
           description="告诉 Milo 你关心哪家公司，以及希望用下一份披露验证的问题。"
           title="还没有跟踪任务"
@@ -166,18 +166,24 @@ function TaskForm({
 
   return (
     <View className="card stack">
-      <Text className="card-title">新建跟踪任务</Text>
-      <View className="actions">
-        {sources.map((item) => (
-          <Action
-            disabled={busy || source === item}
-            key={item}
-            onClick={() => setSource(item)}
-          >
-            {item === "smic" ? "中芯国际" : "SEC 发行人"}
-          </Action>
-        ))}
-      </View>
+      {sources.length === 1 ? (
+        <Text className="card-title">
+          {source === "smic" ? "中芯国际" : "SEC 发行人"}
+        </Text>
+      ) : (
+        <View className="actions">
+          {sources.map((item) => (
+            <Action
+              disabled={busy}
+              key={item}
+              onClick={() => setSource(item)}
+              pressed={source === item}
+            >
+              {item === "smic" ? "中芯国际" : "SEC 发行人"}
+            </Action>
+          ))}
+        </View>
+      )}
       {source === "sec" && (
         <View className="field">
           <Text>发行人 CIK</Text>
@@ -206,14 +212,16 @@ function TaskForm({
       </View>
       <View className="actions">
         <Action
-          disabled={busy || cadence === "weekly"}
+          disabled={busy}
           onClick={() => setCadence("weekly")}
+          pressed={cadence === "weekly"}
         >
           每周检查
         </Action>
         <Action
-          disabled={busy || cadence === "daily"}
+          disabled={busy}
           onClick={() => setCadence("daily")}
+          pressed={cadence === "daily"}
         >
           每天检查
         </Action>

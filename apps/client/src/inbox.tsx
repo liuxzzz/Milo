@@ -5,55 +5,24 @@ import { api, describeError, openWebPage } from "./api";
 import { useResource } from "./resource";
 import { Action, Empty, Failure, issuerName, timestamp } from "./ui";
 
-const dateLabel = new Date().toLocaleDateString("zh-CN", {
-  month: "long",
-  day: "numeric",
-  weekday: "long",
-});
-
-export function Today({
-  onAsk,
-  onTrack,
-}: {
-  onAsk: (question?: string) => void;
-  onTrack: () => void;
-}) {
+export function FilingInbox({ onTrack }: { onTrack: () => void }) {
   const [scope, setScope] = useState<"unread" | "all">("unread");
   const load = useCallback(() => api.inbox(scope), [scope]);
 
   return (
     <>
-      <View className="today-hero">
-        <View aria-hidden className="hero-lines">
-          <View />
-          <View />
-          <View />
-        </View>
-        <Text className="hero-date">{dateLabel}</Text>
-        <Text ariaRole="heading" className="hero-title">
-          今日投研
-        </Text>
-        <Text className="hero-description">
-          看看新披露的证据，接着验证你的投资判断。
-        </Text>
-        <View className="actions">
-          <Action onClick={() => onAsk("我的持仓有哪些？")} primary>
-            问问我的持仓
-          </Action>
-        </View>
-      </View>
       <View className="section-heading">
         <Text ariaRole="heading" className="section-title">
           披露收件箱
         </Text>
         <View className="segmented">
           <Action
-            disabled={scope === "unread"}
             onClick={() => setScope("unread")}
+            pressed={scope === "unread"}
           >
             未读
           </Action>
-          <Action disabled={scope === "all"} onClick={() => setScope("all")}>
+          <Action onClick={() => setScope("all")} pressed={scope === "all"}>
             全部
           </Action>
         </View>
@@ -85,6 +54,9 @@ function Inbox({
     setOperationError("");
     try {
       const page = await api.inbox(scope, inbox.data.nextCursor);
+      if (page.nextCursor === inbox.data.nextCursor) {
+        throw new Error("披露列表已变化，请刷新后重试。");
+      }
       inbox.setData({
         entries: [...inbox.data.entries, ...page.entries],
         nextCursor: page.nextCursor,

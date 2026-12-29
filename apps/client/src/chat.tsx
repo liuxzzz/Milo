@@ -1,30 +1,21 @@
 import type { ConversationTurn, ReviewCharts } from "@milo/contracts";
 import { Text, Textarea, View } from "@tarojs/components";
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import {
-  api,
-  describeError,
-  newRequestId,
-  openWebPage,
-  RequestError,
-} from "./api";
+import { api, describeError, newRequestId } from "./api";
 import { useResource } from "./resource";
-import { Action, Empty, Failure } from "./ui";
+import { Action, Failure } from "./ui";
 
 export function Chat({
   conversationId,
-  initialQuestion,
   onSelect,
 }: {
   conversationId: string | null;
-  initialQuestion: string;
   onSelect: (id: string | null) => void;
 }) {
-  const directory = useResource(api.conversations);
   const [showHistory, setShowHistory] = useState(false);
   const [local, setLocal] = useState(true);
 
-  function select(id: string) {
+  function select(id: string | null) {
     setLocal(true);
     onSelect(id);
     setShowHistory(false);
@@ -40,67 +31,60 @@ export function Chat({
           <Action onClick={() => setShowHistory(!showHistory)}>
             {showHistory ? "收起历史" : "历史对话"}
           </Action>
-          <Action onClick={() => select(newRequestId())}>新对话</Action>
+          {conversationId && (
+            <Action onClick={() => select(null)}>新对话</Action>
+          )}
         </View>
       </View>
-      {showHistory && (
-        <View className="card stack">
-          {directory.error && (
-            <Failure message={directory.error} retry={directory.reload} />
-          )}
-          {directory.data?.conversations.length === 0 && (
-            <Text className="muted">暂无历史对话</Text>
-          )}
-          {directory.data?.conversations.map((row) => (
-            <Action key={row.id} onClick={() => select(row.id)}>
-              {row.title}
-            </Action>
-          ))}
-        </View>
-      )}
+      {showHistory === true && <History select={select} />}
       <Thread
         id={conversationId}
-        initialQuestion={initialQuestion}
         key={conversationId ?? "draft"}
         local={local}
         onCreated={onSelect}
-        refreshDirectory={directory.reload}
         setLocal={setLocal}
       />
     </View>
   );
 }
 
+function History({ select }: { select: (id: string) => void }) {
+  const directory = useResource(api.conversations);
+  return (
+    <View className="card stack">
+      {directory.loading && <Text className="muted">正在读取对话…</Text>}
+      {directory.error && (
+        <Failure message={directory.error} retry={directory.reload} />
+      )}
+      {directory.data?.conversations.length === 0 && (
+        <Text className="muted">暂无历史对话</Text>
+      )}
+      {directory.data?.conversations.map((row) => (
+        <Action key={row.id} onClick={() => select(row.id)}>
+          {row.title}
+        </Action>
+      ))}
+    </View>
+  );
+}
+
 function Thread({
   id,
-  initialQuestion,
   local,
   setLocal,
   onCreated,
-  refreshDirectory,
 }: {
   id: string | null;
-  initialQuestion: string;
   local: boolean;
   setLocal: (local: boolean) => void;
   onCreated: (id: string) => void;
-  refreshDirectory: () => Promise<void>;
 }) {
-  const load = useCallback(async () => {
-    if (!id) {
-      return null;
-    }
-    try {
-      return await api.conversation(id);
-    } catch (failure) {
-      if (failure instanceof RequestError && failure.status === 404) {
-        return null;
-      }
-      throw failure;
-    }
-  }, [id]);
+  const load = useCallback(
+    () => (id ? api.conversation(id) : Promise.resolve(null)),
+    [id]
+  );
   const thread = useResource(load);
-  const [question, setQuestion] = useState(initialQuestion);
+  const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [localTurn, setLocalTurn] = useState<ConversationTurn>();
@@ -111,6 +95,7 @@ function Thread({
   // Retries remain bound to the original route, including a cloud turn from
   // before this client introduced local review.
   const onDevice = pending ? pending.local === true : local;
+  const locked = busy || pending !== undefined;
   const sendLabel = pending ? "重试回复" : "发送";
 
   async function send() {
@@ -133,13 +118,7 @@ function Thread({
       if (!thread.data) {
         await api.createConversation(conversationId);
       }
-      await api.message(
-        conversationId,
-        message.id,
-        text,
-        latest?.id ?? null,
-        message.local === true
-      );
+      await api.message(conversationId, message, latest?.id ?? null);
       setLocalTurn(undefined);
       setQuestion("");
       if (id) {
@@ -152,7 +131,6 @@ function Thread({
       await thread.reload();
     } finally {
       setBusy(false);
-      void refreshDirectory();
     }
   }
 
@@ -182,12 +160,6 @@ function Thread({
       {thread.loading && !thread.data && (
         <Text className="muted">正在读取对话…</Text>
       )}
-      {!(
-        thread.loading ||
-        thread.error ||
-        thread.data?.turns.length ||
-        localTurn
-      ) && <ChatIntro onDevice={onDevice} />}
       {thread.data?.before && (
         <Action disabled={busy} onClick={loadPrevious}>
           更早的消息
@@ -202,16 +174,18 @@ function Thread({
       <View className="composer stack">
         <ChatMode
           local={onDevice}
-          locked={busy || Boolean(pending) || thread.loading}
+          locked={locked || thread.loading}
           select={setLocal}
         />
         <Textarea
           aria-label="研究问题"
           className="input textarea"
-          disabled={busy || Boolean(pending)}
+          disabled={locked}
           maxlength={4000}
           onInput={(event) => setQuestion(event.detail.value)}
-          placeholder={onDevice ? "查持仓、复盘成交…" : "向 DeepSeek 提问…"}
+          placeholder={
+            onDevice ? "我的持仓有哪些？" : "中芯国际的毛利率同比如何变化？"
+          }
           value={pending?.question ?? question}
         />
         <View className="actions">
@@ -230,23 +204,6 @@ function Thread({
         </View>
       </View>
     </View>
-  );
-}
-
-function ChatIntro({ onDevice }: { onDevice: boolean }) {
-  return (
-    <Empty
-      description={
-        onDevice
-          ? "可以问「我的持仓有哪些？」或「复盘最近一笔卖出」。在首页的「交易流水」和「导入持仓快照」中导入 CSV。"
-          : "可以问「中芯国际的毛利率同比如何变化？」或交代下一份财报要核对的问题。"
-      }
-      title={onDevice ? "想复盘什么？" : "想研究什么？"}
-    >
-      {onDevice && (
-        <Action onClick={() => openWebPage("/")}>打开首页导入 ↗</Action>
-      )}
-    </Empty>
   );
 }
 
@@ -366,15 +323,12 @@ function Turn({ turn }: { turn: ConversationTurn }) {
     <View className="stack">
       {turn.question && (
         <View className="message user-message">
-          <Text className="meta">你 · {mode}</Text>
           <Text className="body evidence">{turn.question}</Text>
         </View>
       )}
       {turn.answer && (
         <View className="message">
-          <Text className="meta">
-            Milo · {turn.announcement ? "新披露" : mode}
-          </Text>
+          <Text className="meta">{turn.announcement ? "新披露" : mode}</Text>
           {turn.local ? (
             <ReviewText answer={turn.answer} />
           ) : (

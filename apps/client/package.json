@@ -2,9 +2,11 @@
   "name": "@milo/client",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "build:h5": "taro build --type h5",
     "build:weapp": "taro build --type weapp",
+    "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
