@@ -7,6 +7,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "build:packages": "pnpm --filter './packages/*' -r build",
+    "build:site": "pnpm --filter @milo/website build",
     "check": "ultracite check",
     "db:generate": "dotenv -e .env -- pnpm --filter @milo/db db:generate",
     "db:migrate": "dotenv -e .env -- pnpm --filter @milo/db db:migrate",
@@ -14,8 +15,9 @@
     "demo:filing": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/filing-replay.ts",
     "demo:follow-up": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/follow-up-replay.ts",
     "demo:smic": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/smic-live.ts",
-    "dev": "pnpm build:packages && dotenv -e .env -- pnpm -r --parallel dev",
+    "dev": "pnpm build:packages && dotenv -e .env -- pnpm --filter '@milo/web...' --filter '@milo/agent-service...' --parallel dev",
     "dev:agent": "pnpm build:packages && dotenv -e .env -- pnpm --filter '@milo/agent-service...' --parallel dev",
+    "dev:site": "pnpm --filter @milo/website dev",
     "dev:web": "pnpm --filter '@milo/web^...' build && dotenv -e .env -- pnpm --filter @milo/web dev",
     "eval:chat": "python3 evals/investor-chat/run.py",
     "eval:selection": "pnpm build:packages && pnpm --filter @milo/agent exec tsx src/demo/evaluate-selection.ts",

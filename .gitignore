@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .next/
+apps/website/next-env.d.ts
 out/
 coverage/
 *.tsbuildinfo

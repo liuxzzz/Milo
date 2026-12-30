@@ -3,6 +3,7 @@
 **/.next
 **/dist
 out/
+apps/website/
 images.tar
 **/*.tsbuildinfo
 .env

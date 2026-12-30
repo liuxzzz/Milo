@@ -4,7 +4,7 @@
 
 Milo 是一个开源的个人投资助手。连接同花顺投资账本后，可以在同一个对话框里询问当前持仓、比较多期盈亏和两期仓位，或从建仓到清仓逐笔查看一段股票交易。
 
-[数据与隐私](#数据和隐私) · [同花顺与开源项目调研](./docs/INVESTMENT-SPRITE-REFERENCES.zh-CN.md) · [AGPL-3.0](LICENSE)
+[产品官网](https://liuxzzz.github.io/Milo/) · [数据与隐私](#数据和隐私) · [同花顺与开源项目调研](./docs/INVESTMENT-SPRITE-REFERENCES.zh-CN.md) · [AGPL-3.0](LICENSE)
 
 ## 启动
 
@@ -168,6 +168,8 @@ pnpm dev
 Agent 服务默认运行在 `127.0.0.1:4111`。[打开 Milo](http://localhost:3000)
 
 原生开发模式与前面的 Docker 安装共用默认端口，一次选择一种运行方式。
+
+只开发[产品官网](apps/website/README.md)时，安装依赖后运行 `pnpm dev:site`，打开 [127.0.0.1:3001](http://127.0.0.1:3001)。运行 `pnpm build:site` 可生成独立静态站点 `apps/website/out/`，无需启动数据库和 Agent。
 
 ## 在手机上使用
 

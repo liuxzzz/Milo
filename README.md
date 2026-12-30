@@ -4,7 +4,7 @@
 
 Milo is an open-source personal investment assistant. Connect Tonghuashun’s investment ledger, keep a snapshot of your positions on your computer and ask follow-up questions in one chat.
 
-[Data and privacy](#data-and-privacy) · [Product research and open-source references (Chinese)](docs/INVESTMENT-SPRITE-REFERENCES.zh-CN.md) · [AGPL-3.0](LICENSE)
+[Website](https://liuxzzz.github.io/Milo/) · [Data and privacy](#data-and-privacy) · [Product research and open-source references (Chinese)](docs/INVESTMENT-SPRITE-REFERENCES.zh-CN.md) · [AGPL-3.0](LICENSE)
 
 ## Quick start
 
@@ -191,6 +191,8 @@ pnpm dev
 The Agent service listens on `127.0.0.1:4111`. [Open Milo](http://localhost:3000)
 
 Local development and the Docker installation above use the same default ports. Run one mode at a time.
+
+To work on the [public product site](apps/website/README.md) alone, install dependencies, run `pnpm dev:site`, and open [127.0.0.1:3001](http://127.0.0.1:3001). Run `pnpm build:site` to export the static site to `apps/website/out/`. Neither command requires the database or Agent service.
 
 ## On your phone
 
